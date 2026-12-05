@@ -77,17 +77,6 @@
   }
 }
 
-@keyframes pulseBeacon {
-  0%, 100% {
-    transform: scale(1);
-    opacity: 0.75;
-  }
-  50% {
-    transform: scale(1.9);
-    opacity: 0;
-  }
-}
-
 @keyframes shimmerSweep {
   0% {
     background-position: -200% 0;
@@ -107,10 +96,6 @@
 
 .animate-modal-in {
   animation: modalPopIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.animate-beacon {
-  animation: pulseBeacon 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
 .animate-shimmer-bar {
@@ -153,7 +138,6 @@ button:not(:disabled):active {
   .animate-fade-slide,
   .animate-page-enter,
   .animate-modal-in,
-  .animate-beacon,
   .animate-shimmer-bar {
     animation: none !important;
   }

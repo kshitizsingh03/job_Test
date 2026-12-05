@@ -507,10 +507,7 @@ export default function PracticePage() {
                   : 'text-[#65676B] dark:text-[#9AA0A6]'
               }`}
             >
-              <span className="relative flex h-2 w-2">
-                <span className="animate-beacon absolute inline-flex h-full w-full rounded-full bg-[#057642]" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#057642]" />
-              </span>
+              <Terminal className="w-3.5 h-3.5" />
               Live Test (Company OA)
             </button>
             <button
@@ -647,11 +644,8 @@ export default function PracticePage() {
           {/* Fullscreen Live Company OA Banner */}
           <div className="bg-[#0F172A] text-white rounded-[10px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 saas-card animate-fade-slide">
             <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-beacon absolute inline-flex h-full w-full rounded-full bg-emerald-400" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
-                </span>
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-sky-300">
+                <Terminal className="w-3.5 h-3.5" />
                 Proctored Fullscreen Simulation
               </div>
               <div className="text-sm sm:text-base font-bold">

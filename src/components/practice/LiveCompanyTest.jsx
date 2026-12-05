@@ -310,11 +310,8 @@ export default function LiveCompanyTest({ onCompleteAttempt, onViewHistory }) {
         <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[10px] saas-card overflow-hidden">
           <div className="p-5 sm:p-6 border-b border-[#E2E8F0] dark:border-[#2D3238] bg-[#0F172A] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[4px] bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[11px] font-semibold">
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-beacon absolute inline-flex h-full w-full rounded-full bg-emerald-400" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
-                </span>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[4px] bg-white/10 border border-white/15 text-sky-300 text-[11px] font-semibold">
+                <ShieldAlert className="w-3.5 h-3.5" />
                 Full-Length Company Online Assessment
               </div>
               <h2 className="text-lg sm:text-xl font-bold tracking-tight">

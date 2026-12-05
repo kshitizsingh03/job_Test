@@ -556,9 +556,6 @@ export default function JobsPage() {
                             return (
                               <div key={st.stage} className="flex sm:flex-col items-center sm:text-center gap-2 sm:gap-1.5">
                                 <div className="relative flex items-center justify-center">
-                                  {active && (
-                                    <span className="absolute inset-0 rounded-full bg-[#0A66C2]/40 animate-beacon" />
-                                  )}
                                   <div
                                     className={`relative w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 transition-all duration-300 ${
                                       done
