@@ -38,6 +38,30 @@ function readRawBody(req, maxBytes) {
 }
 
 async function readJsonBody(req) {
+  if (req.body !== undefined) {
+    if (typeof req.body === 'string') {
+      const trimmed = req.body.trim();
+      if (!trimmed) return {};
+      try {
+        return JSON.parse(trimmed);
+      } catch {
+        throw new ApiError(400, 'Invalid JSON in request body.');
+      }
+    }
+    if (Buffer.isBuffer(req.body)) {
+      const trimmed = req.body.toString('utf8').trim();
+      if (!trimmed) return {};
+      try {
+        return JSON.parse(trimmed);
+      } catch {
+        throw new ApiError(400, 'Invalid JSON in request body.');
+      }
+    }
+    if (typeof req.body === 'object' && req.body !== null) {
+      return req.body;
+    }
+  }
+
   const buf = await readRawBody(req, MAX_JSON_BODY_BYTES);
   const raw = buf.toString('utf8').trim();
   if (!raw) return {};
@@ -131,7 +155,9 @@ export async function handleApiRequest(req, res) {
       let fileName = 'resume.pdf';
 
       if (contentType.toLowerCase().includes('multipart/form-data')) {
-        const rawBuf = await readRawBody(req, MAX_MULTIPART_BYTES);
+        const rawBuf = Buffer.isBuffer(req.body)
+          ? req.body
+          : await readRawBody(req, MAX_MULTIPART_BYTES);
         const extracted = extractMultipartFile(rawBuf, contentType);
         fileBuffer = extracted.buffer;
         mimeType = extracted.mimeType;

@@ -1,6 +1,6 @@
 /**
  * Frontend service communicating with the backend /api/resume/* endpoints.
- * All LLM secrets remain strictly on the backend in .env.
+ * All LLM secrets remain strictly on the backend in environment variables.
  */
 
 export const MAX_UPLOAD_PDF_BYTES = 2 * 1024 * 1024; // 2 MB
@@ -10,6 +10,18 @@ export class ResumeApiError extends Error {
     super(message);
     this.status = status;
     this.retryAfterSec = retryAfterSec;
+  }
+}
+
+async function parseJsonResponse(response) {
+  const text = await response.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new ResumeApiError(
+      `Resume API returned non-JSON response (HTTP ${response.status}). Make sure /api/resume/* backend routes are deployed.`,
+      response.status
+    );
   }
 }
 
@@ -42,12 +54,7 @@ export async function importResumePdf(file) {
     );
   }
 
-  let data;
-  try {
-    data = await response.json();
-  } catch {
-    throw new ResumeApiError('Server returned an unexpected non-JSON response.', response.status);
-  }
+  const data = await parseJsonResponse(response);
 
   if (!response.ok || !data?.ok) {
     throw new ResumeApiError(
@@ -78,12 +85,7 @@ export async function generateResumeWithAI(intake, userId = 'student-default') {
     );
   }
 
-  let data;
-  try {
-    data = await response.json();
-  } catch {
-    throw new ResumeApiError('Server returned an unexpected non-JSON response.', response.status);
-  }
+  const data = await parseJsonResponse(response);
 
   if (!response.ok || !data?.ok) {
     throw new ResumeApiError(
@@ -121,12 +123,7 @@ export async function fixResumeIssueApi({
     );
   }
 
-  let data;
-  try {
-    data = await response.json();
-  } catch {
-    throw new ResumeApiError('Server returned an unexpected non-JSON response.', response.status);
-  }
+  const data = await parseJsonResponse(response);
 
   if (!response.ok || !data?.ok) {
     throw new ResumeApiError(
