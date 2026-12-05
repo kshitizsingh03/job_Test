@@ -1029,13 +1029,6 @@ function JobDetailContent({
             <span className="text-[11px] font-mono-code font-semibold text-[#0A66C2] dark:text-[#378FE9]">
               {job.driveCode || 'JR-DRIVE'}
             </span>
-            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#057642]/10 text-[#057642] text-[10px] font-semibold">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-beacon absolute inline-flex h-full w-full rounded-full bg-[#057642]" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#057642]" />
-              </span>
-              Open on JobReady
-            </span>
           </div>
           <h2 className="text-lg font-bold leading-snug mt-0.5">{job.title}</h2>
           <div className="text-xs font-medium text-[#191919] dark:text-[#E9ECEF] mt-0.5 flex items-center gap-1.5">
