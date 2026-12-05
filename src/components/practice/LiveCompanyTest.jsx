@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Maximize2,
   Minimize2,
@@ -550,11 +551,11 @@ export default function LiveCompanyTest({ onCompleteAttempt, onViewHistory }) {
     );
   }
 
-  // 2. FULLSCREEN EXAM WORKSPACE
+  // 2. FULLSCREEN EXAM WORKSPACE (portaled to document.body so sidebar/header never show)
   const timerUrgent = timeLeft <= 300;
 
-  return (
-    <div className="fixed inset-0 z-50 bg-[#F3F5F8] dark:bg-[#0F1216] text-[#0F172A] dark:text-[#E9ECEF] flex flex-col animate-fade-slide">
+  return createPortal(
+    <div className="fixed inset-0 z-[9999] bg-[#F3F5F8] dark:bg-[#0F1216] text-[#0F172A] dark:text-[#E9ECEF] flex flex-col animate-fade-slide">
       {/* Exam Top Proctoring Header */}
       <header className="h-14 px-4 bg-[#0F172A] text-white border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
@@ -1020,7 +1021,7 @@ export default function LiveCompanyTest({ onCompleteAttempt, onViewHistory }) {
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[10000] bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4"
         >
           <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[10px] max-w-md w-full p-5 space-y-4 shadow-2xl animate-modal-in">
             <div className="flex items-start gap-3">
@@ -1071,6 +1072,7 @@ export default function LiveCompanyTest({ onCompleteAttempt, onViewHistory }) {
           </div>
         </div>
       )}
-    </div>
+    </div>,
+    document.body
   );
 }
