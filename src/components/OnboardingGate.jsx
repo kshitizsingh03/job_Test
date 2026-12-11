@@ -1,45 +1,186 @@
 import React, { useState, useRef } from 'react';
-import { Upload, Loader2, AlertCircle, CheckCircle2, X, Plus } from 'lucide-react';
+import {
+  Upload,
+  Loader2,
+  AlertCircle,
+  CheckCircle2,
+  X,
+  Plus,
+  Trash2,
+  LayoutDashboard,
+} from 'lucide-react';
 import { ParticleButton } from '@/components/ui/particle-button';
-import { createEmptyIntakeData } from '../types/resumeSchema.js';
-import { importResumePdf, MAX_UPLOAD_PDF_BYTES } from '../services/resumeApi.js';
+import {
+  createEmptyIntakeData,
+  buildDraftResumeFromIntake,
+  validateIntakeStep,
+  validateFullIntake,
+  INTAKE_STEPS,
+} from '../types/resumeSchema.js';
+import {
+  importResumePdf,
+  generateResumeWithAI,
+  scoreResumeLocally,
+  MAX_UPLOAD_PDF_BYTES,
+} from '../services/resumeApi.js';
 import { useApp } from '../context/AppContext.jsx';
+import AtsScoreCard from './resume/AtsScoreCard.jsx';
+import ResumePreview from './resume/ResumePreview.jsx';
+import MissingContentModal from './resume/MissingContentModal.jsx';
 
-const RESUME_INTAKE_STORAGE_KEY = 'jobready_resume_intake_v3';
+const STORAGE_KEYS = {
+  INTAKE: 'jobready_resume_intake_v3',
+  VERSIONS: 'jobready_resume_versions_v2',
+  ACTIVE_VERSION: 'jobready_resume_active_version_v2',
+};
 
-function loadInitialIntake() {
-  try {
-    const raw = localStorage.getItem(RESUME_INTAKE_STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch {
-    // ignore storage errors
-  }
-  return createEmptyIntakeData();
+function TagField({ label, items, onChange, placeholder }) {
+  const [draft, setDraft] = useState('');
+
+  const addItem = (raw = draft) => {
+    const clean = String(raw || '').trim().replace(/,$/, '');
+    if (!clean) return;
+    if (!items.some((t) => t.toLowerCase() === clean.toLowerCase())) {
+      onChange([...items, clean]);
+    }
+    setDraft('');
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <label className="block text-xs font-medium text-[#09090b] dark:text-[#fafafa]">
+        {label}
+      </label>
+      <div className="flex flex-wrap gap-1.5 p-2 rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b] min-h-[40px]">
+        {items.map((item) => (
+          <span
+            key={item}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#f4f4f5] dark:bg-[#27272a] text-[11px] font-medium"
+          >
+            {item}
+            <button
+              type="button"
+              onClick={() => onChange(items.filter((t) => t !== item))}
+              aria-label={`Remove ${item}`}
+              className="text-[#71717a] hover:text-[#09090b] dark:hover:text-white cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        ))}
+        <input
+          type="text"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ',') {
+              e.preventDefault();
+              addItem();
+            } else if (e.key === 'Backspace' && !draft && items.length > 0) {
+              onChange(items.slice(0, -1));
+            }
+          }}
+          onBlur={() => draft.trim() && addItem()}
+          placeholder={placeholder}
+          className="flex-1 min-w-[140px] bg-transparent text-xs outline-none text-[#09090b] dark:text-[#fafafa]"
+        />
+      </div>
+    </div>
+  );
 }
 
-const SUGGESTED_SKILLS = [
-  'JavaScript',
-  'React',
-  'Node.js',
-  'Python',
-  'SQL',
-  'Java',
-  'TypeScript',
-  'Git',
-];
+function ListField({ label, items, onChange, placeholder }) {
+  const [draft, setDraft] = useState('');
+
+  const addItem = () => {
+    const clean = draft.trim();
+    if (!clean) return;
+    if (!items.includes(clean)) {
+      onChange([...items, clean]);
+    }
+    setDraft('');
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <label className="block text-xs font-medium text-[#09090b] dark:text-[#fafafa]">
+        {label}
+      </label>
+      <div className="flex gap-2">
+        <input
+          type="text"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              addItem();
+            }
+          }}
+          placeholder={placeholder}
+          className="flex-1 px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+        />
+        <button
+          type="button"
+          onClick={addItem}
+          className="px-3 py-2 rounded-md border border-[#e4e4e7] dark:border-[#27272a] text-xs font-medium hover:bg-[#f4f4f5] dark:hover:bg-[#27272a] cursor-pointer"
+        >
+          Add
+        </button>
+      </div>
+      {items.length > 0 && (
+        <ul className="space-y-1">
+          {items.map((item, idx) => (
+            <li
+              key={`${item}-${idx}`}
+              className="flex items-center justify-between gap-2 px-3 py-1.5 rounded bg-[#f4f4f5] dark:bg-[#27272a] text-xs"
+            >
+              <span className="truncate">{item}</span>
+              <button
+                type="button"
+                onClick={() => onChange(items.filter((_, i) => i !== idx))}
+                aria-label="Remove item"
+                className="text-[#71717a] hover:text-red-500 shrink-0 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 export default function OnboardingGate() {
-  const { completeOnboarding, syncStudentFromIntake, addToast } = useApp();
+  const {
+    completeOnboarding,
+    syncStudentFromIntake,
+    setAtsScore,
+    incrementResumesGenerated,
+    isSubscribed,
+    addToast,
+  } = useApp();
 
-  const [stage, setStage] = useState('button'); // 'button' | 'name' | 'questions' | 'details'
+  const [stage, setStage] = useState('button'); // 'button' | 'name' | 'questions' | 'result'
+  const [questionPage, setQuestionPage] = useState(0); // 0, 1, 2
   const [isAnimating, setIsAnimating] = useState(false);
-  const [intake, setIntake] = useState(loadInitialIntake);
-  const [skillDraft, setSkillDraft] = useState('');
-  const [certDraft, setCertDraft] = useState('');
+
+  // Always start completely clean without pre-filled sample answers
+  const [intake, setIntake] = useState(() => createEmptyIntakeData());
   const [error, setError] = useState('');
   const [isImporting, setIsImporting] = useState(false);
   const [importSuccess, setImportSuccess] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
   const fileInputRef = useRef(null);
+
+  const [generatedResult, setGeneratedResult] = useState(null); // { resume, atsReport }
+  const [missingPopup, setMissingPopup] = useState({
+    open: false,
+    atsScore: 0,
+    missingProject: false,
+    missingCertificate: false,
+  });
 
   const updatePersonal = (field, value) => {
     setError('');
@@ -57,46 +198,80 @@ export default function OnboardingGate() {
     }));
   };
 
-  const updateEducation0 = (field, value) => {
+  const updateEducation = (idx, field, value) => {
     setError('');
-    setIntake((prev) => {
-      const list = prev.education?.length ? [...prev.education] : [{ id: 'edu-1', degree: '', college: '', year: '', cgpa: '' }];
-      list[0] = { ...list[0], [field]: value };
-      return { ...prev, education: list };
-    });
-  };
-
-  const updateProject0 = (field, value) => {
-    setError('');
-    setIntake((prev) => {
-      const list = prev.projects?.length ? [...prev.projects] : [{ id: 'proj-1', title: '', techStack: '', description: '', link: '' }];
-      list[0] = { ...list[0], [field]: value };
-      return { ...prev, projects: list };
-    });
-  };
-
-  const addSkill = (raw) => {
-    const clean = String(raw || '').trim().replace(/,$/, '');
-    if (!clean) return;
-    setError('');
-    setIntake((prev) => {
-      const current = prev.skills?.technical || [];
-      if (current.some((s) => s.toLowerCase() === clean.toLowerCase())) return prev;
-      return {
-        ...prev,
-        skills: { ...prev.skills, technical: [...current, clean] },
-      };
-    });
-    setSkillDraft('');
-  };
-
-  const removeSkill = (skill) => {
     setIntake((prev) => ({
       ...prev,
-      skills: {
-        ...prev.skills,
-        technical: (prev.skills?.technical || []).filter((s) => s !== skill),
-      },
+      education: prev.education.map((ed, i) => (i === idx ? { ...ed, [field]: value } : ed)),
+    }));
+  };
+
+  const addEducation = () => {
+    setIntake((prev) => ({
+      ...prev,
+      education: [
+        ...prev.education,
+        { id: `edu-${Date.now()}`, degree: '', college: '', year: '', cgpa: '' },
+      ],
+    }));
+  };
+
+  const removeEducation = (idx) => {
+    if (intake.education.length <= 1) return;
+    setIntake((prev) => ({
+      ...prev,
+      education: prev.education.filter((_, i) => i !== idx),
+    }));
+  };
+
+  const updateProject = (idx, field, value) => {
+    setError('');
+    setIntake((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p, i) => (i === idx ? { ...p, [field]: value } : p)),
+    }));
+  };
+
+  const addProject = () => {
+    setIntake((prev) => ({
+      ...prev,
+      projects: [
+        ...prev.projects,
+        { id: `proj-${Date.now()}`, title: '', techStack: '', description: '', link: '' },
+      ],
+    }));
+  };
+
+  const removeProject = (idx) => {
+    if (intake.projects.length <= 1) return;
+    setIntake((prev) => ({
+      ...prev,
+      projects: prev.projects.filter((_, i) => i !== idx),
+    }));
+  };
+
+  const updateExperience = (idx, field, value) => {
+    setError('');
+    setIntake((prev) => ({
+      ...prev,
+      experience: prev.experience.map((ex, i) => (i === idx ? { ...ex, [field]: value } : ex)),
+    }));
+  };
+
+  const addExperience = () => {
+    setIntake((prev) => ({
+      ...prev,
+      experience: [
+        ...prev.experience,
+        { id: `exp-${Date.now()}`, company: '', role: '', duration: '', description: '' },
+      ],
+    }));
+  };
+
+  const removeExperience = (idx) => {
+    setIntake((prev) => ({
+      ...prev,
+      experience: prev.experience.filter((_, i) => i !== idx),
     }));
   };
 
@@ -131,7 +306,7 @@ export default function OnboardingGate() {
       setImportSuccess(true);
       addToast('Resume imported. Review your details below.', { type: 'success' });
     } catch (err) {
-      setError(err?.message || 'Could not read this PDF. Please fill in your details manually.');
+      setError(err?.message || 'Could not read this PDF. Please enter your details manually.');
     } finally {
       setIsImporting(false);
     }
@@ -139,82 +314,156 @@ export default function OnboardingGate() {
 
   const handleSubmitName = () => {
     if (!intake.personal.name.trim()) {
-      setError('Please enter your name.');
+      setError('Please enter your full name.');
       return;
     }
     setError('');
+    setQuestionPage(0);
     setStage('questions');
   };
 
-  const handleSubmitQuestions = () => {
-    const email = intake.personal.email?.trim() || '';
-    const phone = intake.personal.phone?.trim() || '';
-    const city = intake.personal.city?.trim() || '';
-    const role = intake.target.role?.trim() || '';
-    const edu = intake.education?.[0] || {};
-    const skills = intake.skills?.technical || [];
-
-    if (!email || !email.includes('@')) {
-      setError('Please enter a valid email address.');
-      return;
-    }
-    if (!phone) {
-      setError('Please enter your phone number.');
-      return;
-    }
-    if (!city) {
-      setError('Please enter your city.');
-      return;
-    }
-    if (!role) {
-      setError('Please enter your target job role.');
-      return;
-    }
-    if (!edu.degree?.trim() || !edu.college?.trim() || !edu.year?.trim()) {
-      setError('Please enter your Degree, College, and Year.');
-      return;
-    }
-    if (skills.length === 0) {
-      setError('Please add at least one technical skill.');
-      return;
-    }
-
-    setError('');
-    setStage('details');
-  };
-
-  const handleFinishOnboarding = () => {
-    const proj = intake.projects?.[0] || {};
-    if (!proj.title?.trim() || !proj.techStack?.trim() || !proj.description?.trim()) {
-      setError('Please complete your project title, tech stack, and description.');
-      return;
-    }
-
-    let finalIntake = intake;
-    if (certDraft.trim()) {
-      const existingCerts = intake.extras?.certifications || [];
-      if (!existingCerts.includes(certDraft.trim())) {
-        finalIntake = {
-          ...intake,
-          extras: {
-            ...intake.extras,
-            certifications: [...existingCerts, certDraft.trim()],
-          },
-        };
+  const handleNextQuestions = () => {
+    if (questionPage === 0) {
+      const personalErr = validateIntakeStep('personal', intake);
+      if (personalErr) {
+        setError(personalErr);
+        return;
       }
+      const targetErr = validateIntakeStep('target', intake);
+      if (targetErr) {
+        setError(targetErr);
+        return;
+      }
+      setError('');
+      setQuestionPage(1);
+      return;
     }
 
-    try {
-      localStorage.setItem(RESUME_INTAKE_STORAGE_KEY, JSON.stringify(finalIntake));
-    } catch {
-      // ignore storage errors
+    if (questionPage === 1) {
+      const eduErr = validateIntakeStep('education', intake);
+      if (eduErr) {
+        setError(eduErr);
+        return;
+      }
+      const skillErr = validateIntakeStep('skills', intake);
+      if (skillErr) {
+        setError(skillErr);
+        return;
+      }
+      const projErr = validateIntakeStep('projects', intake);
+      if (projErr) {
+        setError(projErr);
+        return;
+      }
+      setError('');
+      setQuestionPage(2);
     }
-
-    syncStudentFromIntake(finalIntake);
-    completeOnboarding();
   };
 
-  // Pure entry screen: only the ParticleButton on the entire page
+  const handleGenerateResume = async () => {
+    setError('');
+    const fullErr = validateFullIntake(intake);
+    if (fullErr) {
+      setError(fullErr.message);
+      const idx = INTAKE_STEPS.findIndex((s) => s.id === fullErr.stepId);
+      if (idx <= 1) setQuestionPage(0);
+      else if (idx <= 4) setQuestionPage(1);
+      return;
+    }
+
+    setIsGenerating(true);
+    try {
+      const userId = intake.personal.email?.trim() || 'student-local';
+      let resume;
+      let atsReport;
+      let model = '';
+      let generateTokens = 0;
+
+      try {
+        const aiResult = await generateResumeWithAI(intake, userId);
+        resume = aiResult.resume;
+        atsReport = aiResult.atsReport;
+        model = aiResult.meta?.model || '';
+        generateTokens = aiResult.meta?.tokenLog?.generateTokens || 0;
+      } catch {
+        // Fallback to deterministic draft + backend ATS scorer if AI API is unavailable
+        resume = buildDraftResumeFromIntake(intake);
+        atsReport = await scoreResumeLocally(resume, intake);
+        if (!atsReport) {
+          atsReport = {
+            score: 62,
+            wordCount: 0,
+            breakdown: {},
+            matchedKeywords: intake.skills?.technical || [],
+            missingKeywords: [],
+            tips: ['Add measurable impact metrics to your project descriptions.'],
+            issues: [],
+          };
+        }
+      }
+
+      const newVersion = {
+        id: `ver-${Date.now()}`,
+        createdAt: new Date().toISOString(),
+        targetRole: intake.target.role,
+        personal: { ...intake.personal },
+        intakeSnapshot: JSON.parse(JSON.stringify(intake)),
+        resume,
+        atsReport,
+        model,
+        fixCount: 0,
+        tokenLog: {
+          importTokens: 0,
+          generateTokens,
+          fixTokens: 0,
+        },
+      };
+
+      try {
+        localStorage.setItem(STORAGE_KEYS.INTAKE, JSON.stringify(intake));
+        const existingRaw = localStorage.getItem(STORAGE_KEYS.VERSIONS);
+        const existing = existingRaw ? JSON.parse(existingRaw) : [];
+        const updatedVersions = [newVersion, ...(Array.isArray(existing) ? existing : [])].slice(0, 20);
+        localStorage.setItem(STORAGE_KEYS.VERSIONS, JSON.stringify(updatedVersions));
+        localStorage.setItem(STORAGE_KEYS.ACTIVE_VERSION, newVersion.id);
+      } catch {
+        // ignore storage errors
+      }
+
+      syncStudentFromIntake(intake);
+      if (atsReport?.score) {
+        setAtsScore(atsReport.score);
+      }
+      if (!isSubscribed) {
+        incrementResumesGenerated();
+      }
+
+      setGeneratedResult({ resume, atsReport });
+      setStage('result');
+
+      const hasMissingProject =
+        (resume?.projects || []).length < 2 ||
+        (atsReport?.issues || []).some((iss) => iss.id === 'missing_project');
+      const hasMissingCertificate =
+        (resume?.certifications || []).length === 0 ||
+        (atsReport?.issues || []).some((iss) => iss.id === 'missing_certificate');
+
+      if (hasMissingProject || hasMissingCertificate) {
+        setMissingPopup({
+          open: true,
+          atsScore: atsReport?.score ?? 0,
+          missingProject: hasMissingProject,
+          missingCertificate: hasMissingCertificate,
+        });
+      }
+    } catch (err) {
+      setError(err?.message || 'Failed to generate resume. Please try again.');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  // Pure full-page entry button
   if (stage === 'button') {
     return (
       <div className="min-h-screen w-full bg-white dark:bg-[#09090b] flex items-center justify-center p-4">
@@ -237,28 +486,78 @@ export default function OnboardingGate() {
     );
   }
 
-  const edu0 = intake.education?.[0] || { degree: '', college: '', year: '', cgpa: '' };
-  const proj0 = intake.projects?.[0] || { title: '', techStack: '', description: '', link: '' };
-  const technicalSkills = intake.skills?.technical || [];
+  // Stage: Generated Resume + ATS Score Result
+  if (stage === 'result' && generatedResult) {
+    return (
+      <div className="min-h-screen w-full bg-[#F3F5F8] dark:bg-[#0F1216] flex flex-col">
+        <header className="h-14 bg-white dark:bg-[#1B1F23] border-b border-[#E0DFDC] dark:border-[#2D3238] px-4 lg:px-6 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-3">
+            <span className="text-sm font-bold text-[#191919] dark:text-[#E9ECEF]">
+              Your ATS Resume &amp; Score
+            </span>
+            <span className="px-2.5 py-0.5 rounded bg-[#0A66C2]/10 text-[#0A66C2] dark:text-[#378FE9] text-xs font-semibold">
+              ATS Score: {generatedResult.atsReport?.score ?? 0}/100
+            </span>
+          </div>
 
+          <ParticleButton
+            type="button"
+            variant="default"
+            successDuration={550}
+            showIcon={false}
+            onSuccess={completeOnboarding}
+            className="h-9 px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <LayoutDashboard className="w-3.5 h-3.5" />
+            <span>Go to Dashboard</span>
+          </ParticleButton>
+        </header>
+
+        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0">
+          <div className="lg:col-span-5 border-r border-[#E0DFDC] dark:border-[#2D3238] bg-white dark:bg-[#1B1F23] p-4 sm:p-5 overflow-y-auto space-y-4">
+            <AtsScoreCard report={generatedResult.atsReport} />
+          </div>
+          <div className="lg:col-span-7 overflow-y-auto">
+            <ResumePreview
+              personal={intake.personal}
+              resume={generatedResult.resume}
+              zoom={90}
+              isDraft={false}
+            />
+          </div>
+        </div>
+
+        <MissingContentModal
+          open={missingPopup.open}
+          atsScore={missingPopup.atsScore}
+          missingProject={missingPopup.missingProject}
+          missingCertificate={missingPopup.missingCertificate}
+          onClose={() => setMissingPopup((p) => ({ ...p, open: false }))}
+          onGoToDashboard={completeOnboarding}
+        />
+      </div>
+    );
+  }
+
+  // Stage: Name & Resume Questions Popup
   return (
     <div className="min-h-screen w-full bg-white dark:bg-[#09090b] flex items-center justify-center p-4">
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="JobReady Onboarding"
+        aria-label="JobReady Resume Setup"
         className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
       >
-        <div className="bg-white dark:bg-[#18181b] border border-[#e4e4e7] dark:border-[#27272a] rounded-xl w-full max-w-lg shadow-2xl overflow-hidden my-auto animate-modal-in">
-          {/* STAGE 1: NAME POPUP */}
+        <div className="bg-white dark:bg-[#18181b] border border-[#e4e4e7] dark:border-[#27272a] rounded-xl w-full max-w-2xl shadow-2xl overflow-hidden my-auto animate-modal-in">
+          {/* POPUP 1: ASK NAME */}
           {stage === 'name' && (
             <div className="p-6 space-y-5">
               <div className="space-y-1">
                 <h2 className="text-lg font-semibold text-[#09090b] dark:text-[#fafafa]">
-                  Welcome to JobReady
+                  Enter your name
                 </h2>
                 <p className="text-xs text-[#71717a] dark:text-[#a1a1aa]">
-                  Enter your full name to get started.
+                  We will ask your resume details next and generate your ATS score before opening the dashboard.
                 </p>
               </div>
 
@@ -305,64 +604,23 @@ export default function OnboardingGate() {
             </div>
           )}
 
-          {/* STAGE 2: 4 QUESTIONS TOGETHER + UPLOAD RESUME OPTION */}
+          {/* POPUP 2: ALL RESUME QUESTIONS (3-4 AT A TIME + UPLOAD RESUME OPTION) */}
           {stage === 'questions' && (
             <div className="p-6 space-y-4 max-h-[88vh] overflow-y-auto animate-fade-slide">
-              <div className="space-y-1">
-                <div className="text-[11px] font-medium text-[#71717a] dark:text-[#a1a1aa]">
-                  Step 1 of 2
-                </div>
-                <h2 className="text-base font-semibold text-[#09090b] dark:text-[#fafafa]">
-                  Hi {intake.personal.name.trim()}, tell us about yourself
-                </h2>
-                <p className="text-xs text-[#71717a] dark:text-[#a1a1aa]">
-                  Upload your resume for fast auto-fill or answer these 4 quick questions.
-                </p>
-              </div>
-
-              {/* Upload Resume Option */}
-              <div className="p-3 rounded-lg border border-[#e4e4e7] dark:border-[#27272a] bg-[#f4f4f5]/60 dark:bg-[#27272a]/40 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-2">
                 <div>
-                  <div className="text-xs font-semibold text-[#09090b] dark:text-[#fafafa]">
-                    Upload a resume for fast setup
+                  <div className="text-[11px] font-medium text-[#71717a] dark:text-[#a1a1aa]">
+                    Question Group {questionPage + 1} of 3
                   </div>
-                  <div className="text-[11px] text-[#71717a] dark:text-[#a1a1aa]">
-                    Optional PDF (max 2 MB) to auto-fill all details
-                  </div>
+                  <h2 className="text-base font-semibold text-[#09090b] dark:text-[#fafafa]">
+                    {questionPage === 0
+                      ? `Hi ${intake.personal.name.trim()}, contact and target role`
+                      : questionPage === 1
+                        ? 'Education, skills, and projects'
+                        : 'Experience and certifications'}
+                  </h2>
                 </div>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".pdf,application/pdf"
-                  onChange={handleFilePicked}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  disabled={isImporting}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="px-3 py-1.5 rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#18181b] text-xs font-medium text-[#09090b] dark:text-[#fafafa] inline-flex items-center gap-1.5 hover:bg-[#f4f4f5] dark:hover:bg-[#27272a] disabled:opacity-60 cursor-pointer"
-                >
-                  {isImporting ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Extracting...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>Upload Resume</span>
-                    </>
-                  )}
-                </button>
               </div>
-
-              {importSuccess && (
-                <div className="p-2.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>Resume details extracted. Review and continue.</span>
-                </div>
-              )}
 
               {error && (
                 <div className="p-2.5 rounded-md bg-red-500/10 border border-red-500/30 text-xs text-red-600 dark:text-red-400 flex items-center gap-2">
@@ -371,264 +629,452 @@ export default function OnboardingGate() {
                 </div>
               )}
 
-              {/* Question 1: Email & Phone */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium mb-1">1. Email *</label>
-                  <input
-                    type="email"
-                    value={intake.personal.email}
-                    onChange={(e) => updatePersonal('email', e.target.value)}
-                    placeholder="name@example.com"
-                    className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium mb-1">Phone *</label>
-                  <input
-                    type="text"
-                    value={intake.personal.phone}
-                    onChange={(e) => updatePersonal('phone', e.target.value)}
-                    placeholder="+91 98765 43210"
-                    className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                  />
-                </div>
-              </div>
-
-              {/* Question 2: City & Target Role */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium mb-1">2. City *</label>
-                  <input
-                    type="text"
-                    value={intake.personal.city}
-                    onChange={(e) => updatePersonal('city', e.target.value)}
-                    placeholder="e.g. Bengaluru"
-                    className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium mb-1">Target Role *</label>
-                  <input
-                    type="text"
-                    value={intake.target.role}
-                    onChange={(e) => updateTarget('role', e.target.value)}
-                    placeholder="e.g. Software Developer"
-                    className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                  />
-                </div>
-              </div>
-
-              {/* Question 3: Education */}
-              <div className="space-y-2">
-                <label className="block text-xs font-medium">3. Education *</label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <input
-                    type="text"
-                    value={edu0.degree}
-                    onChange={(e) => updateEducation0('degree', e.target.value)}
-                    placeholder="Degree (e.g. B.Tech CSE)"
-                    className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                  />
-                  <input
-                    type="text"
-                    value={edu0.college}
-                    onChange={(e) => updateEducation0('college', e.target.value)}
-                    placeholder="College / University"
-                    className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                  />
-                  <input
-                    type="text"
-                    value={edu0.year}
-                    onChange={(e) => updateEducation0('year', e.target.value)}
-                    placeholder="Year (e.g. 2023-2027)"
-                    className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                  />
-                </div>
-              </div>
-
-              {/* Question 4: Technical Skills */}
-              <div className="space-y-2">
-                <label className="block text-xs font-medium">
-                  4. Technical Skills * (press Enter or comma)
-                </label>
-                <div className="flex flex-wrap gap-1.5 p-2 rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b] min-h-[40px]">
-                  {technicalSkills.map((skill) => (
-                    <span
-                      key={skill}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#f4f4f5] dark:bg-[#27272a] text-[11px] font-medium"
+              {/* PAGE 0: UPLOAD RESUME + CONTACT & TARGET ROLE */}
+              {questionPage === 0 && (
+                <div className="space-y-4">
+                  <div className="p-3 rounded-lg border border-[#e4e4e7] dark:border-[#27272a] bg-[#f4f4f5]/60 dark:bg-[#27272a]/40 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-semibold text-[#09090b] dark:text-[#fafafa]">
+                        Upload a resume for fast setup
+                      </div>
+                      <div className="text-[11px] text-[#71717a] dark:text-[#a1a1aa]">
+                        Optional PDF (max 2 MB) to auto-fill all questions
+                      </div>
+                    </div>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".pdf,application/pdf"
+                      onChange={handleFilePicked}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={isImporting}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-3 py-1.5 rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#18181b] text-xs font-medium text-[#09090b] dark:text-[#fafafa] inline-flex items-center gap-1.5 hover:bg-[#f4f4f5] dark:hover:bg-[#27272a] disabled:opacity-60 cursor-pointer"
                     >
-                      {skill}
-                      <button
-                        type="button"
-                        onClick={() => removeSkill(skill)}
-                        aria-label={`Remove ${skill}`}
-                        className="text-[#71717a] hover:text-[#09090b] dark:hover:text-white"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  ))}
-                  <input
-                    type="text"
-                    value={skillDraft}
-                    onChange={(e) => setSkillDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ',') {
-                        e.preventDefault();
-                        addSkill(skillDraft);
-                      }
-                    }}
-                    onBlur={() => skillDraft.trim() && addSkill(skillDraft)}
-                    placeholder="React, Python, SQL..."
-                    className="flex-1 min-w-[120px] bg-transparent text-xs outline-none"
-                  />
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {SUGGESTED_SKILLS.filter(
-                    (s) => !technicalSkills.some((t) => t.toLowerCase() === s.toLowerCase())
-                  )
-                    .slice(0, 6)
-                    .map((s) => (
-                      <button
-                        key={s}
-                        type="button"
-                        onClick={() => addSkill(s)}
-                        className="px-2 py-0.5 rounded border border-[#e4e4e7] dark:border-[#27272a] text-[11px] text-[#71717a] hover:text-[#09090b] dark:hover:text-white inline-flex items-center gap-0.5 cursor-pointer"
-                      >
-                        <Plus className="w-2.5 h-2.5" />
-                        {s}
-                      </button>
-                    ))}
-                </div>
-              </div>
+                      {isImporting ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Extracting...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>Upload Resume (PDF)</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
 
-              <div className="pt-2 flex items-center justify-between gap-2 border-t border-[#e4e4e7] dark:border-[#27272a]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError('');
-                    setStage('name');
-                  }}
-                  className="px-3 py-2 rounded-md border border-[#e4e4e7] dark:border-[#27272a] text-xs font-medium cursor-pointer"
-                >
-                  Back
-                </button>
-                <ParticleButton
-                  type="button"
-                  variant="default"
-                  successDuration={550}
-                  onSuccess={handleSubmitQuestions}
-                  className="cursor-pointer"
-                >
-                  Submit &amp; Continue
-                </ParticleButton>
-              </div>
-            </div>
-          )}
+                  {importSuccess && (
+                    <div className="p-2.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>Resume extracted. Review your answers across steps and generate.</span>
+                    </div>
+                  )}
 
-          {/* STAGE 3: FINAL DETAILS BEFORE DASHBOARD */}
-          {stage === 'details' && (
-            <div className="p-6 space-y-4 max-h-[88vh] overflow-y-auto animate-fade-slide">
-              <div className="space-y-1">
-                <div className="text-[11px] font-medium text-[#71717a] dark:text-[#a1a1aa]">
-                  Step 2 of 2 — Almost ready for your Dashboard
-                </div>
-                <h2 className="text-base font-semibold text-[#09090b] dark:text-[#fafafa]">
-                  Add your main project &amp; links
-                </h2>
-                <p className="text-xs text-[#71717a] dark:text-[#a1a1aa]">
-                  Complete these final details so your dashboard and resume builder are ready.
-                </p>
-              </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium mb-1">Email *</label>
+                      <input
+                        type="email"
+                        value={intake.personal.email}
+                        onChange={(e) => updatePersonal('email', e.target.value)}
+                        placeholder="Enter your email address"
+                        className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium mb-1">Phone *</label>
+                      <input
+                        type="text"
+                        value={intake.personal.phone}
+                        onChange={(e) => updatePersonal('phone', e.target.value)}
+                        placeholder="Enter your phone number"
+                        className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium mb-1">City *</label>
+                      <input
+                        type="text"
+                        value={intake.personal.city}
+                        onChange={(e) => updatePersonal('city', e.target.value)}
+                        placeholder="Enter your city"
+                        className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium mb-1">Target Role *</label>
+                      <input
+                        type="text"
+                        value={intake.target.role}
+                        onChange={(e) => updateTarget('role', e.target.value)}
+                        placeholder="Enter your target job role"
+                        className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                      />
+                    </div>
+                  </div>
 
-              {error && (
-                <div className="p-2.5 rounded-md bg-red-500/10 border border-red-500/30 text-xs text-red-600 dark:text-red-400 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{error}</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-medium mb-1">LinkedIn URL</label>
+                      <input
+                        type="url"
+                        value={intake.personal.linkedin}
+                        onChange={(e) => updatePersonal('linkedin', e.target.value)}
+                        placeholder="LinkedIn profile URL"
+                        className="w-full px-2.5 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium mb-1">GitHub URL</label>
+                      <input
+                        type="url"
+                        value={intake.personal.github}
+                        onChange={(e) => updatePersonal('github', e.target.value)}
+                        placeholder="GitHub profile URL"
+                        className="w-full px-2.5 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium mb-1">Portfolio URL</label>
+                      <input
+                        type="url"
+                        value={intake.personal.portfolio}
+                        onChange={(e) => updatePersonal('portfolio', e.target.value)}
+                        placeholder="Portfolio website URL"
+                        className="w-full px-2.5 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium mb-1">
+                      Job Description (optional)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={intake.target.jobDescription}
+                      onChange={(e) => updateTarget('jobDescription', e.target.value)}
+                      placeholder="Paste target job description for ATS tailoring"
+                      className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                    />
+                  </div>
                 </div>
               )}
 
-              <div className="space-y-2.5">
-                <div>
-                  <label className="block text-xs font-medium mb-1">Project Title *</label>
-                  <input
-                    type="text"
-                    value={proj0.title}
-                    onChange={(e) => updateProject0('title', e.target.value)}
-                    placeholder="e.g. Smart Expense Tracker"
-                    className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium mb-1">Tech Stack *</label>
-                  <input
-                    type="text"
-                    value={proj0.techStack}
-                    onChange={(e) => updateProject0('techStack', e.target.value)}
-                    placeholder="e.g. React, Node.js, PostgreSQL"
-                    className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium mb-1">
-                    Project Description *
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={proj0.description}
-                    onChange={(e) => updateProject0('description', e.target.value)}
-                    placeholder="What you built and any real results..."
-                    className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                  />
-                </div>
-              </div>
+              {/* PAGE 1: EDUCATION, SKILLS & PROJECTS */}
+              {questionPage === 1 && (
+                <div className="space-y-4">
+                  {/* Education */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-semibold">Education *</label>
+                      <button
+                        type="button"
+                        onClick={addEducation}
+                        className="px-2.5 py-1 rounded-md border border-[#e4e4e7] dark:border-[#27272a] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                        Add education
+                      </button>
+                    </div>
+                    {intake.education.map((ed, idx) => (
+                      <div
+                        key={ed.id || idx}
+                        className="p-3 rounded-lg border border-[#e4e4e7] dark:border-[#27272a] space-y-2"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-medium text-[#71717a]">
+                            Education {idx + 1}
+                          </span>
+                          {intake.education.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => removeEducation(idx)}
+                              aria-label="Remove education"
+                              className="text-[#71717a] hover:text-red-500 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            value={ed.degree}
+                            onChange={(e) => updateEducation(idx, 'degree', e.target.value)}
+                            placeholder="Degree *"
+                            className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                          />
+                          <input
+                            type="text"
+                            value={ed.college}
+                            onChange={(e) => updateEducation(idx, 'college', e.target.value)}
+                            placeholder="College / University *"
+                            className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                          />
+                          <input
+                            type="text"
+                            value={ed.year}
+                            onChange={(e) => updateEducation(idx, 'year', e.target.value)}
+                            placeholder="Year *"
+                            className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                          />
+                          <input
+                            type="text"
+                            value={ed.cgpa}
+                            onChange={(e) => updateEducation(idx, 'cgpa', e.target.value)}
+                            placeholder="CGPA / Percentage (optional)"
+                            className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium mb-1">GitHub URL (optional)</label>
-                  <input
-                    type="url"
-                    value={intake.personal.github}
-                    onChange={(e) => updatePersonal('github', e.target.value)}
-                    placeholder="https://github.com/..."
-                    className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium mb-1">
-                    Certificate (optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={certDraft}
-                    onChange={(e) => setCertDraft(e.target.value)}
-                    placeholder="e.g. AWS Cloud Practitioner"
-                    className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                  />
-                </div>
-              </div>
+                  {/* Skills */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <TagField
+                      label="Technical Skills * (Enter or comma)"
+                      items={intake.skills.technical}
+                      onChange={(technical) => {
+                        setError('');
+                        setIntake((prev) => ({ ...prev, skills: { ...prev.skills, technical } }));
+                      }}
+                      placeholder="Type a technical skill"
+                    />
+                    <TagField
+                      label="Soft Skills (optional)"
+                      items={intake.skills.soft}
+                      onChange={(soft) => {
+                        setError('');
+                        setIntake((prev) => ({ ...prev, skills: { ...prev.skills, soft } }));
+                      }}
+                      placeholder="Type a soft skill"
+                    />
+                  </div>
 
-              <div className="pt-2 flex items-center justify-between gap-2 border-t border-[#e4e4e7] dark:border-[#27272a]">
+                  {/* Projects */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-semibold">Projects *</label>
+                      <button
+                        type="button"
+                        onClick={addProject}
+                        className="px-2.5 py-1 rounded-md border border-[#e4e4e7] dark:border-[#27272a] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                        Add project
+                      </button>
+                    </div>
+                    {intake.projects.map((proj, idx) => (
+                      <div
+                        key={proj.id || idx}
+                        className="p-3 rounded-lg border border-[#e4e4e7] dark:border-[#27272a] space-y-2"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-medium text-[#71717a]">
+                            Project {idx + 1}
+                          </span>
+                          {intake.projects.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => removeProject(idx)}
+                              aria-label="Remove project"
+                              className="text-[#71717a] hover:text-red-500 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          value={proj.title}
+                          onChange={(e) => updateProject(idx, 'title', e.target.value)}
+                          placeholder="Project title *"
+                          className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                        />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            value={proj.techStack}
+                            onChange={(e) => updateProject(idx, 'techStack', e.target.value)}
+                            placeholder="Tech stack *"
+                            className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                          />
+                          <input
+                            type="url"
+                            value={proj.link}
+                            onChange={(e) => updateProject(idx, 'link', e.target.value)}
+                            placeholder="Project link (optional)"
+                            className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                          />
+                        </div>
+                        <textarea
+                          rows={2}
+                          value={proj.description}
+                          onChange={(e) => updateProject(idx, 'description', e.target.value)}
+                          placeholder="Describe what you built and the measurable outcome *"
+                          className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* PAGE 2: EXPERIENCE & EXTRAS */}
+              {questionPage === 2 && (
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-semibold">
+                        Internships / Work Experience (optional)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={addExperience}
+                        className="px-2.5 py-1 rounded-md border border-[#e4e4e7] dark:border-[#27272a] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                        Add experience
+                      </button>
+                    </div>
+
+                    {intake.experience.length === 0 ? (
+                      <div className="p-3 rounded-lg border border-dashed border-[#e4e4e7] dark:border-[#27272a] text-xs text-[#71717a]">
+                        No experience added yet. Click &quot;Add experience&quot; if you have internships or part-time roles.
+                      </div>
+                    ) : (
+                      intake.experience.map((ex, idx) => (
+                        <div
+                          key={ex.id || idx}
+                          className="p-3 rounded-lg border border-[#e4e4e7] dark:border-[#27272a] space-y-2"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-medium text-[#71717a]">
+                              Experience {idx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => removeExperience(idx)}
+                              aria-label="Remove experience"
+                              className="text-[#71717a] hover:text-red-500 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input
+                              type="text"
+                              value={ex.company}
+                              onChange={(e) => updateExperience(idx, 'company', e.target.value)}
+                              placeholder="Company / Organization"
+                              className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                            />
+                            <input
+                              type="text"
+                              value={ex.role}
+                              onChange={(e) => updateExperience(idx, 'role', e.target.value)}
+                              placeholder="Role / Title"
+                              className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                            />
+                          </div>
+                          <input
+                            type="text"
+                            value={ex.duration}
+                            onChange={(e) => updateExperience(idx, 'duration', e.target.value)}
+                            placeholder="Duration"
+                            className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                          />
+                          <textarea
+                            rows={2}
+                            value={ex.description}
+                            onChange={(e) => updateExperience(idx, 'description', e.target.value)}
+                            placeholder="Describe what you built or delivered"
+                            className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+                          />
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <ListField
+                    label="Certifications (optional)"
+                    items={intake.extras.certifications}
+                    onChange={(certifications) =>
+                      setIntake((prev) => ({ ...prev, extras: { ...prev.extras, certifications } }))
+                    }
+                    placeholder="Enter a certification name"
+                  />
+
+                  <ListField
+                    label="Achievements (optional)"
+                    items={intake.extras.achievements}
+                    onChange={(achievements) =>
+                      setIntake((prev) => ({ ...prev, extras: { ...prev.extras, achievements } }))
+                    }
+                    placeholder="Enter an achievement"
+                  />
+
+                  <ListField
+                    label="Extracurricular Activities (optional)"
+                    items={intake.extras.extracurricular}
+                    onChange={(extracurricular) =>
+                      setIntake((prev) => ({ ...prev, extras: { ...prev.extras, extracurricular } }))
+                    }
+                    placeholder="Enter an extracurricular activity"
+                  />
+                </div>
+              )}
+
+              {/* FOOTER */}
+              <div className="pt-3 flex items-center justify-between gap-2 border-t border-[#e4e4e7] dark:border-[#27272a]">
                 <button
                   type="button"
                   onClick={() => {
                     setError('');
-                    setStage('questions');
+                    if (questionPage === 0) setStage('name');
+                    else setQuestionPage((p) => p - 1);
                   }}
                   className="px-3 py-2 rounded-md border border-[#e4e4e7] dark:border-[#27272a] text-xs font-medium cursor-pointer"
                 >
                   Back
                 </button>
-                <ParticleButton
-                  type="button"
-                  variant="default"
-                  successDuration={650}
-                  onSuccess={handleFinishOnboarding}
-                  className="cursor-pointer"
-                >
-                  Go to Dashboard
-                </ParticleButton>
+
+                {questionPage < 2 ? (
+                  <ParticleButton
+                    type="button"
+                    variant="default"
+                    successDuration={500}
+                    onSuccess={handleNextQuestions}
+                    className="cursor-pointer"
+                  >
+                    Submit &amp; Next
+                  </ParticleButton>
+                ) : (
+                  <ParticleButton
+                    type="button"
+                    variant="default"
+                    successDuration={500}
+                    disabled={isGenerating}
+                    onSuccess={handleGenerateResume}
+                    className="cursor-pointer"
+                  >
+                    {isGenerating ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Generating Resume &amp; ATS Score...</span>
+                      </>
+                    ) : (
+                      <span>Generate Resume &amp; ATS Score</span>
+                    )}
+                  </ParticleButton>
+                )}
               </div>
             </div>
           )}

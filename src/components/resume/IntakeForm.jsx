@@ -25,14 +25,6 @@ import {
   getAiStepSuggestions,
 } from '../../types/resumeSchema.js';
 
-const SOFT_SUGGESTIONS = [
-  'Problem Solving',
-  'Team Collaboration',
-  'Communication',
-  'Ownership',
-  'Agile',
-];
-
 function ImportedBadge({ show }) {
   if (!show) return null;
   return (
@@ -451,62 +443,6 @@ export default function IntakeForm({
           <p className="text-[11px] text-[#65676B] dark:text-[#9AA0A6] leading-relaxed">
             {aiHint.tip}
           </p>
-          {aiHint.chips?.length > 0 && (currentStep.id === 'target' || currentStep.id === 'skills') && (
-            <div className="flex flex-wrap gap-1.5 pt-0.5">
-              {aiHint.chips.map((chip) => {
-                const alreadyAdded =
-                  currentStep.id === 'skills' &&
-                  intake.skills.technical.some((t) => t.toLowerCase() === chip.toLowerCase());
-                return (
-                  <button
-                    key={chip}
-                    type="button"
-                    disabled={alreadyAdded}
-                    onClick={() => handleApplySuggestionChip(chip)}
-                    className={`px-2 py-0.5 rounded-[4px] text-[11px] font-medium border inline-flex items-center gap-1 transition-colors ${
-                      alreadyAdded
-                        ? 'border-[#057642]/30 bg-[#057642]/10 text-[#057642]'
-                        : 'border-[#E0DFDC] dark:border-[#2D3238] bg-white dark:bg-[#1B1F23] text-[#191919] dark:text-[#E9ECEF] hover:border-[#0A66C2] hover:text-[#0A66C2]'
-                    }`}
-                  >
-                    {alreadyAdded ? (
-                      <>
-                        <Check className="w-3 h-3" />
-                        <span>{chip}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Plus className="w-3 h-3" />
-                        <span>{chip}</span>
-                      </>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          {aiHint.promptStarters?.length > 0 && (
-            <div className="space-y-1 pt-1">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-[#65676B]">
-                Example phrasing (click to use in Project 1):
-              </div>
-              {aiHint.promptStarters.map((starter, sIdx) => (
-                <button
-                  key={sIdx}
-                  type="button"
-                  onClick={() => {
-                    const first = intake.projects[0];
-                    if (first && !first.description.trim()) {
-                      updateProject(0, 'description', starter);
-                    }
-                  }}
-                  className="block w-full text-left px-2.5 py-1.5 rounded-[6px] bg-white dark:bg-[#1B1F23] border border-[#E0DFDC] dark:border-[#2D3238] text-[11px] text-[#191919] dark:text-[#E9ECEF] hover:border-[#0A66C2] transition-colors"
-                >
-                  &ldquo;{starter}&rdquo;
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         {stepError && (
@@ -834,8 +770,7 @@ export default function IntakeForm({
                 setStepError('');
                 onChange({ ...intake, skills: { ...intake.skills, soft } });
               }}
-              placeholder="Type a soft skill e.g. Leadership..."
-              suggestions={SOFT_SUGGESTIONS}
+              placeholder="Type a soft skill..."
             />
           </div>
         )}
@@ -1003,8 +938,7 @@ export default function IntakeForm({
               onChange={(certifications) =>
                 onChange({ ...intake, extras: { ...intake.extras, certifications } })
               }
-              placeholder="e.g. AWS Cloud Practitioner (2025)"
-              suggestions={aiHint.chips?.slice(0, 1)}
+              placeholder="Enter certification name"
             />
             <StringListEditor
               label="Achievements (optional)"
@@ -1013,8 +947,7 @@ export default function IntakeForm({
               onChange={(achievements) =>
                 onChange({ ...intake, extras: { ...intake.extras, achievements } })
               }
-              placeholder="e.g. Finalist at Smart India Hackathon 2025"
-              suggestions={aiHint.chips?.slice(1)}
+              placeholder="Enter achievement"
             />
             <StringListEditor
               label="Extracurricular (optional)"
@@ -1023,7 +956,7 @@ export default function IntakeForm({
               onChange={(extracurricular) =>
                 onChange({ ...intake, extras: { ...intake.extras, extracurricular } })
               }
-              placeholder="e.g. Technical Lead, University Coding Club"
+              placeholder="Enter extracurricular activity"
             />
           </div>
         )}
