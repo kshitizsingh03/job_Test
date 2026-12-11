@@ -2,6 +2,51 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+:root {
+  --background: #ffffff;
+  --foreground: #0f172a;
+  --primary: #0a66c2;
+  --primary-foreground: #ffffff;
+  --secondary: #f1f5f9;
+  --secondary-foreground: #0f172a;
+  --accent: #f1f5f9;
+  --accent-foreground: #0f172a;
+  --destructive: #b24020;
+  --destructive-foreground: #ffffff;
+  --input: #e0dfdc;
+  --ring: #0a66c2;
+}
+
+.dark {
+  --background: #1b1f23;
+  --foreground: #e9ecef;
+  --primary: #378fe9;
+  --primary-foreground: #0f1216;
+  --secondary: #252a30;
+  --secondary-foreground: #e9ecef;
+  --accent: #252a30;
+  --accent-foreground: #e9ecef;
+  --destructive: #d9534f;
+  --destructive-foreground: #ffffff;
+  --input: #2d3238;
+  --ring: #378fe9;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
 @layer base {
   html {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;

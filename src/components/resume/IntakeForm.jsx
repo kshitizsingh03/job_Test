@@ -14,7 +14,9 @@ import {
   Loader2,
   FileCheck2,
   ArrowRight,
+  Zap,
 } from 'lucide-react';
+import { ParticleButton } from '@/components/ui/particle-button';
 import { MAX_UPLOAD_PDF_BYTES } from '../../services/resumeApi.js';
 import {
   INTAKE_STEPS,
@@ -517,15 +519,19 @@ export default function IntakeForm({
         {/* STEP 1: PERSONAL */}
         {currentStep.id === 'personal' && (
           <div className="space-y-3">
-            {/* Optional PDF Upload to Auto-Fill */}
-            <div className="p-3.5 rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#16191D] space-y-2">
+            {/* Optional PDF Upload for Fast Auto-Fill (First Question) */}
+            <div className="p-3.5 rounded-[8px] border border-[#0A66C2]/30 dark:border-[#378FE9]/30 bg-[#0A66C2]/[0.04] dark:bg-[#378FE9]/[0.07] space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="text-xs font-semibold text-[#191919] dark:text-[#E9ECEF]">
-                    Import existing resume (PDF)
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#191919] dark:text-[#E9ECEF]">
+                    <span>Upload a resume for fast setup</span>
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#0A66C2]/10 text-[#0A66C2] dark:bg-[#378FE9]/15 dark:text-[#378FE9] text-[10px] font-semibold">
+                      <Zap className="w-2.5 h-2.5" />
+                      Fast
+                    </span>
                   </div>
                   <div className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
-                    Optional • Max 2 MB • Auto-fills your details without using credits
+                    Optional • Max 2 MB PDF • Auto-fills your answers without using credits
                   </div>
                 </div>
                 <input
@@ -539,7 +545,7 @@ export default function IntakeForm({
                   type="button"
                   disabled={isImporting}
                   onClick={() => fileInputRef.current?.click()}
-                  className="px-3 py-1.5 rounded-[6px] bg-white dark:bg-[#1B1F23] border border-[#E0DFDC] dark:border-[#2D3238] hover:border-[#0A66C2] disabled:opacity-60 text-[#191919] dark:text-[#E9ECEF] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+                  className="px-3 py-1.5 rounded-[6px] bg-white dark:bg-[#1B1F23] border border-[#E0DFDC] dark:border-[#2D3238] hover:border-[#0A66C2] disabled:opacity-60 text-[#191919] dark:text-[#E9ECEF] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
                   {isImporting ? (
                     <>
@@ -549,7 +555,7 @@ export default function IntakeForm({
                   ) : (
                     <>
                       <Upload className="w-3.5 h-3.5 text-[#0A66C2]" />
-                      Upload PDF
+                      Upload Resume (PDF)
                     </>
                   )}
                 </button>
@@ -679,6 +685,24 @@ export default function IntakeForm({
                 />
               </div>
             </div>
+
+            {intake.personal.name.trim().length > 0 && (
+              <div className="p-3 rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#16191D] flex flex-wrap items-center justify-between gap-2 animate-fade-slide">
+                <div className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
+                  Hi <span className="font-semibold text-[#191919] dark:text-[#E9ECEF]">{intake.personal.name.trim()}</span>, submit your details to go to the next question.
+                </div>
+                <ParticleButton
+                  type="button"
+                  size="sm"
+                  variant="default"
+                  successDuration={500}
+                  onSuccess={handleNext}
+                  className="bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-semibold px-4 h-8 rounded-[6px] cursor-pointer"
+                >
+                  Submit
+                </ParticleButton>
+              </div>
+            )}
           </div>
         )}
 
@@ -1030,56 +1054,61 @@ export default function IntakeForm({
         )}
       </div>
 
-      {/* Sticky Footer: Prev / Next + Generate */}
+      {/* Sticky Footer: Prev / Next (Steps 1-6) + Generate (Final Step 7) */}
       <div className="p-3.5 border-t border-[#E0DFDC] dark:border-[#2D3238] bg-white dark:bg-[#1B1F23] flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handlePrev}
-            disabled={stepIndex === 0}
-            className="px-3 py-1.5 rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] text-xs font-medium inline-flex items-center gap-1 disabled:opacity-40 hover:border-[#191919]"
-          >
-            <ChevronLeft className="w-3.5 h-3.5" />
-            Back
-          </button>
-          {stepIndex < INTAKE_STEPS.length - 1 && (
-            <button
-              type="button"
-              onClick={handleNext}
-              className="px-3.5 py-1.5 rounded-[6px] bg-[#191919] dark:bg-[#E9ECEF] text-white dark:text-[#191919] text-xs font-semibold inline-flex items-center gap-1"
-            >
-              Next
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-
         <button
           type="button"
-          onClick={onGenerate}
-          disabled={isGenerating || cooldownSec > 0 || (!outOfFreeCredits && !allRequiredComplete)}
-          className="px-4 py-2 rounded-[6px] bg-[#0A66C2] hover:bg-[#004182] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+          onClick={handlePrev}
+          disabled={stepIndex === 0}
+          className="px-3 py-1.5 rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] text-xs font-medium inline-flex items-center gap-1 disabled:opacity-40 hover:border-[#191919] cursor-pointer"
         >
-          {isGenerating ? (
-            <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>Generating...</span>
-            </>
-          ) : (
-            <>
-              <span>
-                {cooldownSec > 0
-                  ? `Wait ${cooldownSec}s`
-                  : outOfFreeCredits
-                    ? 'Unlock Unlimited Resumes'
-                    : !allRequiredComplete
-                      ? `Fill ${missingRequirements.length} more to generate`
-                      : 'Generate ATS Resume'}
-              </span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </>
-          )}
+          <ChevronLeft className="w-3.5 h-3.5" />
+          Back
         </button>
+
+        {stepIndex < INTAKE_STEPS.length - 1 ? (
+          <ParticleButton
+            type="button"
+            size="sm"
+            successDuration={450}
+            onSuccess={handleNext}
+            showIcon={false}
+            className="px-4 py-2 h-auto rounded-[6px] bg-[#191919] hover:bg-[#191919]/90 dark:bg-[#E9ECEF] dark:hover:bg-[#E9ECEF]/90 text-white dark:text-[#191919] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+          >
+            <span>Submit &amp; Next</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </ParticleButton>
+        ) : (
+          <ParticleButton
+            type="button"
+            size="sm"
+            successDuration={450}
+            onClick={onGenerate}
+            showIcon={false}
+            disabled={isGenerating || cooldownSec > 0 || (!outOfFreeCredits && !allRequiredComplete)}
+            className="px-4 py-2 h-auto rounded-[6px] bg-[#0A66C2] hover:bg-[#004182] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            {isGenerating ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Generating...</span>
+              </>
+            ) : (
+              <>
+                <span>
+                  {cooldownSec > 0
+                    ? `Wait ${cooldownSec}s`
+                    : outOfFreeCredits
+                      ? 'Unlock Unlimited Resumes'
+                      : !allRequiredComplete
+                        ? `Fill ${missingRequirements.length} more to generate`
+                        : 'Generate ATS Resume'}
+                </span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </>
+            )}
+          </ParticleButton>
+        )}
       </div>
     </div>
   );

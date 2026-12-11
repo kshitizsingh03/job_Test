@@ -1,7 +1,11 @@
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { handleApiRequest } from './server/httpHandler.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /**
  * Mounts the backend /api/resume/* routes directly inside Vite dev server
@@ -25,4 +29,9 @@ function resumeApiMiddlewarePlugin() {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), resumeApiMiddlewarePlugin()],
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, './src'),
+    },
+  },
 });

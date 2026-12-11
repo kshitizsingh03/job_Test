@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Download,
   FileText,
@@ -10,7 +11,10 @@ import {
   AlertCircle,
   X,
   RefreshCw,
+  Sparkles,
+  Upload,
 } from 'lucide-react';
+import { ParticleButton } from '@/components/ui/particle-button';
 import { useApp } from '../context/AppContext.jsx';
 import {
   createEmptyIntakeData,
@@ -29,6 +33,7 @@ import ResumePreview from '../components/resume/ResumePreview.jsx';
 import AtsScoreCard, { MAX_AI_FIXES_PER_VERSION } from '../components/resume/AtsScoreCard.jsx';
 import VersionHistory from '../components/resume/VersionHistory.jsx';
 import GeneratedSourceEditor from '../components/resume/GeneratedSourceEditor.jsx';
+import MissingContentModal from '../components/resume/MissingContentModal.jsx';
 
 const STORAGE_KEYS = {
   INTAKE: 'jobready_resume_intake_v3',
@@ -96,7 +101,16 @@ export default function ResumePage() {
     }
   });
 
+  const navigate = useNavigate();
+  const [hasStarted, setHasStarted] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
+  const [missingPopup, setMissingPopup] = useState({
+    open: false,
+    atsScore: 0,
+    missingProject: false,
+    missingCertificate: false,
+  });
   const [leftTab, setLeftTab] = useState('intake'); // 'intake' | 'ats' | 'edit' | 'history'
   const [mobilePane, setMobilePane] = useState('builder'); // 'builder' | 'preview'
   const [zoom, setZoom] = useState(95);
@@ -259,6 +273,22 @@ export default function ResumePage() {
 
       setLeftTab('ats');
       addToast(`ATS Resume generated! Score: ${atsReport.score}/100`, { type: 'success' });
+
+      const hasMissingProject =
+        (resume?.projects || []).length < 2 ||
+        (atsReport?.issues || []).some((iss) => iss.id === 'missing_project');
+      const hasMissingCertificate =
+        (resume?.certifications || []).length === 0 ||
+        (atsReport?.issues || []).some((iss) => iss.id === 'missing_certificate');
+
+      if (hasMissingProject || hasMissingCertificate) {
+        setMissingPopup({
+          open: true,
+          atsScore: atsReport?.score ?? 0,
+          missingProject: hasMissingProject,
+          missingCertificate: hasMissingCertificate,
+        });
+      }
     } catch (err) {
       if (err?.retryAfterSec) {
         setCooldownSec(err.retryAfterSec);
@@ -604,34 +634,101 @@ export default function ResumePage() {
         </div>
       </div>
 
-      {/* Mobile View Switcher */}
-      <div className="md:hidden flex border-b border-[#E0DFDC] dark:border-[#2D3238] bg-white dark:bg-[#1B1F23] shrink-0">
-        <button
-          type="button"
-          onClick={() => setMobilePane('builder')}
-          className={`flex-1 py-2 text-xs font-semibold border-b-2 ${
-            mobilePane === 'builder'
-              ? 'border-[#0A66C2] text-[#0A66C2]'
-              : 'border-transparent text-[#65676B]'
-          }`}
-        >
-          Builder & ATS
-        </button>
-        <button
-          type="button"
-          onClick={() => setMobilePane('preview')}
-          className={`flex-1 py-2 text-xs font-semibold border-b-2 ${
-            mobilePane === 'preview'
-              ? 'border-[#0A66C2] text-[#0A66C2]'
-              : 'border-transparent text-[#65676B]'
-          }`}
-        >
-          Resume Preview
-        </button>
-      </div>
+      {/* Entry Start Screen vs Overleaf-style Split View */}
+      {!hasStarted ? (
+        <div className="flex-1 flex items-center justify-center p-4 sm:p-8 bg-[#F8FAFC] dark:bg-[#111315] animate-page-enter">
+          <div className="w-full max-w-lg rounded-[12px] border border-[#E0DFDC] dark:border-[#2D3238] bg-white dark:bg-[#1B1F23] p-6 sm:p-8 text-center space-y-5 saas-card">
+            <div className="mx-auto w-12 h-12 rounded-xl bg-[#0A66C2]/10 dark:bg-[#378FE9]/15 flex items-center justify-center text-[#0A66C2] dark:text-[#378FE9]">
+              <Sparkles className="w-6 h-6" />
+            </div>
 
-      {/* Overleaf-style Split View */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
+            <div className="space-y-2">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#191919] dark:text-[#E9ECEF]">
+                Build Your ATS-Ready Resume
+              </h1>
+              <p className="text-xs sm:text-sm text-[#65676B] dark:text-[#9AA0A6] leading-relaxed">
+                Answer a few quick questions step by step — or upload your existing resume in Question 1 for fast auto-fill.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F4F2EE] dark:bg-[#252A30]">
+                <Upload className="w-3 h-3 text-[#0A66C2]" />
+                Fast PDF upload in Step 1
+              </span>
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F4F2EE] dark:bg-[#252A30]">
+                <BarChart3 className="w-3 h-3 text-[#057642]" />
+                Instant ATS score audit
+              </span>
+            </div>
+
+            <div className="pt-1 flex flex-col items-center gap-3">
+              <ParticleButton
+                type="button"
+                size="lg"
+                variant="default"
+                successDuration={650}
+                onClick={() => {
+                  if (!isStarting) setIsStarting(true);
+                }}
+                onSuccess={() => {
+                  setIsStarting(false);
+                  setHasStarted(true);
+                  setStepIndex(0);
+                  setLeftTab('intake');
+                }}
+                className={`bg-[#0A66C2] hover:bg-[#004182] text-white px-7 py-3 h-auto rounded-[8px] text-sm font-semibold shadow-sm cursor-pointer ${
+                  isStarting ? 'pointer-events-none' : ''
+                }`}
+              >
+                Click me to start
+              </ParticleButton>
+
+              {versions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHasStarted(true);
+                    setLeftTab('history');
+                  }}
+                  className="text-xs font-medium text-[#0A66C2] dark:text-[#378FE9] hover:underline cursor-pointer"
+                >
+                  Open saved resume versions ({versions.length})
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Mobile View Switcher */}
+          <div className="md:hidden flex border-b border-[#E0DFDC] dark:border-[#2D3238] bg-white dark:bg-[#1B1F23] shrink-0">
+            <button
+              type="button"
+              onClick={() => setMobilePane('builder')}
+              className={`flex-1 py-2 text-xs font-semibold border-b-2 ${
+                mobilePane === 'builder'
+                  ? 'border-[#0A66C2] text-[#0A66C2]'
+                  : 'border-transparent text-[#65676B]'
+              }`}
+            >
+              Builder & ATS
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobilePane('preview')}
+              className={`flex-1 py-2 text-xs font-semibold border-b-2 ${
+                mobilePane === 'preview'
+                  ? 'border-[#0A66C2] text-[#0A66C2]'
+                  : 'border-transparent text-[#65676B]'
+              }`}
+            >
+              Resume Preview
+            </button>
+          </div>
+
+          {/* Overleaf-style Split View */}
+          <div className="flex-1 flex min-h-0 overflow-hidden animate-page-enter">
         {/* Left Pane: Intake Form / ATS Score / Edit Output / Version History */}
         <section
           className={`w-full md:w-[46%] lg:w-[44%] flex flex-col border-r border-[#E0DFDC] dark:border-[#2D3238] bg-white dark:bg-[#1B1F23] min-h-0 ${
@@ -829,6 +926,17 @@ export default function ResumePage() {
           />
         </section>
       </div>
+        </>
+      )}
+
+      <MissingContentModal
+        open={missingPopup.open}
+        atsScore={missingPopup.atsScore}
+        missingProject={missingPopup.missingProject}
+        missingCertificate={missingPopup.missingCertificate}
+        onClose={() => setMissingPopup((p) => ({ ...p, open: false }))}
+        onGoToDashboard={() => navigate('/')}
+      />
     </div>
   );
 }
