@@ -38,7 +38,7 @@ function SuccessParticles({
       {offsets.map((offset, i) => (
         <motion.div
           key={i}
-          className="fixed z-50 pointer-events-none w-1.5 h-1.5 bg-[#0A66C2] dark:bg-white rounded-full"
+          className="fixed z-50 pointer-events-none w-1 h-1 bg-black dark:bg-white rounded-full"
           style={{ left: centerX, top: centerY }}
           initial={{
             scale: 0,
@@ -52,7 +52,7 @@ function SuccessParticles({
           }}
           transition={{
             duration: 0.6,
-            delay: i * 0.08,
+            delay: i * 0.1,
             ease: "easeOut",
           }}
         />

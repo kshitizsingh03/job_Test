@@ -127,7 +127,7 @@ export default function MissingContentModal({
                 successDuration={400}
                 showIcon={false}
                 onSuccess={() => setView('program')}
-                className="flex-1 h-9 rounded-[8px] bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 h-9 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <GraduationCap className="w-3.5 h-3.5" />
                 <span>About Program &amp; Certificate</span>

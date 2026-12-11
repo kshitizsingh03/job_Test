@@ -697,7 +697,7 @@ export default function IntakeForm({
                   variant="default"
                   successDuration={500}
                   onSuccess={handleNext}
-                  className="bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-semibold px-4 h-8 rounded-[6px] cursor-pointer"
+                  className="text-xs font-semibold px-4 h-8 cursor-pointer"
                 >
                   Submit
                 </ParticleButton>
@@ -1082,11 +1082,12 @@ export default function IntakeForm({
           <ParticleButton
             type="button"
             size="sm"
+            variant="default"
             successDuration={450}
             onClick={onGenerate}
             showIcon={false}
             disabled={isGenerating || cooldownSec > 0 || (!outOfFreeCredits && !allRequiredComplete)}
-            className="px-4 py-2 h-auto rounded-[6px] bg-[#0A66C2] hover:bg-[#004182] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-4 py-2 h-auto text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
             {isGenerating ? (
               <>

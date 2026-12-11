@@ -44,7 +44,17 @@ const STORAGE_KEYS = {
   BONUS_CREDITS: 'jobready_bonus_credits',
   BONUS_3_GRANTED: 'jobready_bonus_3_granted_v1',
   SUBSCRIPTION: 'jobready_subscription',
+  ONBOARDING_DONE: 'jobready_onboarding_done',
+  INTAKE: 'jobready_resume_intake_v3',
 };
+
+function readStoredOnboarding() {
+  try {
+    return localStorage.getItem(STORAGE_KEYS.ONBOARDING_DONE) === '1';
+  } catch {
+    return false;
+  }
+}
 
 function readStoredCount() {
   try {
@@ -85,6 +95,7 @@ function readStoredSubscription() {
 export function AppProvider({ children }) {
   const [darkMode, setDarkMode] = useState(false);
   const [presenterMode, setPresenterMode] = useState(false);
+  const [onboardingDone, setOnboardingDone] = useState(readStoredOnboarding);
   const [student, setStudent] = useState(EMPTY_STUDENT);
   const [posts, setPosts] = useState(INITIAL_POSTS);
   const [jobs, setJobs] = useState(INITIAL_JOBS);
@@ -488,6 +499,35 @@ export function AppProvider({ children }) {
     }));
   }, []);
 
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.INTAKE);
+      if (raw) {
+        syncStudentFromIntake(JSON.parse(raw));
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [syncStudentFromIntake]);
+
+  const completeOnboarding = useCallback(() => {
+    setOnboardingDone(true);
+    try {
+      localStorage.setItem(STORAGE_KEYS.ONBOARDING_DONE, '1');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const resetOnboarding = useCallback(() => {
+    setOnboardingDone(false);
+    try {
+      localStorage.removeItem(STORAGE_KEYS.ONBOARDING_DONE);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   const isSubscribed = Boolean(subscription?.active);
   const freeResumesLeft = Math.max(0, FREE_RESUME_LIMIT + bonusCredits - resumesGenerated);
 
@@ -496,6 +536,9 @@ export function AppProvider({ children }) {
     setDarkMode,
     presenterMode,
     setPresenterMode,
+    onboardingDone,
+    completeOnboarding,
+    resetOnboarding,
     student,
     setStudent,
     syncStudentFromIntake,
