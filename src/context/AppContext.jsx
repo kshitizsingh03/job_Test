@@ -45,14 +45,16 @@ const STORAGE_KEYS = {
   BONUS_3_GRANTED: 'jobready_bonus_3_granted_v1',
   SUBSCRIPTION: 'jobready_subscription',
   ONBOARDING_DONE: 'jobready_onboarding_done',
+  DUMMY_AUTH: 'jobready_dummy_auth_v1',
   INTAKE: 'jobready_resume_intake_v3',
 };
 
-function readStoredOnboarding() {
+function readStoredDummyAuth() {
   try {
-    return localStorage.getItem(STORAGE_KEYS.ONBOARDING_DONE) === '1';
+    const raw = localStorage.getItem(STORAGE_KEYS.DUMMY_AUTH);
+    return raw ? JSON.parse(raw) : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -95,7 +97,9 @@ function readStoredSubscription() {
 export function AppProvider({ children }) {
   const [darkMode, setDarkMode] = useState(false);
   const [presenterMode, setPresenterMode] = useState(false);
-  const [onboardingDone, setOnboardingDone] = useState(readStoredOnboarding);
+  const [authUser, setAuthUser] = useState(readStoredDummyAuth);
+  // Always start false on every page load/refresh so the initial onboarding popup appears after refresh
+  const [onboardingDone, setOnboardingDone] = useState(false);
   const [student, setStudent] = useState(EMPTY_STUDENT);
   const [posts, setPosts] = useState(INITIAL_POSTS);
   const [jobs, setJobs] = useState(INITIAL_JOBS);
@@ -501,6 +505,7 @@ export function AppProvider({ children }) {
 
   useEffect(() => {
     try {
+      localStorage.removeItem(STORAGE_KEYS.ONBOARDING_DONE);
       const raw = localStorage.getItem(STORAGE_KEYS.INTAKE);
       if (raw) {
         syncStudentFromIntake(JSON.parse(raw));
@@ -510,13 +515,48 @@ export function AppProvider({ children }) {
     }
   }, [syncStudentFromIntake]);
 
-  const completeOnboarding = useCallback(() => {
-    setOnboardingDone(true);
+  const loginDummy = useCallback(
+    ({ email, name, provider = 'credentials' }) => {
+      const cleanEmail = String(email || '').trim() || 'student@jobready.in';
+      const fallbackName = cleanEmail.split('@')[0] || 'Student';
+      const cleanName = String(name || '').trim() || fallbackName;
+      const user = {
+        email: cleanEmail,
+        name: cleanName,
+        provider,
+        signedInAt: new Date().toISOString(),
+      };
+      setAuthUser(user);
+      setOnboardingDone(false);
+      try {
+        localStorage.setItem(STORAGE_KEYS.DUMMY_AUTH, JSON.stringify(user));
+      } catch {
+        // ignore storage errors
+      }
+      setStudent((prev) => ({
+        ...prev,
+        email: prev.email || cleanEmail,
+        name: prev.name === 'Student' ? cleanName : prev.name,
+      }));
+      addToast(`Signed in as ${cleanEmail}`, { type: 'success' });
+    },
+    [addToast]
+  );
+
+  const logoutDummy = useCallback(() => {
+    setAuthUser(null);
+    setOnboardingDone(false);
     try {
-      localStorage.setItem(STORAGE_KEYS.ONBOARDING_DONE, '1');
+      localStorage.removeItem(STORAGE_KEYS.DUMMY_AUTH);
+      localStorage.removeItem(STORAGE_KEYS.ONBOARDING_DONE);
     } catch {
       // ignore storage errors
     }
+    addToast('Signed out');
+  }, [addToast]);
+
+  const completeOnboarding = useCallback(() => {
+    setOnboardingDone(true);
   }, []);
 
   const resetOnboarding = useCallback(() => {
@@ -536,6 +576,9 @@ export function AppProvider({ children }) {
     setDarkMode,
     presenterMode,
     setPresenterMode,
+    authUser,
+    loginDummy,
+    logoutDummy,
     onboardingDone,
     completeOnboarding,
     resetOnboarding,

@@ -8,6 +8,7 @@ import {
   Plus,
   Trash2,
   LayoutDashboard,
+  LogOut,
 } from 'lucide-react';
 import { ParticleButton } from '@/components/ui/particle-button';
 import {
@@ -160,6 +161,8 @@ export default function OnboardingGate() {
     incrementResumesGenerated,
     isSubscribed,
     addToast,
+    authUser,
+    logoutDummy,
   } = useApp();
 
   const [stage, setStage] = useState('button'); // 'button' | 'name' | 'questions' | 'result'
@@ -466,7 +469,22 @@ export default function OnboardingGate() {
   // Pure full-page entry button
   if (stage === 'button') {
     return (
-      <div className="min-h-screen w-full bg-white dark:bg-[#09090b] flex items-center justify-center p-4">
+      <div className="relative min-h-screen w-full bg-white dark:bg-[#09090b] flex items-center justify-center p-4">
+        <div className="fixed top-4 right-4 flex items-center gap-2">
+          {authUser?.email && (
+            <span className="hidden sm:inline-block text-xs text-[#71717a] dark:text-[#a1a1aa] px-2.5 py-1 rounded-full bg-[#f4f4f5] dark:bg-[#18181b] border border-[#e4e4e7] dark:border-[#27272a]">
+              {authUser.email}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={logoutDummy}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#18181b] text-xs font-medium text-[#52525b] dark:text-[#d4d4d8] hover:bg-[#f4f4f5] dark:hover:bg-[#27272a] cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign out</span>
+          </button>
+        </div>
         <ParticleButton
           type="button"
           variant="default"

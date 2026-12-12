@@ -15,6 +15,7 @@ import {
   CheckCheck,
   ArrowRight,
   Crown,
+  LogOut,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.jsx';
 import PaywallModal from './resume/PaywallModal.jsx';
@@ -47,6 +48,7 @@ export default function BrandShell({ children }) {
     paywallReason,
     openPaywall,
     closePaywall,
+    logoutDummy,
   } = useApp();
 
   const [notifOpen, setNotifOpen] = useState(false);
@@ -129,8 +131,8 @@ export default function BrandShell({ children }) {
           ))}
         </nav>
 
-        {/* Bottom-left Presenter mode toggle */}
-        <div className="p-3 border-t border-[#E0DFDC] dark:border-[#2D3238]">
+        {/* Bottom-left Presenter mode toggle & Sign out */}
+        <div className="p-3 border-t border-[#E0DFDC] dark:border-[#2D3238] space-y-2">
           <button
             type="button"
             onClick={handlePresenterToggle}
@@ -151,6 +153,20 @@ export default function BrandShell({ children }) {
               }`}
             >
               <span className="w-3 h-3 rounded-full bg-white" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              logoutDummy();
+              navigate('/login');
+            }}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] text-xs font-medium text-[#65676B] dark:text-[#9AA0A6] hover:bg-[#F4F2EE] dark:hover:bg-[#252A30] hover:text-[#0F172A] dark:hover:text-[#E9ECEF] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <LogOut className="w-4 h-4" />
+              <span>Sign out</span>
             </span>
           </button>
         </div>
