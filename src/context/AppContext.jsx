@@ -46,17 +46,24 @@ const STORAGE_KEYS = {
   SUBSCRIPTION: 'jobready_subscription',
   ONBOARDING_DONE: 'jobready_onboarding_done',
   DUMMY_AUTH: 'jobready_dummy_auth_v1',
+  DASHBOARD_AUTH: 'jobready_dashboard_auth_v2',
   INTAKE: 'jobready_resume_intake_v3',
 };
 
-function readStoredDummyAuth() {
+function consumeDashboardReachedAuth() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.DUMMY_AUTH);
-    return raw ? JSON.parse(raw) : null;
+    localStorage.removeItem(STORAGE_KEYS.DUMMY_AUTH);
+    localStorage.removeItem(STORAGE_KEYS.ONBOARDING_DONE);
+    const raw = localStorage.getItem(STORAGE_KEYS.DASHBOARD_AUTH);
+    if (!raw) return null;
+    localStorage.removeItem(STORAGE_KEYS.DASHBOARD_AUTH);
+    return JSON.parse(raw);
   } catch {
     return null;
   }
 }
+
+const INITIAL_AUTH_ON_LOAD = consumeDashboardReachedAuth();
 
 function readStoredCount() {
   try {
@@ -97,7 +104,7 @@ function readStoredSubscription() {
 export function AppProvider({ children }) {
   const [darkMode, setDarkMode] = useState(false);
   const [presenterMode, setPresenterMode] = useState(false);
-  const [authUser, setAuthUser] = useState(readStoredDummyAuth);
+  const [authUser, setAuthUser] = useState(INITIAL_AUTH_ON_LOAD);
   // Always start false on every page load/refresh so the initial onboarding popup appears after refresh
   const [onboardingDone, setOnboardingDone] = useState(false);
   const [student, setStudent] = useState(EMPTY_STUDENT);
@@ -528,8 +535,9 @@ export function AppProvider({ children }) {
       };
       setAuthUser(user);
       setOnboardingDone(false);
+      // Do not persist auth across page refreshes until the user reaches the dashboard
       try {
-        localStorage.setItem(STORAGE_KEYS.DUMMY_AUTH, JSON.stringify(user));
+        localStorage.removeItem(STORAGE_KEYS.DASHBOARD_AUTH);
       } catch {
         // ignore storage errors
       }
@@ -548,6 +556,7 @@ export function AppProvider({ children }) {
     setOnboardingDone(false);
     try {
       localStorage.removeItem(STORAGE_KEYS.DUMMY_AUTH);
+      localStorage.removeItem(STORAGE_KEYS.DASHBOARD_AUTH);
       localStorage.removeItem(STORAGE_KEYS.ONBOARDING_DONE);
     } catch {
       // ignore storage errors
@@ -557,7 +566,14 @@ export function AppProvider({ children }) {
 
   const completeOnboarding = useCallback(() => {
     setOnboardingDone(true);
-  }, []);
+    if (authUser) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.DASHBOARD_AUTH, JSON.stringify(authUser));
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [authUser]);
 
   const resetOnboarding = useCallback(() => {
     setOnboardingDone(false);
