@@ -29,7 +29,9 @@ export default function ResumeAnalysisModal({
   const {
     atsScore = 0,
     hasGaps = false,
+    personalizedFit = '',
     suggestedRoles = [],
+    skillsHave = [],
     missingSkills = [],
     whatToDo = [],
     aiSuggestions = [],
@@ -76,17 +78,36 @@ export default function ResumeAnalysisModal({
 
         <div className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
           {/* AI Suggestions Strip */}
-          {aiSuggestions.length > 0 && (
-            <div className="p-3.5 rounded-[8px] border border-[#0A66C2]/25 bg-[#0A66C2]/[0.04] space-y-1.5">
+          {(personalizedFit || aiSuggestions.length > 0 || skillsHave.length > 0) && (
+            <div className="p-3.5 rounded-[8px] border border-[#0A66C2]/25 bg-[#0A66C2]/[0.04] space-y-2.5">
               <div className="text-xs font-semibold text-[#0A66C2] dark:text-[#378FE9] flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>AI Suggestions Based on Your Resume</span>
+                <span>Personalized AI Review for Your Resume</span>
               </div>
-              <ul className="space-y-1 text-xs text-[#191919] dark:text-[#E9ECEF]">
-                {aiSuggestions.map((tip, i) => (
-                  <li key={i}>• {tip}</li>
-                ))}
-              </ul>
+              {personalizedFit && (
+                <p className="text-xs text-[#191919] dark:text-[#E9ECEF] leading-relaxed font-medium">
+                  {personalizedFit}
+                </p>
+              )}
+              {skillsHave.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {skillsHave.slice(0, 8).map((sk) => (
+                    <span
+                      key={sk}
+                      className="px-2 py-0.5 rounded-full bg-[#057642]/12 text-[#057642] text-[10px] font-semibold"
+                    >
+                      ✓ {sk}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {aiSuggestions.length > 0 && (
+                <ul className="space-y-1 text-xs text-[#191919] dark:text-[#E9ECEF]">
+                  {aiSuggestions.map((tip, i) => (
+                    <li key={i}>• {tip}</li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
 

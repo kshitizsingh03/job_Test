@@ -275,29 +275,51 @@ export async function searchRealJobs(
 
   let tokensUsed = 0;
   try {
+    const candidateBrief = {
+      targetRole: resolvedRole,
+      preferredRoles: preferredRoles.slice(0, 2),
+      preferredLocations: preferredLocations.slice(0, 2),
+      degree: intake?.education?.[0]?.degree || resume?.education?.[0]?.degree || '',
+      skills: resolvedSkills,
+      projects: (resume?.projects || intake?.projects || [])
+        .filter((p) => p?.title)
+        .slice(0, 3)
+        .map((p) => ({ title: p.title, techStack: p.techStack || '' })),
+      experience: (resume?.experience || intake?.experience || [])
+        .filter((e) => e?.role || e?.company)
+        .slice(0, 2)
+        .map((e) => ({ role: e.role || '', company: e.company || '' })),
+    };
+
     const compactJobs = realJobs.map((j) => ({
       id: j.id,
       title: j.title,
       company: j.company,
-      snippet: j.description.slice(0, 220),
+      location: j.location,
+      snippet: j.description.slice(0, 300),
     }));
 
     const llmOut = await callLlm({
-      systemPrompt: `You rank real job listings against a candidate's skills. NEVER invent new jobs, companies, salaries, or URLs. If a job's snippet lacks skill details, say "not enough information" instead of guessing. Return ONLY valid JSON.`,
-      userPrompt: `Candidate target role: ${resolvedRole}
-Candidate skills: ${resolvedSkills.join(', ') || 'not enough information'}
+      systemPrompt: `You rank real job listings against ONE specific candidate's background.
+STRICT RULES:
+- NEVER invent new jobs, companies, salaries, requirements, or URLs.
+- Write a candidate-specific 1-line "whyMatches" citing WHICH actual skill, project, degree, or preferred location of THIS candidate fits the job.
+- Only list "missingSkills" explicitly mentioned in the job snippet that the candidate lacks.
+- If a job snippet lacks skill details, write "Matches role/location; snippet lacks detailed skill requirements" (do NOT guess missing skills).
+- Return ONLY strictly valid JSON.`,
+      userPrompt: `Candidate Profile:
+${JSON.stringify(candidateBrief)}
 
 Real jobs from Adzuna:
 ${JSON.stringify(compactJobs)}
 
-For each job id, return matchScore (0-100), a 1-line "whyMatches", and "missingSkills" (only skills explicitly mentioned in the snippet that the candidate lacks).
 Return JSON:
 {
   "rankings": [
-    { "id": "...", "matchScore": 82, "whyMatches": "Matches your React and Node.js skills.", "missingSkills": ["Docker"] }
+    { "id": "...", "matchScore": 82, "whyMatches": "Matches your <Project/Skill> in <Location>.", "missingSkills": ["Docker"] }
   ]
 }`,
-      maxTokens: 650,
+      maxTokens: 700,
       temperature: 0.1,
       tier: 'cheap',
     });

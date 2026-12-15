@@ -327,7 +327,11 @@ function buildDraftResumeForAts(intake) {
       title: p.title.trim(),
       techStack: p.techStack || '',
       link: p.link || '',
-      bullets: p.description ? [p.description.trim()] : [],
+      bullets: Array.isArray(p.bullets) && p.bullets.length > 0
+        ? p.bullets.map((b) => String(b).trim()).filter(Boolean)
+        : p.description
+          ? [String(p.description).trim()]
+          : [],
     }));
   const experience = (intake?.experience || [])
     .filter((e) => e?.company?.trim() || e?.role?.trim())
@@ -335,7 +339,11 @@ function buildDraftResumeForAts(intake) {
       company: e.company || '',
       role: e.role || '',
       duration: e.duration || '',
-      bullets: e.description ? [e.description.trim()] : [],
+      bullets: Array.isArray(e.bullets) && e.bullets.length > 0
+        ? e.bullets.map((b) => String(b).trim()).filter(Boolean)
+        : e.description
+          ? [String(e.description).trim()]
+          : [],
     }));
   return {
     sectionOrder: ['Summary', 'Education', 'Skills', 'Projects', 'Experience', 'Certifications'],
@@ -352,10 +360,97 @@ function buildDraftResumeForAts(intake) {
 }
 
 /**
+ * Builds a rich, strictly factual candidate brief from intake, generated resume,
+ * ATS rubric breakdown, and saved preferences so AI prompts tailor responses
+ * specifically to this individual student without inventing facts.
+ */
+function buildCandidateAiContext({ intake, resume, atsReport = null, profile = null }) {
+  const prefRoles = asJson(profile?.preferred_roles_json, []);
+  const prefLocations = asJson(profile?.preferred_locations_json, []);
+  const allSkills = Array.from(
+    new Set([
+      ...(intake?.skills?.technical || []),
+      ...((resume?.skillsGrouped || []).flatMap((g) => g.items || [])),
+      ...(intake?.skills?.soft || []),
+    ])
+  )
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .slice(0, 24);
+
+  const projects = (resume?.projects || intake?.projects || [])
+    .filter((p) => p?.title?.trim())
+    .slice(0, 5)
+    .map((p) => ({
+      title: String(p.title).trim(),
+      techStack: String(p.techStack || '').trim(),
+      hasLink: Boolean(p.link && String(p.link).trim()),
+      bullets: Array.isArray(p.bullets)
+        ? p.bullets.map((b) => String(b).trim()).filter(Boolean).slice(0, 3)
+        : p.description
+          ? [String(p.description).trim()]
+          : [],
+    }));
+
+  const experience = (resume?.experience || intake?.experience || [])
+    .filter((e) => e?.role?.trim() || e?.company?.trim())
+    .slice(0, 4)
+    .map((e) => ({
+      role: String(e.role || '').trim(),
+      company: String(e.company || '').trim(),
+      duration: String(e.duration || '').trim(),
+      bullets: Array.isArray(e.bullets)
+        ? e.bullets.map((b) => String(b).trim()).filter(Boolean).slice(0, 3)
+        : e.description
+          ? [String(e.description).trim()]
+          : [],
+    }));
+
+  const firstEdu = intake?.education?.[0] || resume?.education?.[0] || {};
+  const ctx = {
+    candidateName: String(intake?.personal?.name || '').trim().split(/\s+/)[0] || '',
+    city: String(intake?.personal?.city || '').trim(),
+    targetRole: String(intake?.target?.role || prefRoles[0] || '').trim(),
+    preferredRoles: prefRoles.slice(0, 2),
+    preferredLocations: prefLocations.slice(0, 2),
+    education: {
+      degree: String(firstEdu?.degree || '').trim(),
+      college: String(firstEdu?.college || '').trim(),
+      year: String(firstEdu?.year || '').trim(),
+      cgpa: String(firstEdu?.cgpa || '').trim(),
+    },
+    linksPresent: {
+      linkedin: Boolean(intake?.personal?.linkedin?.trim()),
+      github: Boolean(intake?.personal?.github?.trim()),
+      portfolio: Boolean(intake?.personal?.portfolio?.trim()),
+    },
+    skills: allSkills,
+    projects,
+    experience,
+    certifications: (resume?.certifications || intake?.extras?.certifications || []).slice(0, 6),
+    achievements: (resume?.achievements || intake?.extras?.achievements || []).slice(0, 5),
+  };
+
+  if (atsReport) {
+    ctx.atsScore = atsReport.score;
+    ctx.wordCount = atsReport.wordCount || 0;
+    ctx.atsBreakdown = atsReport.breakdown || {};
+    ctx.missingKeywords = (atsReport.missingKeywords || []).slice(0, 10);
+    ctx.atsIssues = (atsReport.issues || []).map((i) => ({
+      id: i.id,
+      title: i.title,
+      detail: i.detail,
+    }));
+  }
+
+  return ctx;
+}
+
+/**
  * Analyzes an uploaded/filled resume:
  * 1. Computes genuine deterministic ATS score & breakdown.
- * 2. Runs smart AI detection (cached by content hash) for missing skills,
- *    "what you need to do" steps, 2 suggested dream roles, and grounded AI tips.
+ * 2. Runs smart AI detection (cached by content hash) for personalized fit, missing skills,
+ *    "what you need to do" steps, 2 suggested dream roles, and student-specific AI tips.
  */
 export async function analyzeResumeAndSuggest(userId, { intake = null, resume = null, bypassCache = false } = {}) {
   const profile = await getOrCreateProfileRow(userId);
@@ -368,29 +463,23 @@ export async function analyzeResumeAndSuggest(userId, { intake = null, resume = 
   const atsReport = scoreResume(resolvedResume, resolvedIntake);
   const atsScore = atsReport.score;
 
-  const compactFacts = {
-    targetRole: resolvedIntake?.target?.role || '',
-    degree: resolvedIntake?.education?.[0]?.degree || '',
-    skills: [
-      ...(resolvedIntake?.skills?.technical || []),
-      ...((resolvedResume?.skillsGrouped || []).flatMap((g) => g.items || [])),
-    ].slice(0, 20),
-    projects: (resolvedResume?.projects || resolvedIntake?.projects || []).map((p) => ({
-      title: p.title,
-      techStack: p.techStack,
-    })),
-    experience: (resolvedResume?.experience || resolvedIntake?.experience || []).map((e) => ({
-      role: e.role,
-      company: e.company,
-    })),
-    atsScore,
-    atsIssues: (atsReport.issues || []).map((i) => i.title),
-  };
+  const candidateFacts = buildCandidateAiContext({
+    intake: resolvedIntake,
+    resume: resolvedResume,
+    atsReport,
+    profile,
+  });
 
   const { model: smartModel } = getLlmConfig({ tier: 'smart' });
   const hash = crypto
     .createHash('sha256')
-    .update(JSON.stringify({ compactFacts, model: smartModel }))
+    .update(
+      JSON.stringify({
+        promptVersion: 'v2_personalized',
+        candidateFacts,
+        model: smartModel,
+      })
+    )
     .digest('hex');
   const cacheKey = `resume_analyze:${hash}`;
 
@@ -414,26 +503,29 @@ export async function analyzeResumeAndSuggest(userId, { intake = null, resume = 
   if (!aiParsed) {
     try {
       const llmOut = await callLlm({
-        systemPrompt: `You are an honest, practical ATS & career coach.
+        systemPrompt: `You are a sharp, hyper-personalized technical career mentor & ATS reviewer for one specific candidate.
 CRITICAL RULES:
-- Use ONLY facts explicitly present in the candidate's resume facts. NEVER fabricate skills, companies, numbers, or achievements.
-- Suggest 2 realistic dream job roles that genuinely match their skills/projects/degree.
-- Identify "missingSkills" ONLY when there is a real skill gap for those roles (leave [] if already strong).
-- Provide concrete "whatToDo" action items if ATS < 80 or missing skills exist (leave [] if everything is strong).
-- Provide 2-3 short, actionable "aiSuggestions" tailored to this exact resume.
-- Return ONLY valid JSON.`,
-        userPrompt: `Candidate facts:
-${JSON.stringify(compactFacts)}
+- Use ONLY real facts present in candidateFacts (exact degree, skills, project titles & bullets, internships, certifications, links, ATS rubric breakdown). NEVER invent skills, companies, metrics, or projects.
+- Every item you write MUST be specific to THIS candidate's actual resume — cite their real project titles, tech stack, internship, degree/branch, or exact ATS weak point by name. Zero generic fluff like "add more skills" or "improve formatting" without specifying WHICH project/section and WHAT exact change.
+- Suggest 2 realistic entry-level / fresher "suggestedRoles" that genuinely match their actual projects + degree + skills.
+- Write "personalizedFit": 1-2 honest sentences explaining why those 2 roles fit THIS candidate specifically using their named projects/skills/degree.
+- Identify "missingSkills": ONLY real core skills genuinely missing for those 2 roles (return [] if their stack is already complete and ATS >= 80 — do NOT upsell unnecessarily).
+- Write "whatToDo": concrete, step-by-step fixes naming the exact project/section in their resume when ATS < 80 or real gaps exist (return [] if already strong).
+- Write "aiSuggestions": 2-3 high-signal, resume-specific observations (e.g., pointing out a strong project worth highlighting, a specific bullet lacking numbers, or an unused link/certification).
+- Return ONLY strictly valid JSON.`,
+        userPrompt: `Candidate Resume Facts:
+${JSON.stringify(candidateFacts)}
 
 Return JSON:
 {
+  "personalizedFit": "1-2 sentences tying THIS student's exact projects/skills/degree to the 2 roles",
   "suggestedRoles": ["Role 1", "Role 2"],
-  "skillsHave": ["..."],
-  "missingSkills": ["..."],
-  "whatToDo": ["Actionable step 1", "Actionable step 2"],
-  "aiSuggestions": ["Suggestion 1", "Suggestion 2"]
+  "skillsHave": ["verified skills from this resume relevant to the roles"],
+  "missingSkills": ["only genuinely missing core skills for these roles, or []"],
+  "whatToDo": ["Specific action referencing THIS resume's exact project/section"],
+  "aiSuggestions": ["Specific high-signal observation about THIS resume"]
 }`,
-        maxTokens: 600,
+        maxTokens: 750,
         temperature: 0.1,
         tier: 'smart',
       });
@@ -462,9 +554,9 @@ Return JSON:
   const suggestedRoles = Array.isArray(aiParsed?.suggestedRoles)
     ? aiParsed.suggestedRoles.map((r) => String(r).trim()).filter(Boolean).slice(0, 2)
     : [resolvedIntake?.target?.role || 'Software Developer'].filter(Boolean);
-  const skillsHave = Array.isArray(aiParsed?.skillsHave)
+  const skillsHave = Array.isArray(aiParsed?.skillsHave) && aiParsed.skillsHave.length > 0
     ? aiParsed.skillsHave.map(String)
-    : compactFacts.skills;
+    : candidateFacts.skills;
   const missingSkills = Array.isArray(aiParsed?.missingSkills)
     ? aiParsed.missingSkills.map(String).filter(Boolean)
     : atsReport.missingKeywords || [];
@@ -477,11 +569,16 @@ Return JSON:
   const aiSuggestions = Array.isArray(aiParsed?.aiSuggestions) && aiParsed.aiSuggestions.length > 0
     ? aiParsed.aiSuggestions.map((s) => String(s).trim()).filter(Boolean).slice(0, 4)
     : atsReport.tips || [];
+  const personalizedFit =
+    String(aiParsed?.personalizedFit || '').trim() ||
+    (suggestedRoles.length > 0
+      ? `Based on your ${candidateFacts.education.degree || 'background'} and ${candidateFacts.skills.slice(0, 4).join(', ') || 'resume'} profile, ${suggestedRoles.join(' / ')} matches your experience best.`
+      : '');
 
   const hasGaps = atsScore < 80 || missingSkills.length > 0 || (atsReport.issues || []).length > 0;
   const roadmap = {
     role: suggestedRoles[0] || resolvedIntake?.target?.role || 'Software Developer',
-    reason: 'Based on your resume analysis and ATS rubric.',
+    reason: personalizedFit || 'Based on your resume analysis and ATS rubric.',
     skillsHave,
     missingSkills,
     needsUpskilling: missingSkills.length > 0,
@@ -517,6 +614,7 @@ Return JSON:
     atsScore,
     atsReport,
     hasGaps,
+    personalizedFit,
     suggestedRoles,
     skillsHave,
     missingSkills,
@@ -562,22 +660,12 @@ export async function evaluateCareerAim(userId, { answers = null, bypassCache = 
     };
   }
 
-  const compactFacts = {
-    targetRoleHint: intake?.target?.role || '',
-    degree: intake?.education?.[0]?.degree || '',
-    skills: [
-      ...(intake?.skills?.technical || []),
-      ...((resume?.skillsGrouped || []).flatMap((g) => g.items || [])),
-    ].slice(0, 20),
-    projects: (resume?.projects || intake?.projects || []).map((p) => ({
-      title: p.title,
-      techStack: p.techStack,
-    })),
-    experience: (resume?.experience || intake?.experience || []).map((e) => ({
-      role: e.role,
-      company: e.company,
-    })),
-  };
+  const compactFacts = buildCandidateAiContext({
+    intake,
+    resume,
+    atsReport,
+    profile,
+  });
 
   // Case 1: Student submitted answers to the max 2 clarifying questions
   if (Array.isArray(answers) && answers.length > 0) {
@@ -587,14 +675,14 @@ export async function evaluateCareerAim(userId, { answers = null, bypassCache = 
     }));
 
     const llmOut = await callLlm({
-      systemPrompt: `You are an honest, grounded career advisor for fresher engineers.
+      systemPrompt: `You are an honest, deeply personalized career advisor for one specific student.
 STRICT RULES:
-- Use ONLY skills, degrees, projects, and experience explicitly present in the resume facts + the student's 2 answers.
+- Use ONLY skills, degrees, project titles/bullets, internships, and certifications explicitly present in candidateFacts + the student's 2 answers.
 - NEVER invent companies, tools, numbers, or achievements.
-- Recommend ONLY 2-3 roles that genuinely fit the resume and explain why using their actual projects/skills.
+- Recommend ONLY 2-3 entry-level roles that genuinely fit THIS candidate and cite their exact project names, skills, and answers in each reason.
 - If the facts are insufficient to recommend any role honestly, return "recommendations": [] and "insufficientNote": "not enough information".
 - Return ONLY valid JSON.`,
-      userPrompt: `Resume facts: ${JSON.stringify(compactFacts)}
+      userPrompt: `Candidate facts: ${JSON.stringify(compactFacts)}
 Student answers: ${JSON.stringify(cleanAnswers)}
 
 Return JSON:
@@ -603,13 +691,13 @@ Return JSON:
   "recommendations": [
     {
       "role": "Role Name",
-      "reason": "1-2 sentence reason tied strictly to their projects/skills",
+      "reason": "1-2 sentence reason citing their exact project/internship/skills + answer",
       "skillsHave": ["skills from their resume relevant to this role"],
       "missingSkills": ["only genuinely missing core skills for this role, or [] if already strong"]
     }
   ]
 }`,
-      maxTokens: 650,
+      maxTokens: 700,
       temperature: 0.1,
       tier: 'smart',
     });
@@ -650,7 +738,7 @@ Return JSON:
   const { model: smartModel } = getLlmConfig({ tier: 'smart' });
   const aimHash = crypto
     .createHash('sha256')
-    .update(JSON.stringify({ compactFacts, model: smartModel }))
+    .update(JSON.stringify({ promptVersion: 'v2_personalized', compactFacts, model: smartModel }))
     .digest('hex');
   const cacheKey = `career_aim:${aimHash}`;
 
@@ -673,12 +761,12 @@ Return JSON:
 
   if (!parsed) {
     const llmOut = await callLlm({
-      systemPrompt: `You are an honest career counselor. Inspect the resume facts strictly.
+      systemPrompt: `You are a sharp, honest career counselor inspecting ONE specific candidate's resume.
 CRITICAL RULES:
-- Use ONLY skills, projects, degree, and experience present in the input. Never fabricate facts.
-- If a clear entry-level role can be inferred directly from projects + skills + degree, set "canInfer": true.
-- If unclear or mixed, set "canInfer": false and provide AT MOST 2 short clarifying questions in "questions".
-- If there is almost no usable information, say "not enough information" in "reason" and ask 2 clarifying questions.
+- Use ONLY skills, project titles/bullets, degree/branch, certifications, and internships present in the input. Never fabricate facts.
+- If a clear entry-level role can be inferred directly from projects + skills + degree, set "canInfer": true and cite their exact projects/skills in "reason".
+- If unclear or mixed (e.g. projects span two different domains), set "canInfer": false and provide AT MOST 2 short clarifying questions in "questions" that directly reference their actual background/projects.
+- If there is almost no usable information, say "not enough information" in "reason" and ask 2 tailored clarifying questions.
 - Only include "missingSkills" if there is a genuine skill gap for the inferred role; leave [] if the resume is already strong.
 - Return ONLY valid JSON.`,
       userPrompt: `Inspect this candidate's resume facts:
@@ -688,12 +776,12 @@ Return JSON:
 {
   "canInfer": true,
   "inferredAim": "e.g. Full Stack Developer or not enough information",
-  "reason": "Brief grounded reason",
+  "reason": "Brief grounded reason citing their exact projects/skills/degree",
   "skillsHave": ["..."],
   "missingSkills": ["..."],
   "questions": []
 }`,
-      maxTokens: 550,
+      maxTokens: 600,
       temperature: 0.1,
       tier: 'smart',
     });
@@ -862,24 +950,26 @@ export async function startQuickTest(userId) {
 
   if (!bankRow) {
     const llmOut = await callLlm({
-      systemPrompt: `You are a technical interviewer. Create exactly 10 practical multiple-choice questions tailored to the target role and skills. Return ONLY valid JSON.`,
-      userPrompt: `Generate 10 MCQs for role "${roleLabel}" with skills: ${skills.join(', ') || 'JavaScript, SQL, Problem Solving'}.
-Each question must have 4 options, 1 correct answer index (0-3), and a short topic name.
+      systemPrompt: `You are a senior technical interviewer designing a realistic entry-level skill check for "${roleLabel}".
+Create exactly 10 practical scenario, debugging, and core-concept multiple-choice questions specifically grounded in the candidate's listed skills (avoid generic definition trivia).
+Each question must have 4 plausible options, 1 unambiguously correct answer index (0-3), a specific topic tag, and a concise 1-sentence explanation.
+Return ONLY strictly valid JSON.`,
+      userPrompt: `Generate 10 practical MCQs for role "${roleLabel}" targeting skills: ${skills.join(', ') || 'JavaScript, SQL, Problem Solving'}.
 Return JSON:
 {
   "questions": [
     {
       "id": 1,
       "topic": "Topic Name",
-      "question": "Clear question text",
+      "question": "Practical scenario or debugging question text",
       "options": ["Option A", "Option B", "Option C", "Option D"],
       "correctIndex": 0,
       "explanation": "1-sentence explanation"
     }
   ]
 }`,
-      maxTokens: 1350,
-      temperature: 0.2,
+      maxTokens: 1450,
+      temperature: 0.15,
       tier: 'cheap',
     });
 
