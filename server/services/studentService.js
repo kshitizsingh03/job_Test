@@ -186,6 +186,9 @@ export async function getStudentDashboardState(userId) {
       aimQuestions,
       aimRecommendations,
       skillRoadmap,
+      preferredRoles: asJson(profile?.preferred_roles_json, []),
+      preferredLocations: asJson(profile?.preferred_locations_json, []),
+      jobSearchRequestedAt: profile?.job_search_requested_at || null,
       tokenUsage,
     },
     latestTest: latestAttempt
@@ -259,6 +262,60 @@ export async function saveStudentProfile(
   }
 
   return getStudentDashboardState(userId);
+}
+
+/**
+ * Saves Role 1, Role 2 and Preferred Location 1, Location 2 + starts 12-hour curation window.
+ */
+export async function saveJobPreferences(
+  userId,
+  { role1 = '', role2 = '', location1 = '', location2 = '' } = {}
+) {
+  const cleanRole1 = String(role1 || '').trim();
+  const cleanRole2 = String(role2 || '').trim();
+  const cleanLoc1 = String(location1 || '').trim();
+  const cleanLoc2 = String(location2 || '').trim();
+
+  if (!cleanRole1) {
+    throw new ApiError(400, 'Please enter at least Job Role 1.');
+  }
+  if (!cleanLoc1) {
+    throw new ApiError(400, 'Please enter at least Preferred Location 1.');
+  }
+
+  const profile = await getOrCreateProfileRow(userId);
+  const roles = [cleanRole1, cleanRole2].filter(Boolean);
+  const locations = [cleanLoc1, cleanLoc2].filter(Boolean);
+  const now = new Date();
+  const requestedAt = profile?.job_search_requested_at || now.toISOString();
+  const readyAt = new Date(new Date(requestedAt).getTime() + 12 * 60 * 60 * 1000).toISOString();
+
+  await query(
+    `UPDATE student_profiles
+     SET preferred_roles_json = $1::jsonb,
+         preferred_locations_json = $2::jsonb,
+         job_search_requested_at = COALESCE(job_search_requested_at, $3),
+         career_aim = COALESCE(NULLIF(career_aim, ''), $4),
+         updated_at = $5
+     WHERE user_id = $6`,
+    [
+      JSON.stringify(roles),
+      JSON.stringify(locations),
+      requestedAt,
+      cleanRole1,
+      now.toISOString(),
+      userId,
+    ]
+  );
+
+  await query('UPDATE users SET last_active_at = $1 WHERE id = $2', [now.toISOString(), userId]);
+
+  return {
+    preferredRoles: roles,
+    preferredLocations: locations,
+    jobSearchRequestedAt: requestedAt,
+    readyAt,
+  };
 }
 
 /**

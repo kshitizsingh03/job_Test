@@ -29,6 +29,7 @@ import AtsScoreCard from './resume/AtsScoreCard.jsx';
 import ResumePreview from './resume/ResumePreview.jsx';
 import MissingContentModal from './resume/MissingContentModal.jsx';
 import CareerAimAndTestCard from './student/CareerAimAndTestCard.jsx';
+import JobPreferencesCard from './student/JobPreferencesCard.jsx';
 import { apiFetch } from '../services/apiClient.js';
 
 const STORAGE_KEYS = {
@@ -177,6 +178,7 @@ export default function OnboardingGate() {
   const [isImporting, setIsImporting] = useState(false);
   const [importProgress, setImportProgress] = useState(0);
   const [importSuccess, setImportSuccess] = useState(false);
+  const [instantAts, setInstantAts] = useState(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [generateProgress, setGenerateProgress] = useState(0);
   const fileInputRef = useRef(null);
@@ -343,20 +345,40 @@ export default function OnboardingGate() {
       };
       setIntake(mergedIntake);
       syncStudentFromIntake(mergedIntake);
+
+      // Compute instant ATS score right after PDF extraction (0 extra LLM tokens)
+      let quickAts = null;
+      try {
+        const draft = buildDraftResumeFromIntake(mergedIntake);
+        quickAts = await scoreResumeLocally(draft, mergedIntake);
+        if (quickAts) {
+          setInstantAts(quickAts);
+          setAtsScore(quickAts.score);
+        }
+      } catch {
+        // non-blocking
+      }
+
       try {
         localStorage.setItem(STORAGE_KEYS.INTAKE, JSON.stringify(mergedIntake));
         await apiFetch('/api/student/profile', {
           method: 'POST',
-          body: JSON.stringify({ intake: mergedIntake }),
+          body: JSON.stringify({
+            intake: mergedIntake,
+            atsReport: quickAts || undefined,
+          }),
         });
       } catch {
         // non-blocking sync
       }
       setImportProgress(100);
       setImportSuccess(true);
-      addToast('Resume extracted & synced! Set Target Role to generate your ATS resume.', {
-        type: 'success',
-      });
+      addToast(
+        quickAts
+          ? `Resume extracted! Instant ATS Score: ${quickAts.score}/100`
+          : 'Resume extracted & synced! Set Target Role to generate your ATS resume.',
+        { type: 'success' }
+      );
     } catch (err) {
       setError(err?.message || 'Could not read this PDF. Please enter your details manually.');
     } finally {
@@ -593,6 +615,12 @@ export default function OnboardingGate() {
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0">
           <div className="lg:col-span-5 border-r border-[#E0DFDC] dark:border-[#2D3238] bg-white dark:bg-[#1B1F23] p-4 sm:p-5 overflow-y-auto space-y-4">
             <AtsScoreCard report={generatedResult.atsReport} />
+            <JobPreferencesCard
+              compact
+              defaultRole={intake.target?.role || ''}
+              defaultCity={intake.personal?.city || ''}
+              onSearchNow={() => completeOnboarding()}
+            />
             <CareerAimAndTestCard
               atsScore={generatedResult.atsReport?.score}
               onGoToJobs={completeOnboarding}
@@ -777,23 +805,60 @@ export default function OnboardingGate() {
                   )}
 
                   {importSuccess && !isImporting && (
-                    <div className="p-2.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-400 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        <span>
-                          Resume extracted &amp; synced ({intake.skills.technical.length} skills,{' '}
-                          {intake.projects.filter((p) => p.title).length} projects). Review or generate directly.
-                        </span>
+                    <div className="space-y-2.5">
+                      <div className="p-2.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-400 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          <span>
+                            Resume extracted &amp; synced ({intake.skills.technical.length} skills,{' '}
+                            {intake.projects.filter((p) => p.title).length} projects).
+                          </span>
+                        </div>
+                        {!validateFullIntake(intake) && (
+                          <button
+                            type="button"
+                            onClick={handleGenerateResume}
+                            disabled={isGenerating}
+                            className="px-2.5 py-1 rounded bg-[#057642] text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            Generate Full ATS Resume
+                          </button>
+                        )}
                       </div>
-                      {!validateFullIntake(intake) && (
-                        <button
-                          type="button"
-                          onClick={handleGenerateResume}
-                          disabled={isGenerating}
-                          className="px-2.5 py-1 rounded bg-[#057642] text-white text-[11px] font-semibold cursor-pointer"
-                        >
-                          Generate Now
-                        </button>
+
+                      {instantAts && (
+                        <div className="p-3 rounded-lg border border-[#0A66C2]/25 bg-[#0A66C2]/[0.04] space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-[#191919] dark:text-[#E9ECEF]">
+                              Instant Resume ATS Score
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+                                instantAts.score >= 80
+                                  ? 'bg-[#057642]/15 text-[#057642]'
+                                  : instantAts.score >= 65
+                                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                    : 'bg-[#B24020]/15 text-[#B24020]'
+                              }`}
+                            >
+                              {instantAts.score}/100
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
+                            {instantAts.score >= 80
+                              ? 'Strong baseline — your resume already clears the 80+ ATS threshold.'
+                              : instantAts.score >= 65
+                                ? 'Fair baseline — add your Target Role & missing project details/metrics to cross 80.'
+                                : 'Needs improvement — complete Target Role, skills, and measurable project bullets below.'}
+                          </p>
+                          {(instantAts.issues || []).length > 0 && (
+                            <ul className="text-[11px] text-[#191919] dark:text-[#E9ECEF] space-y-0.5">
+                              {instantAts.issues.slice(0, 3).map((iss) => (
+                                <li key={iss.id}>• {iss.title}</li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
                       )}
                     </div>
                   )}

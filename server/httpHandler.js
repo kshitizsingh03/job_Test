@@ -34,6 +34,7 @@ import {
 import {
   getStudentDashboardState,
   saveStudentProfile,
+  saveJobPreferences,
   evaluateCareerAim,
   confirmCareerAim,
   startQuickTest,
@@ -48,6 +49,7 @@ import {
   getAdminDashboardSummary,
   listStudentsForAdmin,
   getStudentDetailForAdmin,
+  updateStudentBatch,
   exportStudentsCsv,
   listAdminJobs,
   createAdminJob,
@@ -676,6 +678,18 @@ export async function handleApiRequest(req, res, deps = {}) {
     return true;
   }
 
+  if (req.method === 'POST' && url === '/api/student/job-preferences') {
+    try {
+      const session = await requireAuth(req);
+      const body = await readJsonBody(req);
+      const prefs = await saveJobPreferences(session.user.id, body);
+      sendJson(res, 200, { ok: true, ...prefs });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
   if (req.method === 'POST' && url === '/api/student/career-aim') {
     try {
       const session = await requireAuth(req);
@@ -796,6 +810,20 @@ export async function handleApiRequest(req, res, deps = {}) {
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="jobready-students.csv"');
       res.end(csv);
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'PUT' && url.startsWith('/api/admin/students/') && url.endsWith('/batch')) {
+    try {
+      const session = await requireRole(req, ['admin', 'super_admin']);
+      const studentId = decodeURIComponent(
+        url.slice('/api/admin/students/'.length, -'/batch'.length)
+      );
+      const body = await readJsonBody(req);
+      sendJson(res, 200, await updateStudentBatch(session.user, studentId, body.batch));
     } catch (err) {
       handleRouteError(res, err);
     }

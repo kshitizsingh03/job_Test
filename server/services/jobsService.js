@@ -118,8 +118,12 @@ export async function searchRealJobs(
   const batchData = await listBatchJobsForStudent(userId);
   const experienced = isStudentExperienced(intake, resume);
 
+  const preferredRoles = asJson(profile?.preferred_roles_json, []);
+  const preferredLocations = asJson(profile?.preferred_locations_json, []);
+
   const resolvedRole =
     String(role || '').trim() ||
+    preferredRoles[0] ||
     profile?.career_aim?.trim() ||
     intake?.target?.role?.trim() ||
     'Software Developer';
@@ -129,6 +133,7 @@ export async function searchRealJobs(
       : (intake?.skills?.technical || []).slice(0, 8);
   const resolvedLocation =
     String(location || '').trim() ||
+    preferredLocations[0] ||
     intake?.personal?.city?.trim() ||
     'India';
 

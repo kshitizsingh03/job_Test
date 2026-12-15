@@ -166,6 +166,24 @@ export async function listStudentsForAdmin({ search = '', batch = 'all', status 
   return rows;
 }
 
+export async function updateStudentBatch(actor, studentId, batch) {
+  const cleanBatch = batch === 'Batch 2 - Dec' ? 'Batch 2 - Dec' : 'Batch 1 - Nov';
+  const student = await queryOne("SELECT * FROM users WHERE id = $1 AND role = 'student'", [studentId]);
+  if (!student) throw new ApiError(404, 'Student not found.');
+
+  await query('UPDATE users SET batch = $1 WHERE id = $2', [cleanBatch, studentId]);
+  await recordAuditLog({
+    actorUserId: actor.id,
+    actorEmail: actor.email,
+    actorRole: actor.role,
+    action: 'STUDENT_BATCH_UPDATED',
+    target: student.email,
+    details: { previousBatch: student.batch, newBatch: cleanBatch },
+  });
+
+  return { ok: true, id: studentId, batch: cleanBatch };
+}
+
 export async function getStudentDetailForAdmin(studentId) {
   const user = await queryOne("SELECT * FROM users WHERE id = $1 AND role = 'student'", [studentId]);
   if (!user) throw new ApiError(404, 'Student not found.');

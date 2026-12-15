@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.jsx';
 import { apiFetch } from '../services/apiClient.js';
+import JobPreferencesCard from '../components/student/JobPreferencesCard.jsx';
 
 function JobBadge({ source }) {
   if (source === 'demo') {
@@ -47,15 +48,19 @@ function JobBadge({ source }) {
 export default function JobsPage() {
   const {
     student,
+    studentDashboard,
     batchJobsData,
     appliedJobs,
     applyToJob,
     refreshStudentData,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState('batch1'); // 'batch1' | 'batch2' | 'applied'
-  const [roleQuery, setRoleQuery] = useState(student.targetRole || 'Software Developer');
-  const [locationQuery, setLocationQuery] = useState(student.location || 'India');
+  const prefRoles = studentDashboard?.profile?.preferredRoles || [];
+  const prefLocations = studentDashboard?.profile?.preferredLocations || [];
+
+  const [activeTab, setActiveTab] = useState('search'); // 'search' | 'batch1' | 'batch2' | 'applied'
+  const [roleQuery, setRoleQuery] = useState(prefRoles[0] || student.targetRole || 'Software Developer');
+  const [locationQuery, setLocationQuery] = useState(prefLocations[0] || student.location || 'India');
   const [searchLoading, setSearchLoading] = useState(false);
   const [realJobs, setRealJobs] = useState([]);
   const [searchMessage, setSearchMessage] = useState('');
@@ -66,8 +71,13 @@ export default function JobsPage() {
   const [applyNote, setApplyNote] = useState('');
   const [applying, setApplying] = useState(false);
 
-  const runLiveSearch = async (e) => {
+  const runLiveSearch = async (e, override = null) => {
     e?.preventDefault();
+    const qRole = override?.role || roleQuery;
+    const qLocation = override?.location || locationQuery;
+    if (override?.role) setRoleQuery(override.role);
+    if (override?.location) setLocationQuery(override.location);
+    setActiveTab('search');
     setSearchLoading(true);
     setSearchMessage('');
     setHasSearched(true);
@@ -75,9 +85,9 @@ export default function JobsPage() {
       const data = await apiFetch('/api/jobs/search', {
         method: 'POST',
         body: JSON.stringify({
-          role: roleQuery,
+          role: qRole,
           skills: student.skills || [],
-          location: locationQuery,
+          location: qLocation,
         }),
       });
       setRealJobs(Array.isArray(data.jobs) ? data.jobs : []);
@@ -236,6 +246,17 @@ export default function JobsPage() {
         <div className="flex flex-wrap items-center gap-1.5 bg-[#F3F5F8] dark:bg-[#252A30] p-1 rounded-[8px]">
           <button
             type="button"
+            onClick={() => setActiveTab('search')}
+            className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold cursor-pointer ${
+              activeTab === 'search'
+                ? 'bg-white dark:bg-[#1B1F23] text-[#0A66C2] dark:text-[#378FE9] shadow-xs'
+                : 'text-[#65676B] dark:text-[#9AA0A6]'
+            }`}
+          >
+            Job Search ({realJobs.length})
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('batch1')}
             className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold cursor-pointer ${
               activeTab === 'batch1'
@@ -243,7 +264,7 @@ export default function JobsPage() {
                 : 'text-[#65676B] dark:text-[#9AA0A6]'
             }`}
           >
-            Batch 1 - Nov ({batch1Posts.length + realJobs.length})
+            Admin Batch 1 ({batch1Posts.length})
           </button>
           <button
             type="button"
@@ -254,7 +275,7 @@ export default function JobsPage() {
                 : 'text-[#65676B] dark:text-[#9AA0A6]'
             }`}
           >
-            Batch 2 - Dec ({batch2Posts.length})
+            Admin Batch 2 ({batch2Posts.length})
           </button>
           <button
             type="button"
@@ -270,9 +291,47 @@ export default function JobsPage() {
         </div>
       </div>
 
-      {/* BATCH 1 TAB */}
-      {activeTab === 'batch1' && (
+      {/* Job Preferences (Role 1, Role 2, Location 1, Location 2 + 12h curation) */}
+      <JobPreferencesCard
+        initialRoles={prefRoles}
+        initialLocations={prefLocations}
+        requestedAt={studentDashboard?.profile?.jobSearchRequestedAt}
+        defaultRole={student.targetRole}
+        defaultCity={student.location}
+        onSaved={refreshStudentData}
+        onSearchNow={(opts) => runLiveSearch(null, opts)}
+      />
+
+      {/* LIVE JOB SEARCH TAB */}
+      {activeTab === 'search' && (
         <div className="space-y-4">
+          {/* Quick switch pills for saved Role 1 / Role 2 & Location 1 / Location 2 */}
+          {(prefRoles.length > 0 || prefLocations.length > 0) && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-[#65676B] dark:text-[#9AA0A6]">Quick search:</span>
+              {prefRoles.map((r) => (
+                <button
+                  key={`r-${r}`}
+                  type="button"
+                  onClick={() => runLiveSearch(null, { role: r, location: locationQuery })}
+                  className="px-2.5 py-1 rounded-full border border-[#0A66C2]/30 bg-[#0A66C2]/5 text-[#0A66C2] font-medium cursor-pointer"
+                >
+                  Role: {r}
+                </button>
+              ))}
+              {prefLocations.map((loc) => (
+                <button
+                  key={`l-${loc}`}
+                  type="button"
+                  onClick={() => runLiveSearch(null, { role: roleQuery, location: loc })}
+                  className="px-2.5 py-1 rounded-full border border-[#E0DFDC] dark:border-[#2D3238] font-medium cursor-pointer"
+                >
+                  Location: {loc}
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* Live Adzuna Search Form */}
           <form
             onSubmit={runLiveSearch}
@@ -314,7 +373,6 @@ export default function JobsPage() {
             </div>
           </form>
 
-          {/* Loading State: Skeleton + ONE Sample job (demo) card */}
           {searchLoading && (
             <div className="space-y-3">
               {renderJobCard(sampleDemoJob)}
@@ -331,7 +389,6 @@ export default function JobsPage() {
             </div>
           )}
 
-          {/* Friendly message when Adzuna is unconfigured/empty/fails */}
           {!searchLoading && searchMessage && (
             <div className="p-3.5 rounded-[8px] border border-amber-500/30 bg-amber-500/[0.06] text-xs text-amber-800 dark:text-amber-300 flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -339,7 +396,6 @@ export default function JobsPage() {
             </div>
           )}
 
-          {/* Real Adzuna Jobs */}
           {!searchLoading && realJobs.length > 0 && (
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs text-[#65676B] dark:text-[#9AA0A6]">
@@ -354,17 +410,24 @@ export default function JobsPage() {
             </div>
           )}
 
-          {/* Batch 1 Curated + Sample + AI-generated Sample Listings */}
-          {!searchLoading && (
+          {!searchLoading && (!hasSearched || realJobs.length === 0) && (
             <div className="space-y-3">
               <div className="text-xs font-semibold text-[#65676B] dark:text-[#9AA0A6]">
-                Batch 1 (Nov) Placement Listings
+                Sample Job (try Apply while live jobs load)
               </div>
-              {hasSearched && realJobs.length === 0
-                ? renderJobCard(sampleDemoJob)
-                : batch1Posts.map(renderJobCard)}
+              {renderJobCard(sampleDemoJob)}
             </div>
           )}
+        </div>
+      )}
+
+      {/* ADMIN BATCH 1 TAB */}
+      {activeTab === 'batch1' && (
+        <div className="space-y-3">
+          <div className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
+            Admin-managed Batch 1 (Nov) placement drives
+          </div>
+          {batch1Posts.map(renderJobCard)}
         </div>
       )}
 

@@ -42,6 +42,19 @@ export default function AdminStudentsPage() {
     }
   };
 
+  const handleBatchChange = async (studentId, nextBatch) => {
+    try {
+      await apiFetch(`/api/admin/students/${encodeURIComponent(studentId)}/batch`, {
+        method: 'PUT',
+        body: JSON.stringify({ batch: nextBatch }),
+      });
+      setSelectedStudent((prev) => (prev ? { ...prev, batch: nextBatch } : prev));
+      await loadStudents();
+    } catch (err) {
+      setError(err?.message || 'Failed to update batch.');
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -178,7 +191,17 @@ export default function AdminStudentsPage() {
                   {detailLoading ? 'Loading student...' : selectedStudent.name}
                 </h2>
                 {selectedStudent && (
-                  <p className="text-xs text-[#65676B]">{selectedStudent.email} • {selectedStudent.batch}</p>
+                  <div className="flex flex-wrap items-center gap-2 mt-1">
+                    <p className="text-xs text-[#65676B]">{selectedStudent.email}</p>
+                    <select
+                      value={selectedStudent.batch}
+                      onChange={(e) => handleBatchChange(selectedStudent.id, e.target.value)}
+                      className="px-2 py-0.5 text-[11px] rounded border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
+                    >
+                      <option value="Batch 1 - Nov">Batch 1 - Nov</option>
+                      <option value="Batch 2 - Dec">Batch 2 - Dec</option>
+                    </select>
+                  </div>
                 )}
               </div>
               <button
