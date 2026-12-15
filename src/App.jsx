@@ -1,5 +1,6 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext.jsx';
 import BrandShell from './components/BrandShell.jsx';
 import OnboardingGate from './components/OnboardingGate.jsx';
@@ -10,18 +11,86 @@ import ResumePage from './pages/ResumePage.jsx';
 import MessagesPage from './pages/MessagesPage.jsx';
 import PracticePage from './pages/PracticePage.jsx';
 import ProfilePage from './pages/ProfilePage.jsx';
+import AdminLoginPage from './pages/admin/AdminLoginPage.jsx';
+import AdminShell from './components/admin/AdminShell.jsx';
+import AdminHomePage from './pages/admin/AdminHomePage.jsx';
+import AdminStudentsPage from './pages/admin/AdminStudentsPage.jsx';
+import AdminJobsPage from './pages/admin/AdminJobsPage.jsx';
+import AdminSettingsPage from './pages/admin/AdminSettingsPage.jsx';
+
+function AdminGuard({ children }) {
+  const { authUser, authLoading } = useApp();
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-xs text-[#65676B]">
+        <Loader2 className="w-4 h-4 animate-spin mr-2" />
+        Checking admin session...
+      </div>
+    );
+  }
+  if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'super_admin')) {
+    return <Navigate to="/admin/login" replace />;
+  }
+  return <AdminShell>{children}</AdminShell>;
+}
 
 function AppRoutes() {
-  const { authUser, onboardingDone } = useApp();
+  const { authUser, authLoading, onboardingDone } = useApp();
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-xs text-[#65676B]">
+        <Loader2 className="w-4 h-4 animate-spin mr-2" />
+        Loading JobReady...
+      </div>
+    );
+  }
 
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/admin/login" element={<AdminLoginPage />} />
+
+      <Route
+        path="/admin"
+        element={
+          <AdminGuard>
+            <AdminHomePage />
+          </AdminGuard>
+        }
+      />
+      <Route
+        path="/admin/students"
+        element={
+          <AdminGuard>
+            <AdminStudentsPage />
+          </AdminGuard>
+        }
+      />
+      <Route
+        path="/admin/jobs"
+        element={
+          <AdminGuard>
+            <AdminJobsPage />
+          </AdminGuard>
+        }
+      />
+      <Route
+        path="/admin/settings"
+        element={
+          <AdminGuard>
+            <AdminSettingsPage />
+          </AdminGuard>
+        }
+      />
+
       <Route
         path="*"
         element={
           !authUser ? (
             <LoginPage />
+          ) : authUser.role === 'admin' || authUser.role === 'super_admin' ? (
+            <Navigate to="/admin" replace />
           ) : !onboardingDone ? (
             <OnboardingGate />
           ) : (

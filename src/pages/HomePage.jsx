@@ -26,6 +26,7 @@ const FEED_CATEGORIES = ['All', 'Hiring', 'Resume', 'Interview', 'Skills'];
 export default function HomePage() {
   const {
     student,
+    studentDashboard,
     toggleTask,
     posts,
     togglePostLike,
@@ -188,8 +189,115 @@ export default function HomePage() {
     (student.programDay / student.programTotalDays) * 100
   );
 
+  const trackerSteps = studentDashboard?.tracker || [
+    { key: 'profile', label: 'Profile', done: false, isSample: true, value: 'Sample: Complete profile', route: '/resume' },
+    { key: 'resume', label: 'Resume', done: false, isSample: true, value: 'Sample: Build or import PDF', route: '/resume' },
+    { key: 'ats', label: 'ATS Score', done: false, isSample: true, value: 'Sample: 74/100', route: '/resume' },
+    { key: 'aim', label: 'Career Aim', done: false, isSample: true, value: 'Sample: Software Developer', route: '/practice' },
+    { key: 'quickTest', label: 'Quick Test', done: false, isSample: true, value: 'Sample: 80% (10 MCQs)', route: '/practice' },
+    { key: 'jobsApplied', label: 'Jobs Applied', done: false, isSample: true, value: 'Sample: 1 demo application', route: '/jobs' },
+  ];
+  const batchNotices = studentDashboard?.batchNotices || [
+    { id: 'notice-batch1', batch: 'batch1', title: 'Batch 1 - Nov Job Drives Open', detail: 'Check Batch 1 tab in Jobs for drives and live search.', active: true },
+    { id: 'notice-batch2', batch: 'batch2', title: 'Batch 2 - Dec Placement Wave', detail: 'Jobs will be posted in Dec.', active: false },
+  ];
+
   return (
-    <div className="max-w-6xl mx-auto px-4 lg:px-6 py-5">
+    <div className="max-w-6xl mx-auto px-4 lg:px-6 py-5 space-y-5">
+      {/* STUDENT TRACKER + BATCH NOTICES */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-8 bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[10px] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold tracking-tight text-[#191919] dark:text-[#E9ECEF]">
+                STUDENT TRACKER
+              </h2>
+              <p className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
+                Your live placement readiness progress across all 6 milestones
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/resume')}
+              className="px-3 py-1.5 rounded-[6px] bg-[#0A66C2] text-white text-xs font-semibold hover:bg-[#004182] cursor-pointer"
+            >
+              Update Resume &amp; Aim
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            {trackerSteps.map((step) => (
+              <button
+                key={step.key}
+                type="button"
+                onClick={() => navigate(step.route || '/')}
+                className={`text-left p-3 rounded-[8px] border transition-colors cursor-pointer ${
+                  step.done
+                    ? 'border-[#057642]/30 bg-[#057642]/[0.05]'
+                    : 'border-[#E2E8F0] dark:border-[#2D3238] hover:border-[#0A66C2]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-semibold text-[#191919] dark:text-[#E9ECEF]">
+                    {step.label}
+                  </span>
+                  {step.isSample ? (
+                    <span className="px-1.5 py-0.5 rounded bg-[#F3F5F8] dark:bg-[#252A30] text-[9px] font-medium text-[#65676B] dark:text-[#9AA0A6]">
+                      sample
+                    </span>
+                  ) : (
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[9px] font-semibold ${
+                        step.done
+                          ? 'bg-[#057642]/15 text-[#057642]'
+                          : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      {step.done ? 'Done' : 'Pending'}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1.5 text-[11px] text-[#65676B] dark:text-[#9AA0A6] truncate">
+                  {step.value}
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="lg:col-span-4 bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[10px] p-4 space-y-2.5">
+          <div className="text-sm font-bold text-[#191919] dark:text-[#E9ECEF]">
+            Placement Batch Notices
+          </div>
+          {batchNotices.map((notice) => (
+            <button
+              key={notice.id}
+              type="button"
+              onClick={() => navigate('/jobs')}
+              className="w-full text-left p-3 rounded-[8px] border border-[#E2E8F0] dark:border-[#2D3238] hover:border-[#0A66C2] transition-colors space-y-1 cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#0A66C2] dark:text-[#378FE9]">
+                  {notice.title}
+                </span>
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                    notice.active
+                      ? 'bg-[#057642]/10 text-[#057642]'
+                      : 'bg-[#F3F5F8] dark:bg-[#252A30] text-[#65676B] dark:text-[#9AA0A6]'
+                  }`}
+                >
+                  {notice.active ? 'Live' : 'Upcoming'}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#65676B] dark:text-[#9AA0A6] leading-snug">
+                {notice.detail}
+              </p>
+            </button>
+          ))}
+        </div>
+      </section>
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left/Center Feed Column */}
         <div className="lg:col-span-8 space-y-4">

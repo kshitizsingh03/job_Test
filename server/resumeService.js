@@ -1,48 +1,40 @@
+import crypto from 'node:crypto';
 import { scoreResume } from './atsScorer.js';
-import { extractTextFromPdfBuffer } from './pdfExtractor.js';
+import {
+  extractTextFromPdfBuffer,
+  MAX_FALLBACK_PAGES,
+  MAX_PDF_BYTES,
+} from './pdfExtractor.js';
+import { ApiError, callLlm, emptyUsage, getLlmConfig } from './lib/llm.js';
+import { query, queryOne } from './db.js';
 
-const SYSTEM_PROMPT = `You are an expert resume writer and ATS specialist. Rewrite the user's details into a one-page, ATS-friendly resume. Use strong action verbs, quantify impact where the user gave numbers, DO NOT invent companies, degrees, skills or metrics. Standard section headings only (Summary, Education, Skills, Projects, Experience, Certifications). No tables, no icons, no columns. Tailor keywords to the target role/JD.
+export { ApiError };
 
-Important writing guidelines:
-- Write a crisp, compelling 3-sentence professional Summary paragraph highlighting the candidate's degree/background, core technical strengths, and readiness for MNC engineering/analyst roles.
-- Even if the student entered brief or minimal notes for a Project or Experience, carefully read their title, tech stack, and short note and expand it into 2-3 clear, well-explained, MNC-grade bullet points describing the problem solved, architecture/implementation using their listed tech stack, and real engineering value (without inventing fake metrics, companies, or unmentioned technologies).
+const SYSTEM_PROMPT = `You are a strict, honest resume writer and ATS specialist.
+CRITICAL GROUNDING RULES:
+- Use ONLY facts explicitly present in the user's input. NEVER invent companies, degrees, skills, tools, achievements, or numbers/metrics.
+- If a section or detail is missing or unclear, omit it or use "not enough information" — never guess or extrapolate.
+- Standard section headings only (Summary, Education, Skills, Projects, Experience, Certifications). No tables, no icons, no columns.
+- Write a crisp 2-3 sentence Summary strictly grounded in the user's real degree, skills, and projects.
+- Expand project/experience notes into 2-3 clear bullets using strong action verbs and ONLY the technologies/outcomes the user provided.
 
 Return ONLY valid JSON matching this exact schema (no markdown fences, no commentary):
 {
   "sectionOrder": ["Summary", "Education", "Skills", "Projects", "Experience", "Certifications"],
-  "summary": "3-sentence tailored MNC-ready professional summary paragraph",
+  "summary": "2-3 sentence grounded summary",
   "skillsGrouped": [{ "category": "Languages", "items": ["..."] }],
   "education": [{ "degree": "...", "college": "...", "year": "...", "cgpa": "..." }],
-  "projects": [{ "title": "...", "techStack": "...", "link": "...", "bullets": ["Detailed MNC-grade bullet 1", "Detailed MNC-grade bullet 2", "Detailed MNC-grade bullet 3"] }],
+  "projects": [{ "title": "...", "techStack": "...", "link": "...", "bullets": ["..."] }],
   "experience": [{ "company": "...", "role": "...", "duration": "...", "bullets": ["..."] }],
   "certifications": ["..."],
   "achievements": ["..."],
   "extracurricular": ["..."]
-}
-Rules: omit empty sections from sectionOrder; keep 2-3 concise, high-clarity bullets per project/experience; never fabricate metrics, companies, degrees, or skills.`;
+}`;
 
 const RATE_LIMIT_WINDOW_MS = 10_000;
 const FIX_RATE_LIMIT_MS = 2_500;
 const lastRequestByUser = new Map();
 const lastFixByUser = new Map();
-
-function estimateTokens(str = '') {
-  return Math.ceil(String(str).length / 4);
-}
-
-function emptyUsage(inputText = '', outputText = '') {
-  const inputTokens = estimateTokens(inputText);
-  const outputTokens = estimateTokens(outputText);
-  return { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens };
-}
-
-export class ApiError extends Error {
-  constructor(status, message, details = {}) {
-    super(message);
-    this.status = status;
-    this.details = details;
-  }
-}
 
 /**
  * Enforces max 1 request per 10 seconds per user.
@@ -60,237 +52,6 @@ export function checkRateLimit(userKey) {
     );
   }
   lastRequestByUser.set(userKey, now);
-}
-
-/**
- * Resolves provider endpoint + cheapest good model from LLM_API_KEY and optional env overrides.
- */
-function resolveProviderConfig() {
-  const apiKey = (
-    process.env.LLM_API_KEY ||
-    process.env.ANTHROPIC_API_KEY ||
-    process.env.OPENAI_API_KEY ||
-    process.env.GEMINI_API_KEY ||
-    process.env.OPENROUTER_API_KEY ||
-    process.env.GROQ_API_KEY ||
-    ''
-  ).trim();
-  if (!apiKey) {
-    throw new ApiError(
-      503,
-      'LLM_API_KEY is not configured in .env on the server. Add your API key to .env and restart the server.'
-    );
-  }
-
-  let provider = (process.env.LLM_PROVIDER || 'auto').trim().toLowerCase();
-  if (provider === 'auto') {
-    if (apiKey.startsWith('sk-ant-')) provider = 'anthropic';
-    else if (apiKey.startsWith('AIza')) provider = 'gemini';
-    else if (apiKey.startsWith('sk-or-')) provider = 'openrouter';
-    else if (apiKey.startsWith('gsk_')) provider = 'groq';
-    else provider = 'openai';
-  }
-
-  const customBase = (process.env.LLM_BASE_URL || '').trim();
-  const customModel = (process.env.LLM_MODEL || '').trim();
-
-  if (provider === 'anthropic') {
-    return {
-      provider: 'anthropic',
-      apiKey,
-      model: customModel || 'claude-haiku-5-5',
-      fallbackModels: ['claude-haiku-4-5', 'claude-3-5-haiku-20241022'],
-      baseUrl: customBase || 'https://api.anthropic.com/v1/messages',
-    };
-  }
-
-  if (provider === 'gemini') {
-    return {
-      provider: 'gemini',
-      apiKey,
-      model: customModel || 'gemini-2.5-flash-lite',
-      baseUrl: customBase || 'https://generativelanguage.googleapis.com/v1beta',
-    };
-  }
-
-  if (provider === 'openrouter') {
-    return {
-      provider: 'openai_compat',
-      apiKey,
-      model: customModel || 'openai/gpt-4o-mini',
-      baseUrl: customBase || 'https://openrouter.ai/api/v1/chat/completions',
-    };
-  }
-
-  if (provider === 'groq') {
-    return {
-      provider: 'openai_compat',
-      apiKey,
-      model: customModel || 'llama-3.1-8b-instant',
-      baseUrl: customBase || 'https://api.groq.com/openai/v1/chat/completions',
-    };
-  }
-
-  return {
-    provider: 'openai_compat',
-    apiKey,
-    model: customModel || 'gpt-4o-mini',
-    baseUrl: customBase || 'https://api.openai.com/v1/chat/completions',
-  };
-}
-
-/**
- * Low-level LLM invocation with strict max_tokens cap to minimize API cost.
- */
-async function callLlm({ systemPrompt, userPrompt, maxTokens = 1100, temperature = 0.25 }) {
-  const cfg = resolveProviderConfig();
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 35_000);
-
-  try {
-    if (cfg.provider === 'gemini') {
-      const url = `${cfg.baseUrl}/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-          generationConfig: {
-            temperature,
-            maxOutputTokens: maxTokens,
-            responseMimeType: 'application/json',
-          },
-        }),
-      });
-
-      const payload = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const msg = payload?.error?.message || `Gemini API returned HTTP ${res.status}`;
-        throw new ApiError(res.status >= 500 ? 502 : res.status, msg);
-      }
-
-      const text = payload?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      if (!text) throw new ApiError(502, 'LLM returned an empty response.');
-      const usageMeta = payload?.usageMetadata || {};
-      const usage = usageMeta.promptTokenCount
-        ? {
-            inputTokens: usageMeta.promptTokenCount,
-            outputTokens: usageMeta.candidatesTokenCount || estimateTokens(text),
-            totalTokens: usageMeta.totalTokenCount || (usageMeta.promptTokenCount + estimateTokens(text)),
-          }
-        : emptyUsage(systemPrompt + userPrompt, text);
-      return { text, model: cfg.model, usage };
-    }
-
-    if (cfg.provider === 'anthropic') {
-      const candidateModels = (process.env.LLM_MODEL || '').trim()
-        ? [cfg.model]
-        : [cfg.model, ...(cfg.fallbackModels || [])];
-
-      let lastErrMsg = '';
-      let lastStatus = 502;
-
-      for (const modelId of candidateModels) {
-        const res = await fetch(cfg.baseUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': cfg.apiKey,
-            'anthropic-version': '2023-06-01',
-          },
-          signal: controller.signal,
-          body: JSON.stringify({
-            model: modelId,
-            max_tokens: maxTokens,
-            temperature,
-            system: systemPrompt,
-            messages: [{ role: 'user', content: userPrompt }],
-          }),
-        });
-
-        const payload = await res.json().catch(() => ({}));
-        if (res.ok) {
-          const text =
-            payload?.content?.find((c) => c.type === 'text')?.text ||
-            payload?.content?.[0]?.text ||
-            '';
-          if (!text) throw new ApiError(502, 'Anthropic returned an empty response.');
-          const usage = payload?.usage?.input_tokens
-            ? {
-                inputTokens: payload.usage.input_tokens,
-                outputTokens: payload.usage.output_tokens || estimateTokens(text),
-                totalTokens:
-                  (payload.usage.input_tokens || 0) +
-                  (payload.usage.output_tokens || estimateTokens(text)),
-              }
-            : emptyUsage(systemPrompt + userPrompt, text);
-          return { text, model: modelId, usage };
-        }
-
-        lastStatus = res.status >= 500 ? 502 : res.status;
-        lastErrMsg = payload?.error?.message || `Anthropic API returned HTTP ${res.status}`;
-        const isModelNotFound =
-          res.status === 404 ||
-          payload?.error?.type === 'not_found_error' ||
-          /model/i.test(lastErrMsg);
-        if (!isModelNotFound) {
-          throw new ApiError(lastStatus, lastErrMsg);
-        }
-      }
-
-      throw new ApiError(lastStatus, lastErrMsg || 'No compatible Anthropic Haiku model found.');
-    }
-
-    // OpenAI / OpenRouter / Groq / compatible Chat Completions endpoint
-    const res = await fetch(cfg.baseUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${cfg.apiKey}`,
-      },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model: cfg.model,
-        temperature,
-        max_tokens: maxTokens,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-      }),
-    });
-
-    const payload = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const msg = payload?.error?.message || `LLM API returned HTTP ${res.status}`;
-      throw new ApiError(res.status >= 500 ? 502 : res.status, msg);
-    }
-
-    const text = payload?.choices?.[0]?.message?.content || '';
-    if (!text) throw new ApiError(502, 'LLM returned an empty response.');
-    const usage = payload?.usage?.prompt_tokens
-      ? {
-          inputTokens: payload.usage.prompt_tokens,
-          outputTokens: payload.usage.completion_tokens || estimateTokens(text),
-          totalTokens:
-            payload.usage.total_tokens ||
-            payload.usage.prompt_tokens + estimateTokens(text),
-        }
-      : emptyUsage(systemPrompt + userPrompt, text);
-    return { text, model: cfg.model, usage };
-  } catch (err) {
-    if (err instanceof ApiError) throw err;
-    if (err?.name === 'AbortError') {
-      throw new ApiError(504, 'LLM request timed out. Please try again.');
-    }
-    throw new ApiError(502, `Could not reach LLM service: ${err?.message || 'Network error'}`);
-  } finally {
-    clearTimeout(timeout);
-  }
 }
 
 /**
@@ -423,12 +184,13 @@ function validateAndNormalizeResume(parsed, intake) {
 /**
  * Calls LLM and parses + validates JSON, retrying once if JSON parsing/validation fails.
  */
-async function generateStrictJson({ userPrompt, intake, maxTokens = 1100, temperature = 0.25 }) {
+async function generateStrictJson({ userPrompt, intake, maxTokens = 1100, temperature = 0.1, tier = 'smart' }) {
   const first = await callLlm({
     systemPrompt: SYSTEM_PROMPT,
     userPrompt,
     maxTokens,
     temperature,
+    tier,
   });
 
   try {
@@ -448,7 +210,8 @@ ${first.text.slice(0, 1800)}`;
       systemPrompt: SYSTEM_PROMPT,
       userPrompt: retryPrompt,
       maxTokens: 950,
-      temperature: 0.1,
+      temperature: 0.05,
+      tier,
     });
 
     const combinedUsage = {
@@ -539,19 +302,51 @@ export function validateIntakePayload(intake) {
 /**
  * Full pipeline: generate -> score -> improve -> final
  */
-export async function generateAndOptimizeResume(intake, userKey) {
+export async function generateAndOptimizeResume(intake, userKey, { bypassCache = false } = {}) {
   validateIntakePayload(intake);
   checkRateLimit(userKey);
 
   const compactInput = buildCompactIntakePayload(intake);
+  const { model: smartModel } = getLlmConfig({ tier: 'smart' });
+  const contentHash = crypto
+    .createHash('sha256')
+    .update(JSON.stringify({ compactInput, model: smartModel }))
+    .digest('hex');
+  const cacheKey = `resume_gen:${contentHash}`;
 
-  // Pass 1: Initial tailored generation
-  const pass1Prompt = `Tailor a 1-page MNC-ready ATS resume for this student profile. If any project or summary note is brief, expand it clearly using only the student's real tech stack and facts without inventing metrics or companies:\n${JSON.stringify(compactInput)}`;
+  if (!bypassCache) {
+    try {
+      const cached = await queryOne(
+        'SELECT response_json, model, expires_at FROM llm_cache WHERE cache_key = $1',
+        [cacheKey]
+      );
+      if (cached && new Date(cached.expires_at).getTime() > Date.now() && cached.response_json) {
+        const cachedData =
+          typeof cached.response_json === 'string'
+            ? JSON.parse(cached.response_json)
+            : cached.response_json;
+        return {
+          ...cachedData,
+          meta: {
+            ...(cachedData.meta || {}),
+            cached: true,
+            tokenLog: { generateTokens: 0, inputTokens: 0, outputTokens: 0 },
+          },
+        };
+      }
+    } catch {
+      // Cache lookup is non-blocking if DB pool isn't active in isolated unit test
+    }
+  }
+
+  // Pass 1: Initial tailored generation (low temperature for reproducible ATS scores)
+  const pass1Prompt = `Tailor a 1-page ATS resume strictly from this candidate profile. NEVER invent companies, tools, numbers, or achievements. If a detail is missing, do not guess:\n${JSON.stringify(compactInput)}`;
   const { resume: draft1, model, usage: usage1 } = await generateStrictJson({
     userPrompt: pass1Prompt,
     intake,
     maxTokens: 1350,
-    temperature: 0.25,
+    temperature: 0.1,
+    tier: 'smart',
   });
 
   const report1 = scoreResume(draft1, intake);
@@ -559,9 +354,9 @@ export async function generateAndOptimizeResume(intake, userKey) {
   // Pass 2: One improvement pass based on ATS feedback (generate -> score -> improve -> final)
   const improvePrompt = `Improve this resume JSON using the ATS feedback below.
 Strict rules:
-- DO NOT invent companies, degrees, skills, or metrics not present in the original student input.
-- Make the summary paragraph crisp and MNC-ready (2-3 sentences).
-- Ensure every project bullet clearly explains what was built, how it works using the given tech stack, and its engineering impact, starting with strong action verbs (Engineered, Built, Architected, Optimized, Implemented, Designed).
+- DO NOT invent companies, degrees, skills, tools, or metrics not present in the original student input.
+- Make the summary paragraph crisp and honest (2-3 sentences).
+- Ensure every project bullet clearly explains what was built using ONLY the given tech stack and facts, starting with strong action verbs (Engineered, Built, Architected, Optimized, Implemented, Designed).
 - Align summary and existing skills/project phrasing with missing keywords ONLY if truthfully supported by the student's profile.
 - Keep bullets concise (14-26 words) so the resume stays 1 page.
 
@@ -590,7 +385,8 @@ ${JSON.stringify(draft1)}`;
       userPrompt: improvePrompt,
       intake,
       maxTokens: 1350,
-      temperature: 0.2,
+      temperature: 0.1,
+      tier: 'smart',
     });
 
     if (usage2) {
@@ -613,7 +409,7 @@ ${JSON.stringify(draft1)}`;
     finalReport = report1;
   }
 
-  return {
+  const output = {
     resume: finalResume,
     atsReport: {
       ...finalReport,
@@ -622,6 +418,7 @@ ${JSON.stringify(draft1)}`;
     },
     meta: {
       model,
+      cached: false,
       pass1Score: report1.score,
       finalScore: finalReport.score,
       tokenLog: {
@@ -631,6 +428,23 @@ ${JSON.stringify(draft1)}`;
       },
     },
   };
+
+  try {
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    await query(
+      `INSERT INTO llm_cache (cache_key, kind, response_json, model, tokens_used, expires_at)
+       VALUES ($1, 'resume_generate', $2::jsonb, $3, $4, $5)
+       ON CONFLICT (cache_key) DO UPDATE SET
+         response_json = excluded.response_json,
+         tokens_used = excluded.tokens_used,
+         expires_at = excluded.expires_at`,
+      [cacheKey, JSON.stringify(output), model, totalUsage.totalTokens, expiresAt]
+    );
+  } catch {
+    // non-blocking cache write
+  }
+
+  return output;
 }
 
 // ---------------------------------------------------------------------------
@@ -640,7 +454,7 @@ ${JSON.stringify(draft1)}`;
 const IMPORT_SYSTEM_PROMPT = `You are a strict resume parser. Extract ONLY facts explicitly present in the provided resume text into our JSON schema.
 CRITICAL RULES:
 - DO NOT invent, infer, or guess any missing field. If a field is not explicitly present in the text, leave it as "" or [].
-- Never fabricate companies, degrees, CGPA, dates, links, skills, or metrics.
+- Never fabricate companies, degrees, CGPA, dates, links, tools, skills, achievements, or numbers.
 - Keep project/experience descriptions faithful to the text (2-3 concise lines).
 
 Return ONLY valid JSON matching this exact schema:
@@ -791,35 +605,117 @@ function normalizeImportedIntake(parsed) {
 }
 
 /**
- * Extracts text from uploaded PDF buffer, parses via one cheap LLM call (with 1 retry),
- * and discards the PDF/text immediately without storing it.
+ * Two-step PDF import:
+ * Step 1: Extract text via pdfjs-dist (>= 200 chars -> cheap text LLM call).
+ * Step 2: Fallback for scanned/image/Canva PDFs (<= 2 MB and <= 3 pages -> base64 document LLM call).
+ * Discards the PDF buffer, base64, and extracted text immediately without storing anything.
  */
-export async function importResumeFromPdfBuffer(buffer, { mimeType = '' } = {}) {
-  const extraction = await extractTextFromPdfBuffer(buffer, mimeType);
-  if (!extraction.ok) {
+export async function importResumeFromPdfBuffer(buffer, { mimeType = '', fileName = '' } = {}) {
+  const extraction = await extractTextFromPdfBuffer(buffer, { mimeType, fileName });
+
+  if (!extraction.ok && !extraction.shouldFallback) {
     throw new ApiError(extraction.status || 422, extraction.error);
   }
 
-  // Cap input text at ~6000 chars (~1.5k tokens) to keep cost minimal
-  const clippedText = extraction.text.slice(0, 6000);
-  const userPrompt = `Extract only the fields explicitly present in this resume text:\n\n${clippedText}`;
+  let first;
+  let method = 'text';
+  let userPrompt = '';
 
-  const first = await callLlm({
-    systemPrompt: IMPORT_SYSTEM_PROMPT,
-    userPrompt,
-    maxTokens: 1000,
-    temperature: 0.1,
-  });
+  if (extraction.ok) {
+    // Step 1: Cheap text path (>= 200 chars extracted)
+    // Cap input text at ~6000 chars (~1.5k tokens) to keep cost minimal
+    const clippedText = extraction.text.slice(0, 6000);
+    userPrompt = `Extract only the fields explicitly present in this resume text:\n\n${clippedText}`;
+
+    try {
+      first = await callLlm({
+        systemPrompt: IMPORT_SYSTEM_PROMPT,
+        userPrompt,
+        maxTokens: 1000,
+        temperature: 0.1,
+      });
+    } catch (err) {
+      console.error('[PDF Import] Step 1 LLM call failed:', {
+        step: 'llm_call',
+        method,
+        pages: extraction.pages,
+        extractedTextLength: extraction.extractedLength,
+        error: err?.message || String(err),
+      });
+      throw err;
+    }
+  } else {
+    // Step 2: Fallback direct PDF document path (scanned/image/Canva PDF)
+    method = 'document_fallback';
+
+    if (buffer.length > MAX_PDF_BYTES) {
+      throw new ApiError(413, 'File too large. Maximum PDF size is 2 MB.');
+    }
+    if (typeof extraction.pages === 'number' && extraction.pages > MAX_FALLBACK_PAGES) {
+      console.warn('[PDF Import] Fallback skipped (exceeds page limit):', {
+        step: 'fallback_guard',
+        pages: extraction.pages,
+        maxFallbackPages: MAX_FALLBACK_PAGES,
+        extractedTextLength: extraction.extractedLength || 0,
+      });
+      throw new ApiError(
+        422,
+        "Couldn't read text, try another file. (Image/scanned PDFs are limited to 3 pages.)"
+      );
+    }
+
+    console.info('[PDF Import] Triggering Step 2 document fallback:', {
+      step: 'llm_fallback_call',
+      reason: extraction.reason,
+      fileSizeBytes: buffer.length,
+      pages: extraction.pages,
+      extractedTextLength: extraction.extractedLength || 0,
+    });
+
+    userPrompt =
+      'Extract only the fields explicitly present in this PDF resume into our JSON schema. Never invent or guess missing fields. Return ONLY valid JSON.';
+    let pdfBase64 = buffer.toString('base64');
+    try {
+      first = await callLlm({
+        systemPrompt: IMPORT_SYSTEM_PROMPT,
+        userPrompt,
+        pdfBase64,
+        maxTokens: 1000,
+        temperature: 0.1,
+      });
+    } catch (err) {
+      console.error('[PDF Import] Step 2 fallback LLM call failed:', {
+        step: 'llm_fallback_call',
+        pages: extraction.pages,
+        fileSizeBytes: buffer.length,
+        error: err?.message || String(err),
+      });
+      throw err;
+    } finally {
+      pdfBase64 = null;
+    }
+  }
 
   let totalUsage = { ...(first.usage || emptyUsage(userPrompt, first.text)) };
 
   try {
     const parsed = parseJsonSafely(first.text);
     const normalized = normalizeImportedIntake(parsed);
+    console.info('[PDF Import] Completed:', {
+      step: 'complete',
+      method,
+      pages: extraction.pages,
+      extractedTextLength: extraction.extractedLength || 0,
+      importedFieldCount: normalized.importedFields.length,
+      totalTokens: totalUsage.totalTokens,
+    });
     return {
       ...normalized,
       meta: {
         model: first.model,
+        method,
+        pages: extraction.pages,
+        extractedTextLength: extraction.extractedLength || 0,
         tokenLog: {
           importTokens: totalUsage.totalTokens,
           inputTokens: totalUsage.inputTokens,
@@ -828,6 +724,12 @@ export async function importResumeFromPdfBuffer(buffer, { mimeType = '' } = {}) 
       },
     };
   } catch (err) {
+    console.warn('[PDF Import] JSON parse/validation retry triggered:', {
+      step: 'json_parse',
+      method,
+      error: err?.message || String(err),
+    });
+
     const retryPrompt = `Fix the invalid JSON (${err.message}) and return ONLY strictly valid JSON matching the schema:\n${first.text.slice(0, 1800)}`;
     const second = await callLlm({
       systemPrompt: IMPORT_SYSTEM_PROMPT,
@@ -845,10 +747,21 @@ export async function importResumeFromPdfBuffer(buffer, { mimeType = '' } = {}) 
     try {
       const parsedRetry = parseJsonSafely(second.text);
       const normalized = normalizeImportedIntake(parsedRetry);
+      console.info('[PDF Import] Completed after JSON retry:', {
+        step: 'complete',
+        method,
+        pages: extraction.pages,
+        extractedTextLength: extraction.extractedLength || 0,
+        importedFieldCount: normalized.importedFields.length,
+        totalTokens: totalUsage.totalTokens,
+      });
       return {
         ...normalized,
         meta: {
           model: second.model,
+          method,
+          pages: extraction.pages,
+          extractedTextLength: extraction.extractedLength || 0,
           tokenLog: {
             importTokens: totalUsage.totalTokens,
             inputTokens: totalUsage.inputTokens,
@@ -856,8 +769,16 @@ export async function importResumeFromPdfBuffer(buffer, { mimeType = '' } = {}) 
           },
         },
       };
-    } catch {
-      throw new ApiError(502, "We couldn't parse structured fields from this PDF. Please fill the form manually.");
+    } catch (retryErr) {
+      console.error('[PDF Import] JSON parse failed after retry:', {
+        step: 'json_parse',
+        method,
+        error: retryErr?.message || String(retryErr),
+      });
+      throw new ApiError(
+        502,
+        "We couldn't read this PDF. Please fill the form manually."
+      );
     }
   }
 }
@@ -907,7 +828,7 @@ function groupSkillsDeterministically(resume) {
 }
 
 const FIX_SYSTEM_PROMPT = `You are a surgical resume editor. Rewrite ONLY the requested field using ONLY the user's real existing facts (plus any real metric the user explicitly provided).
-NEVER invent companies, degrees, tools, skills, or numbers. Return ONLY valid JSON.`;
+NEVER invent companies, degrees, tools, skills, achievements, or numbers. If a detail is missing, say "not enough information" rather than guessing. Return ONLY valid JSON.`;
 
 /**
  * Applies a targeted fix to a single ATS issue (deterministic if possible, or small LLM rewrite).

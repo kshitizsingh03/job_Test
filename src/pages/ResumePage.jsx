@@ -81,6 +81,8 @@ export default function ResumePage() {
   const {
     setAtsScore,
     syncStudentFromIntake,
+    studentDashboard,
+    refreshStudentData,
     freeResumesLeft,
     incrementResumesGenerated,
     isSubscribed,
@@ -800,6 +802,51 @@ export default function ResumePage() {
                   onAddCertificate={handleAddCertificate}
                   onAddProjectFromFix={handleAddProjectFromFix}
                 />
+
+                {displayedAtsReport && displayedAtsReport.score < 80 && (
+                  <div className="p-4 rounded-[8px] border border-amber-500/30 bg-amber-500/[0.05] space-y-2.5">
+                    <div className="text-xs font-bold text-[#191919] dark:text-[#E9ECEF]">
+                      Boost your ATS score ({displayedAtsReport.score}/100)
+                    </div>
+                    <p className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
+                      A higher score can improve your chances with more job applications.
+                    </p>
+                    {(displayedAtsReport.issues || []).length > 0 && (
+                      <ul className="space-y-1.5 text-[11px] text-[#191919] dark:text-[#E9ECEF]">
+                        {displayedAtsReport.issues.slice(0, 4).map((iss) => (
+                          <li key={iss.id} className="flex items-start gap-1.5">
+                            <span className="font-semibold text-amber-700 dark:text-amber-300">•</span>
+                            <span>
+                              <strong>{iss.title}:</strong> {iss.fixActionLabel || iss.detail}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+
+                {studentDashboard?.profile?.skillRoadmap?.missingSkills?.length > 0 && (
+                  <div className="p-4 rounded-[8px] border border-[#0A66C2]/30 bg-[#0A66C2]/[0.04] space-y-2">
+                    <div className="text-xs font-bold text-[#0A66C2] dark:text-[#378FE9]">
+                      Unlock skill for {studentDashboard.profile.careerAim || studentDashboard.profile.skillRoadmap.role}
+                    </div>
+                    <p className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
+                      Missing skills detected for your target role:{' '}
+                      <strong className="text-[#191919] dark:text-[#E9ECEF]">
+                        {studentDashboard.profile.skillRoadmap.missingSkills.join(', ')}
+                      </strong>
+                    </p>
+                    <a
+                      href="https://skillflowlearning.com"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-[#0A66C2] text-white text-xs font-semibold hover:bg-[#004182]"
+                    >
+                      Unlock skill on SkillFlow Learning
+                    </a>
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={handleGenerate}

@@ -1,10 +1,63 @@
 import { loadServerEnv } from './env.js';
 import {
-  ApiError,
+  checkDbReachable,
+  getPool,
+  seedMissingData,
+  validateDbEnv,
+} from './db.js';
+import {
   generateAndOptimizeResume,
   importResumeFromPdfBuffer,
   fixResumeIssue,
 } from './resumeService.js';
+import { ApiError, testLlmConnection, validateLlmEnv } from './lib/llm.js';
+import {
+  validateAuthEnv,
+  ensureSuperAdmin,
+  checkAuthRateLimit,
+  verifyGoogleIdToken,
+  buildGoogleOAuthUrl,
+  exchangeGoogleCode,
+  authenticateWithVerifiedGoogleUser,
+  registerStudentWithPassword,
+  loginStudentWithPassword,
+  loginSuperAdminWithPassword,
+  createSession,
+  deleteSession,
+  setAuthCookies,
+  clearAuthCookies,
+  getSessionFromRequest,
+  requireAuth,
+  requireRole,
+  serializeUserForClient,
+} from './lib/auth.js';
+import {
+  getStudentDashboardState,
+  saveStudentProfile,
+  evaluateCareerAim,
+  confirmCareerAim,
+  startQuickTest,
+  submitQuickTest,
+} from './services/studentService.js';
+import {
+  listBatchJobsForStudent,
+  searchRealJobs,
+  applyToJobForStudent,
+} from './services/jobsService.js';
+import {
+  getAdminDashboardSummary,
+  listStudentsForAdmin,
+  getStudentDetailForAdmin,
+  exportStudentsCsv,
+  listAdminJobs,
+  createAdminJob,
+  updateAdminJob,
+  deleteAdminJob,
+  listAdmins,
+  addAdminByEmail,
+  removeAdminById,
+  listAuditLogs,
+} from './services/adminService.js';
 import { scoreResume } from './atsScorer.js';
 import { MAX_PDF_BYTES } from './pdfExtractor.js';
 
@@ -13,10 +66,73 @@ loadServerEnv();
 const MAX_JSON_BODY_BYTES = 3 * 1024 * 1024;
 const MAX_MULTIPART_BYTES = MAX_PDF_BYTES + 128 * 1024; // 2 MB + multipart overhead
 
+let bootstrapPromise = null;
+
+export function validateRequiredEnv() {
+  loadServerEnv();
+  validateLlmEnv();
+  validateDbEnv();
+  validateAuthEnv();
+
+  if (!(process.env.ADZUNA_APP_ID || '').trim() || !(process.env.ADZUNA_APP_KEY || '').trim()) {
+    console.info(
+      '[Startup] Optional ADZUNA_APP_ID/ADZUNA_APP_KEY not set — live job search will fall back to sample jobs.'
+    );
+  }
+}
+
+export async function ensureBootstrapReady() {
+  if (!bootstrapPromise) {
+    bootstrapPromise = (async () => {
+      getPool();
+      await seedMissingData();
+      await ensureSuperAdmin();
+    })().catch((err) => {
+      bootstrapPromise = null;
+      throw err;
+    });
+  }
+  return bootstrapPromise;
+}
+
+export function resetBootstrapForTests() {
+  bootstrapPromise = null;
+}
+
+/**
+ * Loads .env, validates required env vars, verifies Postgres pool, and seeds missing baseline rows.
+ */
+export async function ensureServerStartupEnv() {
+  validateRequiredEnv();
+  await ensureBootstrapReady();
+}
+
 function sendJson(res, status, data) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.end(JSON.stringify(data));
+}
+
+function sendRedirect(res, location) {
+  res.statusCode = 302;
+  res.setHeader('Location', location);
+  res.end();
+}
+
+function handleRouteError(res, err, fallbackMessage = 'Request failed.') {
+  if (err instanceof ApiError) {
+    sendJson(res, err.status, {
+      ok: false,
+      error: err.message,
+      ...err.details,
+    });
+    return;
+  }
+  console.error('[API Error]', err?.message || err);
+  sendJson(res, 500, {
+    ok: false,
+    error: err?.message || fallbackMessage,
+  });
 }
 
 function readRawBody(req, maxBytes) {
@@ -26,7 +142,7 @@ function readRawBody(req, maxBytes) {
     req.on('data', (chunk) => {
       bytes += chunk.length;
       if (bytes > maxBytes) {
-        reject(new ApiError(413, 'Uploaded file exceeds the 2 MB maximum limit.'));
+        reject(new ApiError(413, 'File too large. Maximum PDF size is 2 MB.'));
         req.destroy();
         return;
       }
@@ -72,10 +188,6 @@ async function readJsonBody(req) {
   }
 }
 
-/**
- * Parses a single uploaded file from multipart/form-data using pure Buffer operations
- * so binary PDF bytes remain exact and nothing is persisted to disk.
- */
 function extractMultipartFile(buffer, contentType) {
   const boundaryMatch = contentType.match(/boundary=(?:"([^"]+)"|([^;\s]+))/i);
   if (!boundaryMatch) {
@@ -98,17 +210,19 @@ function extractMultipartFile(buffer, contentType) {
     const nextBoundary = buffer.indexOf(boundaryBuf, bodyStart);
     if (nextBoundary === -1) break;
 
-    // Strip trailing \r\n before the next boundary
     let bodyEnd = nextBoundary;
     if (buffer[bodyEnd - 2] === 13 && buffer[bodyEnd - 1] === 10) {
       bodyEnd -= 2;
     }
 
-    if (/filename="/i.test(headersRaw)) {
-      const fileNameMatch = headersRaw.match(/filename="([^"]*)"/i);
+    if (/filename\*?=/i.test(headersRaw)) {
+      const fieldNameMatch = headersRaw.match(/\bname="([^"]*)"/i);
+      const fileNameMatch =
+        headersRaw.match(/filename="([^"]*)"/i) || headersRaw.match(/filename=([^\r\n;]+)/i);
       const mimeMatch = headersRaw.match(/content-type:\s*([^\r\n;]+)/i);
       return {
-        fileName: fileNameMatch?.[1] || 'resume.pdf',
+        fieldName: fieldNameMatch?.[1] || 'file',
+        fileName: (fileNameMatch?.[1] || 'resume.pdf').replace(/^"|"$/g, '').trim(),
         mimeType: mimeMatch?.[1]?.trim() || 'application/pdf',
         buffer: buffer.subarray(bodyStart, bodyEnd),
       };
@@ -128,31 +242,284 @@ function getClientUserKey(req, bodyUserId) {
   return String(bodyUserId || clientIp);
 }
 
+export function getPublicBaseUrl(req) {
+  const envBase = (process.env.BASE_URL || '').trim().replace(/\/+$/, '');
+  if (envBase) return envBase;
+  const proto =
+    req.headers['x-forwarded-proto']?.split(',')[0]?.trim() ||
+    (req.socket?.encrypted ? 'https' : 'http');
+  const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:5173';
+  return `${proto}://${host}`;
+}
+
+async function checkLlmReachable(customFetch = null) {
+  const baseUrl = (process.env.LLM_BASE_URL || '').trim();
+  const apiKey = (process.env.LLM_API_KEY || '').trim();
+  const model = (process.env.LLM_MODEL || '').trim();
+  if (!baseUrl || !apiKey || !model) return false;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  const fetcher = customFetch || fetch;
+  try {
+    const parsed = new URL(baseUrl);
+    await fetcher(parsed.origin, { method: 'HEAD', signal: controller.signal });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * Shared Node HTTP handler for /api/health and /api/resume/* routes.
+ * Shared Node HTTP handler for all /api/* routes (local dev, standalone Node, and Vercel serverless).
  */
-export async function handleApiRequest(req, res) {
-  const url = (req.url || '').split('?')[0];
+export async function handleApiRequest(req, res, deps = {}) {
+  const rawUrl = String(req.url || '');
+  const parsedUrl = new URL(rawUrl, 'http://localhost');
+  const url = parsedUrl.pathname;
   if (!url.startsWith('/api/')) return false;
 
-  if (!(process.env.LLM_API_KEY || '').trim()) {
+  if (
+    !(process.env.LLM_API_KEY || '').trim() ||
+    !(process.env.DATABASE_URL || '').trim() ||
+    !(process.env.GOOGLE_CLIENT_ID || '').trim() ||
+    !(process.env.ADMIN_EMAIL || '').trim()
+  ) {
     loadServerEnv();
   }
 
+  // -------------------------------------------------------------------------
+  // Health & Diagnostics (runs before DB bootstrap so /api/health never crashes)
+  // -------------------------------------------------------------------------
   if (req.method === 'GET' && url === '/api/health') {
+    const requiredVars = [
+      'LLM_API_KEY',
+      'LLM_BASE_URL',
+      'LLM_MODEL',
+      'DATABASE_URL',
+      'GOOGLE_CLIENT_ID',
+      'GOOGLE_CLIENT_SECRET',
+      'ADMIN_EMAIL',
+      'ADMIN_PASSWORD',
+    ];
+    const missing = requiredVars.filter((name) => !(process.env[name] || '').trim());
+
+    const dbConfigured = Boolean((process.env.DATABASE_URL || '').trim()) || Boolean(deps.skipDbEnv);
+    const llmConfigured = Boolean(
+      (process.env.LLM_API_KEY || '').trim() &&
+        (process.env.LLM_BASE_URL || '').trim() &&
+        (process.env.LLM_MODEL || '').trim()
+    );
+    const googleConfigured = Boolean(
+      (process.env.GOOGLE_CLIENT_ID || '').trim() &&
+        (process.env.GOOGLE_CLIENT_SECRET || '').trim()
+    );
+    const adzunaConfigured = Boolean(
+      (process.env.ADZUNA_APP_ID || '').trim() &&
+        (process.env.ADZUNA_APP_KEY || '').trim()
+    );
+
+    const [dbReachable, llmReachable] = await Promise.all([
+      checkDbReachable(),
+      checkLlmReachable(deps.fetch),
+    ]);
+
     sendJson(res, 200, {
-      ok: true,
-      configured: Boolean((process.env.LLM_API_KEY || '').trim()),
+      ok: missing.length === 0 && dbReachable,
+      configured: missing.length === 0,
+      missing,
+      db: { configured: dbConfigured, reachable: dbReachable },
+      llm: { configured: llmConfigured, reachable: llmReachable },
+      google: { configured: googleConfigured },
+      adzuna: { configured: adzunaConfigured },
     });
     return true;
   }
 
-  if (req.method === 'POST' && url === '/api/resume/import') {
+  if (req.method === 'GET' && url === '/api/llm-test') {
     try {
+      const result = await testLlmConnection();
+      sendJson(res, 200, result);
+    } catch (err) {
+      handleRouteError(res, err, 'LLM test failed. Check server logs.');
+    }
+    return true;
+  }
+
+  try {
+    await ensureBootstrapReady();
+  } catch (err) {
+    handleRouteError(res, err, 'Database initialization failed.');
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // Auth Routes (Student + Admin + Google Sign-In)
+  // -------------------------------------------------------------------------
+  if (req.method === 'GET' && url === '/api/auth/me') {
+    try {
+      const session = await getSessionFromRequest(req);
+      sendJson(res, 200, {
+        ok: true,
+        user: session ? serializeUserForClient(session.user) : null,
+        csrfToken: session ? session.csrfToken : null,
+        googleClientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
+      });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/auth/register') {
+    try {
+      checkAuthRateLimit(req, 'register');
+      const body = await readJsonBody(req);
+      const user = await registerStudentWithPassword(body);
+      const session = await createSession(user.id);
+      setAuthCookies(req, res, session);
+      sendJson(res, 201, {
+        ok: true,
+        user: serializeUserForClient(user),
+        csrfToken: session.csrfToken,
+      });
+    } catch (err) {
+      handleRouteError(res, err, 'Registration failed.');
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/auth/login') {
+    try {
+      checkAuthRateLimit(req, 'student-login');
+      const body = await readJsonBody(req);
+      const user = await loginStudentWithPassword(body);
+      const session = await createSession(user.id);
+      setAuthCookies(req, res, session);
+      sendJson(res, 200, {
+        ok: true,
+        user: serializeUserForClient(user),
+        csrfToken: session.csrfToken,
+      });
+    } catch (err) {
+      handleRouteError(res, err, 'Sign-in failed.');
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/auth/admin/login') {
+    try {
+      checkAuthRateLimit(req, 'admin-login');
+      const body = await readJsonBody(req);
+      const user = await loginSuperAdminWithPassword(body);
+      const session = await createSession(user.id);
+      setAuthCookies(req, res, session);
+      sendJson(res, 200, {
+        ok: true,
+        user: serializeUserForClient(user),
+        csrfToken: session.csrfToken,
+      });
+    } catch (err) {
+      handleRouteError(res, err, 'Admin sign-in failed.');
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/auth/google') {
+    try {
+      checkAuthRateLimit(req, 'google-auth');
+      const body = await readJsonBody(req);
+      const portal = body.portal === 'admin' ? 'admin' : 'student';
+      const googleUser = await verifyGoogleIdToken(body.idToken, deps.verifyGoogleToken);
+      const user = await authenticateWithVerifiedGoogleUser(googleUser, portal);
+      const session = await createSession(user.id);
+      setAuthCookies(req, res, session);
+      sendJson(res, 200, {
+        ok: true,
+        user: serializeUserForClient(user),
+        csrfToken: session.csrfToken,
+      });
+    } catch (err) {
+      handleRouteError(res, err, 'Google sign-in failed.');
+    }
+    return true;
+  }
+
+  if (req.method === 'GET' && url === '/api/auth/google/start') {
+    try {
+      checkAuthRateLimit(req, 'google-oauth-start');
+      const portal = parsedUrl.searchParams.get('portal') === 'admin' ? 'admin' : 'student';
+      const redirectUri = `${getPublicBaseUrl(req)}/api/auth/google/callback`;
+      const stateNonce = Math.random().toString(36).slice(2);
+      const authUrl = buildGoogleOAuthUrl({ portal, redirectUri, state: stateNonce });
+      sendRedirect(res, authUrl);
+    } catch (err) {
+      handleRouteError(res, err, 'Failed to start Google OAuth.');
+    }
+    return true;
+  }
+
+  if (req.method === 'GET' && url === '/api/auth/google/callback') {
+    let portal = 'student';
+    try {
+      const stateRaw = parsedUrl.searchParams.get('state') || '{}';
+      const stateObj = JSON.parse(stateRaw);
+      portal = stateObj.portal === 'admin' ? 'admin' : 'student';
+    } catch {
+      portal = 'student';
+    }
+
+    const errorParam = parsedUrl.searchParams.get('error');
+    const loginPath = portal === 'admin' ? '/admin/login' : '/login';
+    if (errorParam) {
+      sendRedirect(res, `${loginPath}?error=${encodeURIComponent('Google sign-in was cancelled.')}`);
+      return true;
+    }
+
+    try {
+      const code = parsedUrl.searchParams.get('code');
+      if (!code) throw new ApiError(400, 'Missing authorization code from Google.');
+      const redirectUri = `${getPublicBaseUrl(req)}/api/auth/google/callback`;
+      const googleUser = await exchangeGoogleCode({ code, redirectUri });
+      const user = await authenticateWithVerifiedGoogleUser(googleUser, portal);
+      const session = await createSession(user.id);
+      setAuthCookies(req, res, session);
+      sendRedirect(res, portal === 'admin' ? '/admin' : '/');
+    } catch (err) {
+      const msg = err?.message || 'Google sign-in failed.';
+      sendRedirect(res, `${loginPath}?error=${encodeURIComponent(msg)}`);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/auth/logout') {
+    try {
+      const session = await getSessionFromRequest(req);
+      if (session) {
+        await deleteSession(session.sessionToken);
+      }
+      clearAuthCookies(req, res);
+      sendJson(res, 200, { ok: true });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // Resume Routes (also persist to Postgres if authenticated)
+  // -------------------------------------------------------------------------
+  if (req.method === 'POST' && url === '/api/resume/import') {
+    let step = 'upload_parse';
+    try {
+      const session = await getSessionFromRequest(req);
       const contentType = String(req.headers['content-type'] || '');
       let fileBuffer;
       let mimeType = '';
       let fileName = 'resume.pdf';
+      let fieldName = 'file';
 
       if (contentType.toLowerCase().includes('multipart/form-data')) {
         const rawBuf = Buffer.isBuffer(req.body)
@@ -162,6 +529,7 @@ export async function handleApiRequest(req, res) {
         fileBuffer = extracted.buffer;
         mimeType = extracted.mimeType;
         fileName = extracted.fileName;
+        fieldName = extracted.fieldName;
       } else {
         const body = await readJsonBody(req);
         if (!body.dataBase64) {
@@ -172,57 +540,73 @@ export async function handleApiRequest(req, res) {
         fileName = String(body.fileName || 'resume.pdf');
       }
 
-      if (!fileName.toLowerCase().endsWith('.pdf') && !mimeType.toLowerCase().includes('pdf')) {
-        throw new ApiError(400, 'Only PDF files are supported.');
+      console.info('[PDF Import] Upload received:', {
+        step: 'upload_parse',
+        fieldName,
+        fileSizeBytes: fileBuffer.length,
+        mimeType: mimeType || 'unknown',
+        isPdfExtension: fileName.toLowerCase().endsWith('.pdf'),
+      });
+
+      if (fileBuffer.length > MAX_PDF_BYTES) {
+        throw new ApiError(413, 'File too large. Maximum PDF size is 2 MB.');
       }
 
+      if (!fileName.toLowerCase().endsWith('.pdf') && !mimeType.toLowerCase().includes('pdf')) {
+        throw new ApiError(400, 'Not a PDF. Please upload a valid .pdf file.');
+      }
+
+      step = 'process_pdf';
       const result = await importResumeFromPdfBuffer(fileBuffer, { mimeType, fileName });
-      // Drop buffer reference explicitly for privacy
       fileBuffer = null;
+
+      if (session) {
+        await saveStudentProfile(session.user.id, {
+          intake: result.intake,
+          tokenDelta: result.meta?.tokenLog || null,
+        });
+      }
 
       sendJson(res, 200, { ok: true, ...result });
     } catch (err) {
-      if (err instanceof ApiError) {
-        sendJson(res, err.status, { ok: false, error: err.message, ...err.details });
-      } else {
-        sendJson(res, 500, {
-          ok: false,
-          error: err?.message || 'Failed to import PDF resume.',
-        });
-      }
+      console.error('[PDF Import] Request failed:', {
+        step,
+        status: err instanceof ApiError ? err.status : 500,
+        error: err?.message || String(err),
+      });
+      handleRouteError(res, err, 'Failed to import PDF resume.');
     }
     return true;
   }
 
   if (req.method === 'POST' && url === '/api/resume/generate') {
     try {
+      const session = await getSessionFromRequest(req);
       const body = await readJsonBody(req);
       const intake = body.intake || body;
-      const userKey = getClientUserKey(req, body.userId);
+      const userKey = session ? session.user.id : getClientUserKey(req, body.userId);
 
       const result = await generateAndOptimizeResume(intake, userKey);
-      sendJson(res, 200, { ok: true, ...result });
-    } catch (err) {
-      if (err instanceof ApiError) {
-        sendJson(res, err.status, {
-          ok: false,
-          error: err.message,
-          ...err.details,
-        });
-      } else {
-        sendJson(res, 500, {
-          ok: false,
-          error: err?.message || 'Unexpected server error while generating resume.',
+      if (session) {
+        await saveStudentProfile(session.user.id, {
+          intake,
+          resume: result.resume,
+          atsReport: result.atsReport,
+          tokenDelta: result.meta?.tokenLog || null,
         });
       }
+      sendJson(res, 200, { ok: true, ...result });
+    } catch (err) {
+      handleRouteError(res, err, 'Unexpected server error while generating resume.');
     }
     return true;
   }
 
   if (req.method === 'POST' && url === '/api/resume/fix') {
     try {
+      const session = await getSessionFromRequest(req);
       const body = await readJsonBody(req);
-      const userKey = getClientUserKey(req, body.userId);
+      const userKey = session ? session.user.id : getClientUserKey(req, body.userId);
       const result = await fixResumeIssue({
         resume: body.resume,
         intake: body.intake,
@@ -230,31 +614,293 @@ export async function handleApiRequest(req, res) {
         userInput: body.userInput || '',
         userKey,
       });
-      sendJson(res, 200, { ok: true, ...result });
-    } catch (err) {
-      if (err instanceof ApiError) {
-        sendJson(res, err.status, { ok: false, error: err.message, ...err.details });
-      } else {
-        sendJson(res, 500, {
-          ok: false,
-          error: err?.message || 'Failed to apply fix.',
+      if (session) {
+        await saveStudentProfile(session.user.id, {
+          intake: body.intake,
+          resume: result.resume,
+          atsReport: result.atsReport,
+          tokenDelta: result.meta?.tokenLog || null,
         });
       }
+      sendJson(res, 200, { ok: true, ...result });
+    } catch (err) {
+      handleRouteError(res, err, 'Failed to apply fix.');
     }
     return true;
   }
 
   if (req.method === 'POST' && url === '/api/resume/score') {
     try {
+      const session = await getSessionFromRequest(req);
       const body = await readJsonBody(req);
       if (!body.resume || !body.intake) {
         throw new ApiError(400, 'Both resume and intake fields are required.');
       }
       const atsReport = scoreResume(body.resume, body.intake);
+      if (session) {
+        await saveStudentProfile(session.user.id, {
+          intake: body.intake,
+          resume: body.resume,
+          atsReport,
+        });
+      }
       sendJson(res, 200, { ok: true, atsReport });
     } catch (err) {
-      const status = err instanceof ApiError ? err.status : 500;
-      sendJson(res, status, { ok: false, error: err?.message || 'Scoring failed.' });
+      handleRouteError(res, err, 'Scoring failed.');
+    }
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // Student Flow Routes (Authenticated)
+  // -------------------------------------------------------------------------
+  if (req.method === 'GET' && url === '/api/student/dashboard') {
+    try {
+      const session = await requireAuth(req);
+      sendJson(res, 200, { ok: true, ...(await getStudentDashboardState(session.user.id)) });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/student/profile') {
+    try {
+      const session = await requireAuth(req);
+      const body = await readJsonBody(req);
+      const state = await saveStudentProfile(session.user.id, body);
+      sendJson(res, 200, { ok: true, ...state });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/student/career-aim') {
+    try {
+      const session = await requireAuth(req);
+      const body = await readJsonBody(req);
+      const result = await evaluateCareerAim(session.user.id, body);
+      sendJson(res, 200, { ok: true, ...result });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/student/career-aim/confirm') {
+    try {
+      const session = await requireAuth(req);
+      const body = await readJsonBody(req);
+      const result = await confirmCareerAim(session.user.id, body);
+      sendJson(res, 200, { ok: true, ...result });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/student/quick-test/start') {
+    try {
+      const session = await requireAuth(req);
+      const result = await startQuickTest(session.user.id);
+      sendJson(res, 200, { ok: true, ...result });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/student/quick-test/submit') {
+    try {
+      const session = await requireAuth(req);
+      const body = await readJsonBody(req);
+      const result = await submitQuickTest(session.user.id, body);
+      sendJson(res, 200, { ok: true, ...result });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // Jobs Routes (Authenticated)
+  // -------------------------------------------------------------------------
+  if (req.method === 'GET' && url === '/api/jobs/batches') {
+    try {
+      const session = await requireAuth(req);
+      sendJson(res, 200, { ok: true, ...(await listBatchJobsForStudent(session.user.id)) });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/jobs/search') {
+    try {
+      const session = await requireAuth(req);
+      const body = await readJsonBody(req);
+      const result = await searchRealJobs(session.user.id, body, deps.fetch);
+      sendJson(res, 200, result);
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/jobs/apply') {
+    try {
+      const session = await requireAuth(req);
+      const body = await readJsonBody(req);
+      const application = await applyToJobForStudent(session.user.id, body);
+      sendJson(res, 200, { ok: true, application });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // Admin Routes (Server-side role guard: admin OR super_admin)
+  // -------------------------------------------------------------------------
+  if (req.method === 'GET' && url === '/api/admin/dashboard') {
+    try {
+      await requireRole(req, ['admin', 'super_admin']);
+      sendJson(res, 200, { ok: true, ...(await getAdminDashboardSummary()) });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'GET' && url === '/api/admin/students') {
+    try {
+      await requireRole(req, ['admin', 'super_admin']);
+      const students = await listStudentsForAdmin({
+        search: parsedUrl.searchParams.get('search') || '',
+        batch: parsedUrl.searchParams.get('batch') || 'all',
+        status: parsedUrl.searchParams.get('status') || 'all',
+      });
+      sendJson(res, 200, { ok: true, students });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'GET' && url === '/api/admin/students/export') {
+    try {
+      await requireRole(req, ['admin', 'super_admin']);
+      const csv = await exportStudentsCsv();
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="jobready-students.csv"');
+      res.end(csv);
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'GET' && url.startsWith('/api/admin/students/')) {
+    try {
+      await requireRole(req, ['admin', 'super_admin']);
+      const studentId = decodeURIComponent(url.slice('/api/admin/students/'.length));
+      sendJson(res, 200, { ok: true, student: await getStudentDetailForAdmin(studentId) });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'GET' && url === '/api/admin/jobs') {
+    try {
+      await requireRole(req, ['admin', 'super_admin']);
+      sendJson(res, 200, { ok: true, jobs: await listAdminJobs() });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/admin/jobs') {
+    try {
+      const session = await requireRole(req, ['admin', 'super_admin']);
+      const body = await readJsonBody(req);
+      const job = await createAdminJob(session.user, body);
+      sendJson(res, 201, { ok: true, job });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'PUT' && url.startsWith('/api/admin/jobs/')) {
+    try {
+      const session = await requireRole(req, ['admin', 'super_admin']);
+      const jobId = decodeURIComponent(url.slice('/api/admin/jobs/'.length));
+      const body = await readJsonBody(req);
+      const job = await updateAdminJob(session.user, jobId, body);
+      sendJson(res, 200, { ok: true, job });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'DELETE' && url.startsWith('/api/admin/jobs/')) {
+    try {
+      const session = await requireRole(req, ['admin', 'super_admin']);
+      const jobId = decodeURIComponent(url.slice('/api/admin/jobs/'.length));
+      sendJson(res, 200, await deleteAdminJob(session.user, jobId));
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // Super Admin ONLY Routes (Server-side role guard: super_admin)
+  // -------------------------------------------------------------------------
+  if (req.method === 'GET' && url === '/api/admin/admins') {
+    try {
+      await requireRole(req, ['super_admin']);
+      sendJson(res, 200, { ok: true, admins: await listAdmins() });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/admin/admins') {
+    try {
+      const session = await requireRole(req, ['super_admin']);
+      const body = await readJsonBody(req);
+      const admin = await addAdminByEmail(session.user, body.email);
+      sendJson(res, 201, { ok: true, admin });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'DELETE' && url.startsWith('/api/admin/admins/')) {
+    try {
+      const session = await requireRole(req, ['super_admin']);
+      const targetId = decodeURIComponent(url.slice('/api/admin/admins/'.length));
+      sendJson(res, 200, await removeAdminById(session.user, targetId));
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'GET' && url === '/api/admin/audit-logs') {
+    try {
+      await requireRole(req, ['super_admin']);
+      sendJson(res, 200, { ok: true, logs: await listAuditLogs() });
+    } catch (err) {
+      handleRouteError(res, err);
     }
     return true;
   }

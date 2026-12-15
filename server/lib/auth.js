@@ -1,0 +1,487 @@
+import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import { OAuth2Client } from 'google-auth-library';
+import { newId, query, queryOne } from '../db.js';
+import { ApiError } from './llm.js';
+
+export const SESSION_COOKIE_NAME = 'jr_session';
+export const CSRF_COOKIE_NAME = 'jr_csrf';
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const BCRYPT_ROUNDS = 10;
+
+// Sliding-window rate limiter for auth endpoints (per IP + bucket)
+const AUTH_WINDOW_MS = 5 * 60 * 1000;
+const AUTH_MAX_ATTEMPTS = 20;
+const authAttempts = new Map();
+
+export function hashSessionToken(rawToken) {
+  return crypto.createHash('sha256').update(String(rawToken || '')).digest('hex');
+}
+
+export function checkAuthRateLimit(req, bucket = 'auth') {
+  if (process.env.DISABLE_AUTH_RATE_LIMIT === '1') return;
+  const ip =
+    req.headers['x-forwarded-for']?.split(',')[0]?.trim() ||
+    req.socket?.remoteAddress ||
+    'local';
+  const key = `${bucket}:${ip}`;
+  const now = Date.now();
+  const recent = (authAttempts.get(key) || []).filter((ts) => now - ts < AUTH_WINDOW_MS);
+  if (recent.length >= AUTH_MAX_ATTEMPTS) {
+    throw new ApiError(429, 'Too many sign-in attempts. Please wait a few minutes and try again.');
+  }
+  recent.push(now);
+  authAttempts.set(key, recent);
+}
+
+export function resetAuthRateLimitForTests() {
+  authAttempts.clear();
+}
+
+/**
+ * Validates required Google OAuth & Super Admin env vars on startup without printing values.
+ */
+export function validateAuthEnv() {
+  const required = ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'ADMIN_EMAIL', 'ADMIN_PASSWORD'];
+  const missing = required.filter((name) => !(process.env[name] || '').trim());
+  if (missing.length > 0) {
+    throw new ApiError(
+      503,
+      `Missing required environment variable(s): ${missing.join(', ')}. Please set them in .env on the server.`
+    );
+  }
+}
+
+function getGoogleOAuthClient(redirectUri) {
+  const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+  const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
+  if (!clientId) {
+    throw new ApiError(503, 'Missing required environment variable(s): GOOGLE_CLIENT_ID.');
+  }
+  if (!clientSecret) {
+    throw new ApiError(503, 'Missing required environment variable(s): GOOGLE_CLIENT_SECRET.');
+  }
+  return new OAuth2Client(clientId, clientSecret, redirectUri);
+}
+
+/**
+ * Ensures the super_admin account from ADMIN_EMAIL / ADMIN_PASSWORD exists with a bcrypt-hashed password.
+ */
+export async function ensureSuperAdmin() {
+  const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+  const adminPassword = (process.env.ADMIN_PASSWORD || '').trim();
+  if (!adminEmail || !adminPassword) return null;
+
+  const existing = await queryOne('SELECT * FROM users WHERE email = $1', [adminEmail]);
+  const now = new Date().toISOString();
+
+  if (existing) {
+    const passwordMatches =
+      existing.password_hash && bcrypt.compareSync(adminPassword, existing.password_hash);
+    const nextHash = passwordMatches
+      ? existing.password_hash
+      : bcrypt.hashSync(adminPassword, BCRYPT_ROUNDS);
+
+    if (existing.role !== 'super_admin' || existing.active !== true || !passwordMatches) {
+      await query(
+        `UPDATE users
+         SET role = 'super_admin', active = true, password_hash = $1, last_active_at = $2
+         WHERE id = $3`,
+        [nextHash, now, existing.id]
+      );
+    }
+    return queryOne('SELECT * FROM users WHERE id = $1', [existing.id]);
+  }
+
+  const id = newId();
+  const hash = bcrypt.hashSync(adminPassword, BCRYPT_ROUNDS);
+  await query(
+    `INSERT INTO users (id, email, name, role, password_hash, batch, added_by, active, last_active_at, created_at)
+     VALUES ($1, $2, $3, 'super_admin', $4, 'Admin', 'system', true, $5, $6)`,
+    [id, adminEmail, 'Super Admin', hash, now, now]
+  );
+
+  return queryOne('SELECT * FROM users WHERE id = $1', [id]);
+}
+
+/**
+ * Verifies a Google ID token server-side using google-auth-library.
+ */
+export async function verifyGoogleIdToken(idToken, customVerifier = null) {
+  if (!idToken || typeof idToken !== 'string') {
+    throw new ApiError(400, 'Google sign-in token is missing.');
+  }
+
+  const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+  if (!clientId) {
+    throw new ApiError(503, 'Missing required environment variable(s): GOOGLE_CLIENT_ID.');
+  }
+
+  let payload;
+  try {
+    if (typeof customVerifier === 'function') {
+      payload = await customVerifier(idToken, clientId);
+    } else {
+      const client = getGoogleOAuthClient();
+      const ticket = await client.verifyIdToken({
+        idToken,
+        audience: clientId,
+      });
+      payload = ticket.getPayload();
+    }
+  } catch (err) {
+    console.warn('[Auth] Google token verification failed:', err?.message || String(err));
+    throw new ApiError(401, 'Invalid or expired Google sign-in token. Please try again.');
+  }
+
+  if (!payload || !payload.email || !payload.sub) {
+    throw new ApiError(401, 'Google token is missing required account claims.');
+  }
+
+  const validIssuers = new Set(['accounts.google.com', 'https://accounts.google.com']);
+  if (!validIssuers.has(String(payload.iss || ''))) {
+    throw new ApiError(401, 'Google token issuer is invalid.');
+  }
+
+  if (payload.aud !== clientId) {
+    throw new ApiError(401, 'Google token audience mismatch.');
+  }
+
+  if (payload.exp && Number(payload.exp) * 1000 <= Date.now()) {
+    throw new ApiError(401, 'Google token has expired. Please sign in again.');
+  }
+
+  if (payload.email_verified !== true) {
+    throw new ApiError(403, 'Your Google account email is not verified.');
+  }
+
+  return {
+    sub: String(payload.sub),
+    email: String(payload.email).trim().toLowerCase(),
+    name: String(payload.name || payload.email.split('@')[0]).trim(),
+    photoUrl: String(payload.picture || '').trim(),
+  };
+}
+
+export function buildGoogleOAuthUrl({ portal = 'student', redirectUri, state }) {
+  const client = getGoogleOAuthClient(redirectUri);
+  return client.generateAuthUrl({
+    access_type: 'online',
+    scope: ['openid', 'email', 'profile'],
+    prompt: 'select_account',
+    state: JSON.stringify({ portal, nonce: state }),
+  });
+}
+
+export async function exchangeGoogleCode({ code, redirectUri }) {
+  const client = getGoogleOAuthClient(redirectUri);
+  const { tokens } = await client.getToken({ code, redirect_uri: redirectUri });
+  if (!tokens?.id_token) {
+    throw new ApiError(401, 'Google did not return an ID token.');
+  }
+  return verifyGoogleIdToken(tokens.id_token);
+}
+
+/**
+ * Resolves or creates user for verified Google sign-in according to portal rules.
+ */
+export async function authenticateWithVerifiedGoogleUser(googleUser, portal = 'student') {
+  const now = new Date().toISOString();
+  const existing = await queryOne('SELECT * FROM users WHERE email = $1', [googleUser.email]);
+
+  if (portal === 'admin') {
+    if (
+      !existing ||
+      existing.active !== true ||
+      (existing.role !== 'admin' && existing.role !== 'super_admin')
+    ) {
+      throw new ApiError(403, "You don't have admin access.");
+    }
+
+    const nextName =
+      existing.name && existing.name !== 'Admin' && existing.name !== 'Super Admin'
+        ? existing.name
+        : googleUser.name;
+    await query(
+      `UPDATE users
+       SET google_sub = $1, photo_url = $2, name = $3, last_active_at = $4
+       WHERE id = $5`,
+      [googleUser.sub, googleUser.photoUrl || existing.photo_url || '', nextName, now, existing.id]
+    );
+
+    return queryOne('SELECT * FROM users WHERE id = $1', [existing.id]);
+  }
+
+  if (existing) {
+    if (existing.active !== true) {
+      throw new ApiError(403, 'Your account has been deactivated. Contact support.');
+    }
+    await query(
+      `UPDATE users
+       SET google_sub = $1,
+           photo_url = $2,
+           name = CASE WHEN name = '' OR name = 'Student' THEN $3 ELSE name END,
+           last_active_at = $4
+       WHERE id = $5`,
+      [
+        googleUser.sub,
+        googleUser.photoUrl || existing.photo_url || '',
+        googleUser.name,
+        now,
+        existing.id,
+      ]
+    );
+    return queryOne('SELECT * FROM users WHERE id = $1', [existing.id]);
+  }
+
+  const userId = newId();
+  await query(
+    `INSERT INTO users (id, email, name, role, google_sub, photo_url, batch, active, last_active_at, created_at)
+     VALUES ($1, $2, $3, 'student', $4, $5, 'Batch 1 - Nov', true, $6, $7)`,
+    [userId, googleUser.email, googleUser.name, googleUser.sub, googleUser.photoUrl, now, now]
+  );
+
+  return queryOne('SELECT * FROM users WHERE id = $1', [userId]);
+}
+
+export async function registerStudentWithPassword({ email, password, name }) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanName = String(name || '').trim() || cleanEmail.split('@')[0] || 'Student';
+  const rawPass = String(password || '');
+
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new ApiError(400, 'Please enter a valid email address.');
+  }
+  if (rawPass.length < 6) {
+    throw new ApiError(400, 'Password must be at least 6 characters long.');
+  }
+
+  const existing = await queryOne('SELECT * FROM users WHERE email = $1', [cleanEmail]);
+  if (existing) {
+    throw new ApiError(409, 'An account with this email already exists. Please sign in instead.');
+  }
+
+  const hash = await bcrypt.hash(rawPass, BCRYPT_ROUNDS);
+  const now = new Date().toISOString();
+  const userId = newId();
+
+  await query(
+    `INSERT INTO users (id, email, name, role, password_hash, batch, active, last_active_at, created_at)
+     VALUES ($1, $2, $3, 'student', $4, 'Batch 1 - Nov', true, $5, $6)`,
+    [userId, cleanEmail, cleanName, hash, now, now]
+  );
+
+  return queryOne('SELECT * FROM users WHERE id = $1', [userId]);
+}
+
+export async function loginStudentWithPassword({ email, password }) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const rawPass = String(password || '');
+  if (!cleanEmail || !rawPass) {
+    throw new ApiError(400, 'Email and password are required.');
+  }
+
+  const user = await queryOne('SELECT * FROM users WHERE email = $1', [cleanEmail]);
+  if (!user || !user.password_hash) {
+    throw new ApiError(401, 'Invalid email or password.');
+  }
+  if (user.active !== true) {
+    throw new ApiError(403, 'Account is deactivated.');
+  }
+
+  const valid = await bcrypt.compare(rawPass, user.password_hash);
+  if (!valid) {
+    throw new ApiError(401, 'Invalid email or password.');
+  }
+
+  const now = new Date().toISOString();
+  await query('UPDATE users SET last_active_at = $1 WHERE id = $2', [now, user.id]);
+  return queryOne('SELECT * FROM users WHERE id = $1', [user.id]);
+}
+
+/**
+ * Backup password login reserved strictly for super_admin on /admin/login.
+ */
+export async function loginSuperAdminWithPassword({ email, password }) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const rawPass = String(password || '');
+  if (!cleanEmail || !rawPass) {
+    throw new ApiError(400, 'Admin email and password are required.');
+  }
+
+  const user = await queryOne('SELECT * FROM users WHERE email = $1', [cleanEmail]);
+  if (!user || user.role !== 'super_admin' || user.active !== true || !user.password_hash) {
+    throw new ApiError(403, 'Backup password login is only available for super_admin.');
+  }
+
+  const valid = await bcrypt.compare(rawPass, user.password_hash);
+  if (!valid) {
+    throw new ApiError(401, 'Invalid super admin credentials.');
+  }
+
+  const now = new Date().toISOString();
+  await query('UPDATE users SET last_active_at = $1 WHERE id = $2', [now, user.id]);
+  return queryOne('SELECT * FROM users WHERE id = $1', [user.id]);
+}
+
+export async function createSession(userId) {
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  const tokenHash = hashSessionToken(rawToken);
+  const csrfToken = crypto.randomBytes(24).toString('hex');
+  const now = Date.now();
+  const expiresAt = new Date(now + SESSION_TTL_MS).toISOString();
+  const createdAt = new Date(now).toISOString();
+
+  await query(
+    `INSERT INTO sessions (token_hash, user_id, csrf_token, expires_at, created_at)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [tokenHash, userId, csrfToken, expiresAt, createdAt]
+  );
+
+  return { sessionToken: rawToken, tokenHash, csrfToken, expiresAt };
+}
+
+export async function deleteSession(rawToken) {
+  if (!rawToken) return;
+  const tokenHash = hashSessionToken(rawToken);
+  await query('DELETE FROM sessions WHERE token_hash = $1', [tokenHash]);
+}
+
+export async function revokeAllUserSessions(userId) {
+  await query('DELETE FROM sessions WHERE user_id = $1', [userId]);
+}
+
+export function parseCookies(req) {
+  const raw = String(req.headers?.cookie || '');
+  const out = {};
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+function isHttpsRequest(req) {
+  const baseUrl = (process.env.BASE_URL || '').trim().toLowerCase();
+  return (
+    req.headers?.['x-forwarded-proto'] === 'https' ||
+    Boolean(req.socket?.encrypted) ||
+    baseUrl.startsWith('https://') ||
+    process.env.NODE_ENV === 'production'
+  );
+}
+
+export function setAuthCookies(req, res, { sessionToken, csrfToken }) {
+  const secureFlag = isHttpsRequest(req) ? '; Secure' : '';
+  const maxAge = Math.floor(SESSION_TTL_MS / 1000);
+  res.setHeader('Set-Cookie', [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionToken)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secureFlag}`,
+    `${CSRF_COOKIE_NAME}=${encodeURIComponent(csrfToken)}; SameSite=Lax; Path=/; Max-Age=${maxAge}${secureFlag}`,
+  ]);
+}
+
+export function clearAuthCookies(req, res) {
+  const secureFlag = isHttpsRequest(req) ? '; Secure' : '';
+  res.setHeader('Set-Cookie', [
+    `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureFlag}`,
+    `${CSRF_COOKIE_NAME}=; SameSite=Lax; Path=/; Max-Age=0${secureFlag}`,
+  ]);
+}
+
+export async function getSessionFromRequest(req) {
+  const cookies = parseCookies(req);
+  const rawToken = cookies[SESSION_COOKIE_NAME];
+  if (!rawToken) return null;
+
+  const tokenHash = hashSessionToken(rawToken);
+  const row = await queryOne(
+    `SELECT s.token_hash, s.csrf_token, s.expires_at,
+            u.id, u.email, u.name, u.role, u.photo_url, u.batch, u.active, u.last_active_at, u.created_at
+     FROM sessions s
+     JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = $1`,
+    [tokenHash]
+  );
+
+  if (!row) return null;
+  if (row.active !== true || new Date(row.expires_at).getTime() <= Date.now()) {
+    await query('DELETE FROM sessions WHERE token_hash = $1', [tokenHash]);
+    return null;
+  }
+
+  return {
+    sessionToken: rawToken,
+    tokenHash: row.token_hash,
+    csrfToken: row.csrf_token,
+    expiresAt: row.expires_at,
+    user: {
+      id: row.id,
+      email: row.email,
+      name: row.name,
+      role: row.role,
+      photoUrl: row.photo_url || '',
+      batch: row.batch,
+      lastActiveAt: row.last_active_at,
+      createdAt: row.created_at,
+    },
+  };
+}
+
+export function verifyCsrfIfSession(req, session) {
+  if (!session) return;
+  const method = String(req.method || 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return;
+
+  const headerToken = String(req.headers['x-csrf-token'] || '').trim();
+  const cookies = parseCookies(req);
+  const cookieToken = String(cookies[CSRF_COOKIE_NAME] || '').trim();
+
+  if (
+    !headerToken ||
+    headerToken !== session.csrfToken ||
+    (cookieToken && cookieToken !== session.csrfToken)
+  ) {
+    throw new ApiError(403, 'Invalid or missing CSRF token. Please refresh and try again.');
+  }
+}
+
+export async function requireAuth(req) {
+  const session = await getSessionFromRequest(req);
+  if (!session) {
+    throw new ApiError(401, 'Authentication required. Please sign in.');
+  }
+  verifyCsrfIfSession(req, session);
+  return session;
+}
+
+export async function requireRole(req, allowedRoles = []) {
+  const session = await requireAuth(req);
+  if (!allowedRoles.includes(session.user.role)) {
+    throw new ApiError(
+      403,
+      allowedRoles.includes('super_admin') && allowedRoles.length === 1
+        ? 'Super admin access required.'
+        : "You don't have admin access."
+    );
+  }
+  return session;
+}
+
+export function serializeUserForClient(user) {
+  if (!user) return null;
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    photoUrl: user.photo_url || user.photoUrl || '',
+    batch: user.batch || 'Batch 1 - Nov',
+  };
+}

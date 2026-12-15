@@ -3,7 +3,14 @@
  * All LLM secrets remain strictly on the backend in environment variables.
  */
 
+import { getCsrfToken } from './apiClient.js';
+
 export const MAX_UPLOAD_PDF_BYTES = 2 * 1024 * 1024; // 2 MB
+
+function authHeaders(extra = {}) {
+  const csrf = getCsrfToken();
+  return csrf ? { ...extra, 'X-CSRF-Token': csrf } : extra;
+}
 
 export class ResumeApiError extends Error {
   constructor(message, status = 500, retryAfterSec = 0) {
@@ -32,10 +39,10 @@ export async function importResumePdf(file) {
   const isPdfType =
     file.type === 'application/pdf' || file.name?.toLowerCase().endsWith('.pdf');
   if (!isPdfType) {
-    throw new ResumeApiError('Only PDF files (.pdf) are allowed.', 400);
+    throw new ResumeApiError('Not a PDF. Please upload a valid .pdf file.', 400);
   }
   if (file.size > MAX_UPLOAD_PDF_BYTES) {
-    throw new ResumeApiError('PDF file must be 2 MB or smaller.', 413);
+    throw new ResumeApiError('File too large. Maximum PDF size is 2 MB.', 413);
   }
 
   const formData = new FormData();
@@ -45,6 +52,8 @@ export async function importResumePdf(file) {
   try {
     response = await fetch('/api/resume/import', {
       method: 'POST',
+      headers: authHeaders(),
+      credentials: 'include',
       body: formData,
     });
   } catch {
@@ -75,7 +84,8 @@ export async function generateResumeWithAI(intake, userId = 'student-default') {
   try {
     response = await fetch('/api/resume/generate', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
       body: JSON.stringify({ intake, userId }),
     });
   } catch {
@@ -113,7 +123,8 @@ export async function fixResumeIssueApi({
   try {
     response = await fetch('/api/resume/fix', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
       body: JSON.stringify({ resume, intake, issueId, userInput, userId }),
     });
   } catch {
@@ -144,7 +155,8 @@ export async function scoreResumeLocally(resume, intake) {
   try {
     const response = await fetch('/api/resume/score', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
       body: JSON.stringify({ resume, intake }),
     });
     const data = await response.json();

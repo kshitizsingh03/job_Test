@@ -3,11 +3,11 @@ import {
   INITIAL_POSTS,
   INITIAL_JOBS,
   INITIAL_CONVERSATIONS,
-  INITIAL_APPLIED_JOBS,
   INITIAL_PRACTICE_HISTORY,
 } from '../../data/mock.js';
 
 import { FREE_RESUME_LIMIT } from '../types/resumeSchema.js';
+import { apiFetch, setCsrfToken } from '../services/apiClient.js';
 
 const AppContext = createContext(null);
 
@@ -24,6 +24,7 @@ const EMPTY_STUDENT = {
   linkedin: '',
   portfolio: '',
   cgpa: '',
+  photoUrl: '',
   programDay: 1,
   programTotalDays: 30,
   readinessScore: 0,
@@ -44,26 +45,8 @@ const STORAGE_KEYS = {
   BONUS_CREDITS: 'jobready_bonus_credits',
   BONUS_3_GRANTED: 'jobready_bonus_3_granted_v1',
   SUBSCRIPTION: 'jobready_subscription',
-  ONBOARDING_DONE: 'jobready_onboarding_done',
-  DUMMY_AUTH: 'jobready_dummy_auth_v1',
-  DASHBOARD_AUTH: 'jobready_dashboard_auth_v2',
   INTAKE: 'jobready_resume_intake_v3',
 };
-
-function consumeDashboardReachedAuth() {
-  try {
-    localStorage.removeItem(STORAGE_KEYS.DUMMY_AUTH);
-    localStorage.removeItem(STORAGE_KEYS.ONBOARDING_DONE);
-    const raw = localStorage.getItem(STORAGE_KEYS.DASHBOARD_AUTH);
-    if (!raw) return null;
-    localStorage.removeItem(STORAGE_KEYS.DASHBOARD_AUTH);
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-
-const INITIAL_AUTH_ON_LOAD = consumeDashboardReachedAuth();
 
 function readStoredCount() {
   try {
@@ -104,15 +87,26 @@ function readStoredSubscription() {
 export function AppProvider({ children }) {
   const [darkMode, setDarkMode] = useState(false);
   const [presenterMode, setPresenterMode] = useState(false);
-  const [authUser, setAuthUser] = useState(INITIAL_AUTH_ON_LOAD);
-  // Always start false on every page load/refresh so the initial onboarding popup appears after refresh
+
+  const [authUser, setAuthUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [googleClientId, setGoogleClientId] = useState('');
   const [onboardingDone, setOnboardingDone] = useState(false);
+
   const [student, setStudent] = useState(EMPTY_STUDENT);
+  const [studentDashboard, setStudentDashboard] = useState(null);
+  const [batchJobsData, setBatchJobsData] = useState({
+    batch1: [],
+    batch2: [],
+    sampleJob: null,
+    applications: [],
+  });
+
   const [posts, setPosts] = useState(INITIAL_POSTS);
   const [jobs, setJobs] = useState(INITIAL_JOBS);
   const [savedJobIds, setSavedJobIds] = useState([]);
-  const [appliedJobs, setAppliedJobs] = useState(INITIAL_APPLIED_JOBS);
-  const [selectedJobId, setSelectedJobId] = useState(INITIAL_JOBS[0].id);
+  const [appliedJobs, setAppliedJobs] = useState({});
+  const [selectedJobId, setSelectedJobId] = useState(INITIAL_JOBS[0]?.id || '');
 
   const [resumeFiles, setResumeFiles] = useState({});
   const [atsScore, setAtsScore] = useState(null);
@@ -147,6 +141,210 @@ export function AppProvider({ children }) {
 
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const syncStudentFromIntake = useCallback((intake, extraUser = null) => {
+    const rawName = intake?.personal?.name?.trim() || extraUser?.name?.trim() || '';
+    const initials = rawName
+      ? rawName
+          .split(/\s+/)
+          .map((w) => w[0])
+          .join('')
+          .slice(0, 2)
+          .toUpperCase()
+      : 'ST';
+    const firstEdu = intake?.education?.[0] || {};
+    const skills = Array.from(
+      new Set([...(intake?.skills?.technical || []), ...(intake?.skills?.soft || [])])
+    );
+
+    setStudent((prev) => ({
+      ...prev,
+      name: rawName || prev.name || 'Student',
+      initials,
+      headline: firstEdu.degree?.trim() || 'JobReady Member',
+      college: firstEdu.college?.trim() || prev.college || '',
+      location: intake?.personal?.city?.trim() || prev.location || '',
+      targetRole: intake?.target?.role?.trim() || prev.targetRole || '',
+      email: intake?.personal?.email?.trim() || extraUser?.email || prev.email || '',
+      phone: intake?.personal?.phone?.trim() || prev.phone || '',
+      github: intake?.personal?.github?.trim() || prev.github || '',
+      linkedin: intake?.personal?.linkedin?.trim() || prev.linkedin || '',
+      portfolio: intake?.personal?.portfolio?.trim() || prev.portfolio || '',
+      cgpa: firstEdu.cgpa?.trim() || prev.cgpa || '',
+      photoUrl: extraUser?.photoUrl || prev.photoUrl || '',
+      skills: skills.length > 0 ? skills : prev.skills,
+    }));
+  }, []);
+
+  const refreshStudentData = useCallback(async () => {
+    try {
+      const [dash, batches] = await Promise.all([
+        apiFetch('/api/student/dashboard'),
+        apiFetch('/api/jobs/batches'),
+      ]);
+
+      setStudentDashboard(dash);
+      setBatchJobsData({
+        batch1: batches.batch1 || [],
+        batch2: batches.batch2 || [],
+        sampleJob: batches.sampleJob || null,
+        applications: batches.applications || [],
+      });
+
+      const appMap = {};
+      for (const app of batches.applications || []) {
+        appMap[app.job_id] = {
+          appliedAt: new Date(app.created_at).toLocaleDateString(),
+          status: app.status,
+          note: app.note || '',
+          jobTitle: app.job_title,
+          company: app.company,
+        };
+      }
+      setAppliedJobs(appMap);
+
+      if (dash?.profile?.intake) {
+        syncStudentFromIntake(dash.profile.intake, dash.user);
+        try {
+          localStorage.setItem(STORAGE_KEYS.INTAKE, JSON.stringify(dash.profile.intake));
+        } catch {
+          // ignore storage errors
+        }
+      } else if (dash?.user) {
+        syncStudentFromIntake(null, dash.user);
+      }
+
+      if (typeof dash?.profile?.atsScore === 'number') {
+        setAtsScore(dash.profile.atsScore);
+      }
+      if (dash?.profile?.careerAim) {
+        setStudent((prev) => ({ ...prev, targetRole: dash.profile.careerAim }));
+      }
+      if (dash?.latestTest?.score !== undefined) {
+        setStudent((prev) => ({ ...prev, readinessScore: dash.latestTest.score }));
+      }
+
+      return dash;
+    } catch {
+      return null;
+    }
+  }, [syncStudentFromIntake]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const me = await apiFetch('/api/auth/me');
+        if (!active) return;
+        setGoogleClientId(me.googleClientId || '');
+        if (me.csrfToken) setCsrfToken(me.csrfToken);
+
+        if (me.user) {
+          setAuthUser(me.user);
+          if (me.user.role === 'student') {
+            const dash = await refreshStudentData();
+            if (!active) return;
+            // Returning students who already have a saved resume skip straight to dashboard
+            setOnboardingDone(Boolean(dash?.profile?.resume || dash?.profile?.intake?.personal?.name));
+          } else {
+            setOnboardingDone(true);
+          }
+        }
+      } catch {
+        // unauthenticated
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [refreshStudentData]);
+
+  const applyAuthenticatedUser = useCallback(
+    async (data) => {
+      if (data?.csrfToken) setCsrfToken(data.csrfToken);
+      const user = data?.user || null;
+      setAuthUser(user);
+      if (user?.role === 'student') {
+        const dash = await refreshStudentData();
+        const hasProgress = Boolean(dash?.profile?.resume || dash?.profile?.intake?.personal?.name);
+        setOnboardingDone(hasProgress);
+        addToast(`Signed in as ${user.email}`, { type: 'success' });
+        return { user, hasProgress };
+      }
+      setOnboardingDone(true);
+      addToast(`Signed in as ${user?.email}`, { type: 'success' });
+      return { user, hasProgress: true };
+    },
+    [addToast, refreshStudentData]
+  );
+
+  const loginWithPassword = useCallback(
+    async ({ email, password }) => {
+      const data = await apiFetch('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      });
+      return applyAuthenticatedUser(data);
+    },
+    [applyAuthenticatedUser]
+  );
+
+  const registerWithPassword = useCallback(
+    async ({ email, password, name }) => {
+      const data = await apiFetch('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ email, password, name }),
+      });
+      return applyAuthenticatedUser(data);
+    },
+    [applyAuthenticatedUser]
+  );
+
+  const loginAdminBackup = useCallback(
+    async ({ email, password }) => {
+      const data = await apiFetch('/api/auth/admin/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      });
+      return applyAuthenticatedUser(data);
+    },
+    [applyAuthenticatedUser]
+  );
+
+  const completeGoogleLogin = useCallback(
+    async (data) => {
+      return applyAuthenticatedUser(data);
+    },
+    [applyAuthenticatedUser]
+  );
+
+  const logout = useCallback(async () => {
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // ignore logout network issues
+    }
+    setAuthUser(null);
+    setStudentDashboard(null);
+    setOnboardingDone(false);
+    setStudent(EMPTY_STUDENT);
+    setAtsScore(null);
+    setAppliedJobs({});
+    setCsrfToken('');
+    addToast('Signed out');
+  }, [addToast]);
+
+  const completeOnboarding = useCallback(() => {
+    setOnboardingDone(true);
+    refreshStudentData();
+  }, [refreshStudentData]);
+
+  const resetOnboarding = useCallback(() => {
+    setOnboardingDone(false);
   }, []);
 
   const toggleTask = useCallback((taskId) => {
@@ -201,142 +399,50 @@ export function AppProvider({ children }) {
     );
   }, []);
 
-  const addPostComment = useCallback((postId, text) => {
-    if (!text.trim()) return;
-    setPosts((prev) =>
-      prev.map((p) =>
-        p.id === postId
-          ? {
-              ...p,
-              comments: [
-                ...p.comments,
-                {
-                  id: `c-${Date.now()}`,
-                  author: student.name,
-                  time: 'Just now',
-                  text: text.trim(),
-                },
-              ],
-            }
-          : p
-      )
-    );
-  }, [student.name]);
+  const addPostComment = useCallback(
+    (postId, text) => {
+      if (!text.trim()) return;
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? {
+                ...p,
+                comments: [
+                  ...p.comments,
+                  {
+                    id: `c-${Date.now()}`,
+                    author: student.name,
+                    time: 'Just now',
+                    text: text.trim(),
+                  },
+                ],
+              }
+            : p
+        )
+      );
+    },
+    [student.name]
+  );
 
   const publishPresenterPost = useCallback(
-    ({ headline, caption, category, jobLink, isAI, company, location }) => {
+    ({ headline, caption, category }) => {
       const postId = `post-${Date.now()}`;
-      let linkedJobId = null;
-
-      if (category === 'Hiring' || (jobLink && jobLink.trim())) {
-        linkedJobId = `job-${Date.now()}`;
-        const compName = company?.trim() || 'Veda Systems';
-        const initials = compName
-          .split(' ')
-          .map((w) => w[0])
-          .join('')
-          .slice(0, 2)
-          .toUpperCase();
-        const newJob = {
-          id: linkedJobId,
-          driveCode: `JR-DRV-${Math.floor(200 + Math.random() * 700)}`,
-          title: headline.trim(),
-          company: compName,
-          companyInitials: initials,
-          companyColor: '#0A66C2',
-          location: location?.trim() || 'Bengaluru, Karnataka',
-          postedTime: 'Just now',
-          postedDays: 0,
-          deadline: 'Dec 30, 2026',
-          experienceLevel: 'Entry level',
-          jobType: 'Full-time',
-          remote: 'Hybrid',
-          easyApply: true,
-          portalHosted: true,
-          applicants: 1,
-          salary: 'INR 7.0 - 9.0 LPA',
-          eligibility: 'B.Tech / B.E. • Min 6.5 CGPA • 2026 / 2027 Batch',
-          minCgpa: 6.5,
-          hiringStages: ['Applied', 'Shortlisted', 'Online Assessment', 'Technical Interview', 'Offer'],
-          about: caption.trim(),
-          responsibilities: [
-            'Collaborate with product engineering squads to ship production features.',
-            'Write clean, well-tested code and participate in peer reviews.',
-          ],
-          requiredSkills: ['JavaScript', 'React', 'Node.js', 'SQL', 'Git', 'REST APIs'],
-        };
-        setJobs((prev) => [newJob, ...prev]);
-
-        // Add notification
-        setNotifications((prev) => [
-          {
-            id: `n-${Date.now()}`,
-            title: `New job: ${newJob.title}`,
-            detail: `${newJob.company} - ${newJob.location}`,
-            time: 'Just now',
-            unread: true,
-            route: '/jobs',
-            jobId: linkedJobId,
-          },
-          ...prev,
-        ]);
-
-        // Push to Job Alerts thread in Messages with new-message divider
-        setConversations((prev) =>
-          prev.map((conv) => {
-            if (conv.id !== 'job-alerts') return conv;
-            return {
-              ...conv,
-              unread: conv.unread + 1,
-              lastTime: 'Just now',
-              messages: [
-                ...conv.messages,
-                { id: `div-${Date.now()}`, type: 'divider', label: 'New messages' },
-                {
-                  id: `msg-${Date.now()}`,
-                  sender: 'them',
-                  type: 'job_card',
-                  jobId: linkedJobId,
-                  title: newJob.title,
-                  company: newJob.company,
-                  companyInitials: newJob.companyInitials,
-                  companyColor: newJob.companyColor,
-                  location: newJob.location,
-                  matchPercent: 83,
-                  time: 'Just now',
-                },
-              ],
-            };
-          })
-        );
-
-        addToast('New job posted, Apply now', {
-          type: 'job',
-          actionLabel: 'View job',
-          actionRoute: '/jobs',
-          jobId: linkedJobId,
-        });
-      } else {
-        addToast('Post published to student feed', { type: 'success' });
-      }
-
       const newPost = {
         id: postId,
-        author: isAI ? 'SkillFlow AI Coach' : 'SkillFlow Career Desk',
-        authorRole: isAI ? 'AI Content Assistant' : 'Placement Research Team',
-        avatarInitials: isAI ? 'AI' : 'SF',
-        avatarBg: isAI ? '#4F46E5' : '#0A66C2',
-        badge: isAI ? 'AI generated' : 'Posted by SkillFlow team',
+        author: 'SkillFlow Career Desk',
+        authorRole: 'Placement Research Team',
+        avatarInitials: 'SF',
+        avatarBg: '#0A66C2',
+        badge: 'Posted by SkillFlow team',
         category: category || 'Hiring',
         timeAgo: 'Just now',
-        jobId: linkedJobId,
         visual: {
           tag: (category || 'UPDATE').toUpperCase(),
           headline: headline.trim(),
           subhead: caption.trim().slice(0, 140),
-          stat: linkedJobId ? 'Easy Apply open' : 'SkillFlow Daily Brief',
-          bgFrom: category === 'Hiring' ? '#0A66C2' : '#191919',
-          bgTo: category === 'Hiring' ? '#064584' : '#2D3136',
+          stat: 'SkillFlow Daily Brief',
+          bgFrom: '#0A66C2',
+          bgTo: '#064584',
         },
         caption: caption.trim(),
         likes: 1,
@@ -344,8 +450,8 @@ export function AppProvider({ children }) {
         saved: false,
         comments: [],
       };
-
       setPosts((prev) => [newPost, ...prev]);
+      addToast('Post published to student feed', { type: 'success' });
     },
     [addToast]
   );
@@ -357,56 +463,43 @@ export function AppProvider({ children }) {
   }, []);
 
   const applyToJob = useCallback(
-    (jobId, note) => {
-      const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      const targetJob = jobs.find((j) => j.id === jobId);
-      const stages = targetJob?.hiringStages || [
-        'Applied',
-        'Shortlisted',
-        'Online Assessment',
-        'Technical Interview',
-        'Offer',
-      ];
-      const timeline = stages.map((stage, idx) => ({
-        stage,
-        status: idx === 0 ? 'active' : 'upcoming',
-        date: idx === 0 ? `Today, ${now}` : 'Pending',
-        detail:
-          idx === 0
-            ? 'Application & ATS_Resume.pdf submitted to placement desk'
-            : 'Awaiting recruiter update',
-      }));
-
-      setAppliedJobs((prev) => ({
-        ...prev,
-        [jobId]: {
-          appliedAt: `Today at ${now}`,
-          note: note || '',
-          status: stages[0] || 'Applied',
-          stageIndex: 0,
-          resumeName: 'ATS_Resume.pdf',
-          nextAction: 'Application under initial eligibility & skill review',
-          viewedByRecruiter: false,
-          viewedAt: null,
-          timeline,
-        },
-      }));
-      addToast('Application submitted on JobReady Portal', { type: 'success' });
-    },
-    [addToast, jobs]
-  );
-
-  const withdrawApplication = useCallback(
-    (jobId) => {
-      setAppliedJobs((prev) => {
-        const next = { ...prev };
-        delete next[jobId];
-        return next;
+    async (job, note = '') => {
+      const jobObj =
+        typeof job === 'string'
+          ? { id: job, title: 'Job Application', company: 'JobReady', source: 'real' }
+          : job;
+      const data = await apiFetch('/api/jobs/apply', {
+        method: 'POST',
+        body: JSON.stringify({
+          jobId: jobObj.id,
+          jobTitle: jobObj.title,
+          company: jobObj.company,
+          location: jobObj.location || '',
+          applyUrl: jobObj.applyUrl || '',
+          source: jobObj.source || 'real',
+          status: jobObj.source === 'demo' ? 'demo' : 'applied',
+          note,
+        }),
       });
-      addToast('Application withdrawn from drive');
+      await refreshStudentData();
+      addToast(
+        jobObj.source === 'demo'
+          ? 'Demo application saved to your tracker'
+          : 'Application saved to your tracker',
+        { type: 'success' }
+      );
+      return data.application;
     },
-    [addToast]
+    [addToast, refreshStudentData]
   );
+
+  const withdrawApplication = useCallback((jobId) => {
+    setAppliedJobs((prev) => {
+      const next = { ...prev };
+      delete next[jobId];
+      return next;
+    });
+  }, []);
 
   const markAllNotificationsRead = useCallback(() => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
@@ -426,10 +519,6 @@ export function AppProvider({ children }) {
 
   const addPracticeAttempt = useCallback((attempt) => {
     setPracticeHistory((prev) => [...prev, attempt]);
-    setStudent((prev) => ({
-      ...prev,
-      readinessScore: Math.min(99, Math.round((prev.readinessScore + attempt.score) / 2) + 2),
-    }));
   }, []);
 
   const incrementResumesGenerated = useCallback(() => {
@@ -438,7 +527,7 @@ export function AppProvider({ children }) {
       try {
         localStorage.setItem(STORAGE_KEYS.RESUMES_GENERATED, String(next));
       } catch {
-        // ignore storage quota errors
+        // ignore
       }
       return next;
     });
@@ -466,123 +555,13 @@ export function AppProvider({ children }) {
       try {
         localStorage.setItem(STORAGE_KEYS.SUBSCRIPTION, JSON.stringify(nextSub));
       } catch {
-        // ignore storage quota errors
+        // ignore
       }
       setPaywallOpen(false);
-      addToast(`Subscribed to ${receipt.planName}! Unlimited resumes & Jobs unlocked.`, {
-        type: 'success',
-      });
+      addToast(`Subscribed to ${receipt.planName}!`, { type: 'success' });
     },
     [addToast]
   );
-
-  const syncStudentFromIntake = useCallback((intake) => {
-    if (!intake) return;
-    const rawName = intake.personal?.name?.trim() || '';
-    const initials = rawName
-      ? rawName
-          .split(/\s+/)
-          .map((w) => w[0])
-          .join('')
-          .slice(0, 2)
-          .toUpperCase()
-      : 'ST';
-    const firstEdu = intake.education?.[0] || {};
-    const skills = Array.from(
-      new Set([...(intake.skills?.technical || []), ...(intake.skills?.soft || [])])
-    );
-
-    setStudent((prev) => ({
-      ...prev,
-      name: rawName || 'Student',
-      initials,
-      headline: firstEdu.degree?.trim() || 'JobReady Member',
-      college: firstEdu.college?.trim() || '',
-      location: intake.personal?.city?.trim() || '',
-      targetRole: intake.target?.role?.trim() || '',
-      email: intake.personal?.email?.trim() || '',
-      phone: intake.personal?.phone?.trim() || '',
-      github: intake.personal?.github?.trim() || '',
-      linkedin: intake.personal?.linkedin?.trim() || '',
-      portfolio: intake.personal?.portfolio?.trim() || '',
-      cgpa: firstEdu.cgpa?.trim() || '',
-      skills,
-    }));
-  }, []);
-
-  useEffect(() => {
-    try {
-      localStorage.removeItem(STORAGE_KEYS.ONBOARDING_DONE);
-      const raw = localStorage.getItem(STORAGE_KEYS.INTAKE);
-      if (raw) {
-        syncStudentFromIntake(JSON.parse(raw));
-      }
-    } catch {
-      // ignore storage errors
-    }
-  }, [syncStudentFromIntake]);
-
-  const loginDummy = useCallback(
-    ({ email, name, provider = 'credentials' }) => {
-      const cleanEmail = String(email || '').trim() || 'student@jobready.in';
-      const fallbackName = cleanEmail.split('@')[0] || 'Student';
-      const cleanName = String(name || '').trim() || fallbackName;
-      const user = {
-        email: cleanEmail,
-        name: cleanName,
-        provider,
-        signedInAt: new Date().toISOString(),
-      };
-      setAuthUser(user);
-      setOnboardingDone(false);
-      // Do not persist auth across page refreshes until the user reaches the dashboard
-      try {
-        localStorage.removeItem(STORAGE_KEYS.DASHBOARD_AUTH);
-      } catch {
-        // ignore storage errors
-      }
-      setStudent((prev) => ({
-        ...prev,
-        email: prev.email || cleanEmail,
-        name: prev.name === 'Student' ? cleanName : prev.name,
-      }));
-      addToast(`Signed in as ${cleanEmail}`, { type: 'success' });
-    },
-    [addToast]
-  );
-
-  const logoutDummy = useCallback(() => {
-    setAuthUser(null);
-    setOnboardingDone(false);
-    try {
-      localStorage.removeItem(STORAGE_KEYS.DUMMY_AUTH);
-      localStorage.removeItem(STORAGE_KEYS.DASHBOARD_AUTH);
-      localStorage.removeItem(STORAGE_KEYS.ONBOARDING_DONE);
-    } catch {
-      // ignore storage errors
-    }
-    addToast('Signed out');
-  }, [addToast]);
-
-  const completeOnboarding = useCallback(() => {
-    setOnboardingDone(true);
-    if (authUser) {
-      try {
-        localStorage.setItem(STORAGE_KEYS.DASHBOARD_AUTH, JSON.stringify(authUser));
-      } catch {
-        // ignore storage errors
-      }
-    }
-  }, [authUser]);
-
-  const resetOnboarding = useCallback(() => {
-    setOnboardingDone(false);
-    try {
-      localStorage.removeItem(STORAGE_KEYS.ONBOARDING_DONE);
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
 
   const isSubscribed = Boolean(subscription?.active);
   const freeResumesLeft = Math.max(0, FREE_RESUME_LIMIT + bonusCredits - resumesGenerated);
@@ -593,13 +572,22 @@ export function AppProvider({ children }) {
     presenterMode,
     setPresenterMode,
     authUser,
-    loginDummy,
-    logoutDummy,
+    authLoading,
+    googleClientId,
+    loginWithPassword,
+    registerWithPassword,
+    loginAdminBackup,
+    completeGoogleLogin,
+    logout,
+    logoutDummy: logout,
     onboardingDone,
     completeOnboarding,
     resetOnboarding,
     student,
     setStudent,
+    studentDashboard,
+    refreshStudentData,
+    batchJobsData,
     syncStudentFromIntake,
     toggleTask,
     togglePlanItem,

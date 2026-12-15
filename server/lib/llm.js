@@ -1,0 +1,454 @@
+const REQUEST_TIMEOUT_MS = 30_000;
+const NETWORK_RETRIES = 1; // 1 retry on network errors (2 attempts total)
+
+export class ApiError extends Error {
+  constructor(status, message, details = {}) {
+    super(message);
+    this.status = status;
+    this.details = details;
+  }
+}
+
+export function estimateTokens(str = '') {
+  return Math.ceil(String(str).length / 4);
+}
+
+export function emptyUsage(inputText = '', outputText = '') {
+  const inputTokens = estimateTokens(inputText);
+  const outputTokens = estimateTokens(outputText);
+  return { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens };
+}
+
+/**
+ * Masks any API key query parameter before logging a URL.
+ */
+function safeUrlForLog(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.searchParams.has('key')) {
+      parsed.searchParams.set('key', '***');
+    }
+    return parsed.toString();
+  } catch {
+    return String(rawUrl || '').replace(/([?&]key=)[^&]+/gi, '$1***');
+  }
+}
+
+/**
+ * Validates that required LLM environment variables exist in process.env.
+ * Never prints or includes any variable values in error messages.
+ */
+export function validateLlmEnv() {
+  const required = ['LLM_API_KEY', 'LLM_BASE_URL', 'LLM_MODEL'];
+  const missing = required.filter((name) => !(process.env[name] || '').trim());
+
+  if (missing.length > 0) {
+    throw new ApiError(
+      503,
+      `Missing required environment variable(s): ${missing.join(', ')}. Please set them in .env on the server.`
+    );
+  }
+}
+
+/**
+ * Detects provider dialect from LLM_PROVIDER, LLM_BASE_URL, or LLM_API_KEY prefix.
+ */
+function detectProvider(apiKey, baseUrl) {
+  const explicit = (process.env.LLM_PROVIDER || 'auto').trim().toLowerCase();
+  if (explicit && explicit !== 'auto') {
+    if (explicit === 'anthropic') return 'anthropic';
+    if (explicit === 'gemini') return 'gemini';
+    return 'openai_compat';
+  }
+
+  const lowerUrl = baseUrl.toLowerCase();
+  if (lowerUrl.includes('anthropic.com')) return 'anthropic';
+  if (lowerUrl.includes('generativelanguage.googleapis.com')) return 'gemini';
+  if (
+    lowerUrl.includes('openai.com') ||
+    lowerUrl.includes('openrouter.ai') ||
+    lowerUrl.includes('groq.com') ||
+    lowerUrl.endsWith('/chat/completions')
+  ) {
+    return 'openai_compat';
+  }
+
+  if (apiKey.startsWith('sk-ant-')) return 'anthropic';
+  if (apiKey.startsWith('AIza')) return 'gemini';
+  return 'openai_compat';
+}
+
+/**
+ * Resolves exact endpoint URL, headers, and model tier ('cheap' | 'smart') for the configured provider.
+ */
+export function getLlmConfig({ tier = 'cheap' } = {}) {
+  validateLlmEnv();
+
+  const apiKey = process.env.LLM_API_KEY.trim();
+  const rawBaseUrl = process.env.LLM_BASE_URL.trim().replace(/\/+$/, '');
+  const cheapModel = process.env.LLM_MODEL.trim();
+  const smartModel = (process.env.LLM_MODEL_SMART || '').trim();
+  const model = tier === 'smart' && smartModel ? smartModel : cheapModel;
+  const provider = detectProvider(apiKey, rawBaseUrl);
+
+  return { provider, apiKey, baseUrl: rawBaseUrl, model };
+}
+
+function buildRequest({ cfg, systemPrompt, userPrompt, pdfBase64 = '', maxTokens, temperature, jsonMode }) {
+  if (cfg.provider === 'anthropic') {
+    // Official Anthropic Messages API: POST https://api.anthropic.com/v1/messages
+    const endpoint = cfg.baseUrl.endsWith('/messages')
+      ? cfg.baseUrl
+      : cfg.baseUrl.endsWith('/v1')
+        ? `${cfg.baseUrl}/messages`
+        : `${cfg.baseUrl}/v1/messages`;
+
+    const userContent = pdfBase64
+      ? [
+          {
+            type: 'document',
+            source: {
+              type: 'base64',
+              media_type: 'application/pdf',
+              data: pdfBase64,
+            },
+          },
+          {
+            type: 'text',
+            text: userPrompt,
+          },
+        ]
+      : userPrompt;
+
+    const body = {
+      model: cfg.model,
+      max_tokens: maxTokens,
+      temperature,
+      messages: [{ role: 'user', content: userContent }],
+    };
+    if (systemPrompt && systemPrompt.trim()) {
+      body.system = systemPrompt;
+    }
+
+    return {
+      url: endpoint,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': cfg.apiKey,
+        'anthropic-version': '2023-06-01',
+      },
+      body,
+    };
+  }
+
+  if (cfg.provider === 'gemini') {
+    const endpoint = cfg.baseUrl.includes(':generateContent')
+      ? cfg.baseUrl
+      : `${cfg.baseUrl}/models/${encodeURIComponent(cfg.model)}:generateContent`;
+
+    const urlWithKey = `${endpoint}${endpoint.includes('?') ? '&' : '?'}key=${encodeURIComponent(cfg.apiKey)}`;
+    const generationConfig = {
+      temperature,
+      maxOutputTokens: maxTokens,
+    };
+    if (jsonMode) {
+      generationConfig.responseMimeType = 'application/json';
+    }
+
+    const parts = pdfBase64
+      ? [
+          { inlineData: { mimeType: 'application/pdf', data: pdfBase64 } },
+          { text: userPrompt },
+        ]
+      : [{ text: userPrompt }];
+
+    const body = {
+      contents: [{ role: 'user', parts }],
+      generationConfig,
+    };
+    if (systemPrompt && systemPrompt.trim()) {
+      body.systemInstruction = { parts: [{ text: systemPrompt }] };
+    }
+
+    return {
+      url: urlWithKey,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body,
+    };
+  }
+
+  if (pdfBase64) {
+    throw new ApiError(
+      422,
+      "Couldn't read text, try another file."
+    );
+  }
+
+  // OpenAI / OpenRouter / Groq / OpenAI-compatible Chat Completions
+  const endpoint = cfg.baseUrl.endsWith('/chat/completions')
+    ? cfg.baseUrl
+    : cfg.baseUrl.endsWith('/v1')
+      ? `${cfg.baseUrl}/chat/completions`
+      : `${cfg.baseUrl}/v1/chat/completions`;
+
+  const messages = [];
+  if (systemPrompt && systemPrompt.trim()) {
+    messages.push({ role: 'system', content: systemPrompt });
+  }
+  messages.push({ role: 'user', content: userPrompt });
+
+  const body = {
+    model: cfg.model,
+    temperature,
+    max_tokens: maxTokens,
+    messages,
+  };
+  if (jsonMode) {
+    body.response_format = { type: 'json_object' };
+  }
+
+  return {
+    url: endpoint,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${cfg.apiKey}`,
+    },
+    body,
+  };
+}
+
+function parseProviderResponse(cfg, payload, systemPrompt, userPrompt) {
+  if (cfg.provider === 'anthropic') {
+    const text =
+      payload?.content?.find((c) => c.type === 'text')?.text ||
+      payload?.content?.[0]?.text ||
+      '';
+    if (!text) {
+      throw new ApiError(502, 'AI service returned an empty response.');
+    }
+    const inputTokens = payload?.usage?.input_tokens;
+    const outputTokens = payload?.usage?.output_tokens;
+    const usage =
+      typeof inputTokens === 'number'
+        ? {
+            inputTokens,
+            outputTokens: typeof outputTokens === 'number' ? outputTokens : estimateTokens(text),
+            totalTokens:
+              inputTokens +
+              (typeof outputTokens === 'number' ? outputTokens : estimateTokens(text)),
+          }
+        : emptyUsage(systemPrompt + userPrompt, text);
+    return { text, usage };
+  }
+
+  if (cfg.provider === 'gemini') {
+    const text = payload?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    if (!text) {
+      throw new ApiError(502, 'AI service returned an empty response.');
+    }
+    const usageMeta = payload?.usageMetadata || {};
+    const usage =
+      typeof usageMeta.promptTokenCount === 'number'
+        ? {
+            inputTokens: usageMeta.promptTokenCount,
+            outputTokens: usageMeta.candidatesTokenCount || estimateTokens(text),
+            totalTokens:
+              usageMeta.totalTokenCount ||
+              usageMeta.promptTokenCount + (usageMeta.candidatesTokenCount || estimateTokens(text)),
+          }
+        : emptyUsage(systemPrompt + userPrompt, text);
+    return { text, usage };
+  }
+
+  const text = payload?.choices?.[0]?.message?.content || '';
+  if (!text) {
+    throw new ApiError(502, 'AI service returned an empty response.');
+  }
+  const usage =
+    typeof payload?.usage?.prompt_tokens === 'number'
+      ? {
+          inputTokens: payload.usage.prompt_tokens,
+          outputTokens: payload.usage.completion_tokens || estimateTokens(text),
+          totalTokens:
+            payload.usage.total_tokens ||
+            payload.usage.prompt_tokens + (payload.usage.completion_tokens || estimateTokens(text)),
+        }
+      : emptyUsage(systemPrompt + userPrompt, text);
+  return { text, usage };
+}
+
+function friendlyHttpErrorMessage(status, providerErrorMessage) {
+  if (status === 401 || status === 403) {
+    return 'AI service authentication failed. Please check LLM_API_KEY on the server.';
+  }
+  if (status === 404) {
+    return 'Configured AI model or endpoint was not found. Please check LLM_MODEL and LLM_BASE_URL.';
+  }
+  if (status === 429) {
+    return 'AI service rate limit reached. Please wait a moment and try again.';
+  }
+  if (status >= 500) {
+    return 'AI service is temporarily unavailable. Please try again in a moment.';
+  }
+  return providerErrorMessage
+    ? `AI request failed (${status}). Check server logs for details.`
+    : `AI service returned HTTP ${status}.`;
+}
+
+async function fetchWithTimeout(url, options, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Central LLM invocation used by all server routes.
+ * - Validates LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
+ * - 30 second timeout per attempt + 1 retry on network errors
+ * - Logs err.cause and non-200 status/body to server console (never logs secrets)
+ */
+export async function callLlm({
+  systemPrompt = '',
+  userPrompt,
+  pdfBase64 = '',
+  maxTokens = 1100,
+  temperature = 0.15,
+  jsonMode = true,
+  tier = 'cheap',
+}) {
+  const cfg = getLlmConfig({ tier });
+  const { url, headers, body } = buildRequest({
+    cfg,
+    systemPrompt,
+    userPrompt,
+    pdfBase64,
+    maxTokens,
+    temperature,
+    jsonMode,
+  });
+  const loggedUrl = safeUrlForLog(url);
+
+  let res;
+  let lastFetchError;
+
+  for (let attempt = 1; attempt <= NETWORK_RETRIES + 1; attempt++) {
+    try {
+      res = await fetchWithTimeout(
+        url,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+        },
+        REQUEST_TIMEOUT_MS
+      );
+      lastFetchError = null;
+      break;
+    } catch (err) {
+      lastFetchError = err;
+      const cause = err?.cause;
+      console.error('[LLM] Network request failed:', {
+        attempt,
+        maxAttempts: NETWORK_RETRIES + 1,
+        provider: cfg.provider,
+        model: cfg.model,
+        url: loggedUrl,
+        name: err?.name,
+        message: err?.message,
+        cause: cause
+          ? {
+              code: cause.code,
+              errno: cause.errno,
+              syscall: cause.syscall,
+              hostname: cause.hostname,
+              address: cause.address,
+              port: cause.port,
+              message: cause.message,
+            }
+          : null,
+      });
+
+      if (attempt <= NETWORK_RETRIES) {
+        continue;
+      }
+    }
+  }
+
+  if (lastFetchError) {
+    if (lastFetchError?.name === 'AbortError') {
+      throw new ApiError(504, 'AI request timed out after 30 seconds. Please try again.');
+    }
+    throw new ApiError(
+      502,
+      'Could not reach the AI service. Please check your internet connection or server logs.'
+    );
+  }
+
+  const rawText = await res.text().catch(() => '');
+  let payload = {};
+  try {
+    payload = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    payload = {};
+  }
+
+  if (!res.ok) {
+    console.error('[LLM] Non-200 API response:', {
+      provider: cfg.provider,
+      model: cfg.model,
+      url: loggedUrl,
+      status: res.status,
+      statusText: res.statusText,
+      body: rawText.slice(0, 1500),
+    });
+
+    const providerMsg = payload?.error?.message || payload?.message || '';
+    const clientStatus = res.status >= 500 ? 502 : res.status;
+    throw new ApiError(clientStatus, friendlyHttpErrorMessage(res.status, providerMsg));
+  }
+
+  const { text, usage } = parseProviderResponse(cfg, payload, systemPrompt, userPrompt);
+
+  console.info('[LLM] Request succeeded:', {
+    provider: cfg.provider,
+    model: cfg.model,
+    maxTokens,
+    inputTokens: usage.inputTokens,
+    outputTokens: usage.outputTokens,
+    totalTokens: usage.totalTokens,
+  });
+
+  return {
+    text,
+    model: cfg.model,
+    provider: cfg.provider,
+    usage,
+  };
+}
+
+/**
+ * Tiny smoke test used by GET /api/llm-test.
+ */
+export async function testLlmConnection() {
+  const result = await callLlm({
+    systemPrompt: '',
+    userPrompt: 'Reply with OK',
+    maxTokens: 16,
+    temperature: 0,
+    jsonMode: false,
+  });
+
+  return {
+    ok: true,
+    provider: result.provider,
+    model: result.model,
+    reply: result.text.trim(),
+    usage: result.usage,
+  };
+}

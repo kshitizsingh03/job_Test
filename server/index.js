@@ -1,10 +1,9 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadServerEnv } from './env.js';
-import { handleApiRequest } from './httpHandler.js';
+import { ensureServerStartupEnv, handleApiRequest } from './httpHandler.js';
 
-loadServerEnv();
+await ensureServerStartupEnv();
 
 const PORT = Number(process.env.PORT || process.env.API_PORT || 3001);
 const DIST_DIR = path.resolve(process.cwd(), 'dist');
@@ -20,9 +19,10 @@ const MIME_TYPES = {
 };
 
 const server = http.createServer(async (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+  res.setHeader('Access-Control-Allow-Credentials', 'true');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-CSRF-Token');
 
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
@@ -33,7 +33,6 @@ const server = http.createServer(async (req, res) => {
   const handled = await handleApiRequest(req, res);
   if (handled) return;
 
-  // Serve built static frontend in production if dist/ exists
   if (fs.existsSync(DIST_DIR)) {
     const cleanUrl = (req.url || '/').split('?')[0];
     let filePath = path.join(DIST_DIR, cleanUrl === '/' ? 'index.html' : cleanUrl);

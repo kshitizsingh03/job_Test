@@ -1,0 +1,550 @@
+import { newId, query, queryAll, queryOne, recordAuditLog } from '../db.js';
+import { ApiError } from '../lib/llm.js';
+import { revokeAllUserSessions } from '../lib/auth.js';
+
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+function asJson(val, fallback = null) {
+  if (val === null || val === undefined) return fallback;
+  if (typeof val === 'object') return val;
+  try {
+    return JSON.parse(String(val));
+  } catch {
+    return fallback;
+  }
+}
+
+function computeActivityStatus(lastActiveAt) {
+  const ts = new Date(lastActiveAt || 0).getTime();
+  if (!Number.isFinite(ts) || ts <= 0) return 'inactive';
+  return Date.now() - ts <= SEVEN_DAYS_MS ? 'active' : 'inactive';
+}
+
+async function getAllStudentRows() {
+  const users = await queryAll(
+    "SELECT * FROM users WHERE role = 'student' ORDER BY created_at DESC"
+  );
+  const profiles = await queryAll('SELECT * FROM student_profiles');
+  const attempts = await queryAll('SELECT * FROM test_attempts ORDER BY created_at DESC');
+  const appCounts = await queryAll(
+    'SELECT user_id, COUNT(*)::int AS cnt FROM job_applications GROUP BY user_id'
+  );
+
+  const profilesByUser = new Map(profiles.map((p) => [p.user_id, p]));
+
+  const latestTestByUser = new Map();
+  for (const attempt of attempts) {
+    if (!latestTestByUser.has(attempt.user_id)) {
+      latestTestByUser.set(attempt.user_id, attempt);
+    }
+  }
+
+  const appCountsByUser = new Map(appCounts.map((row) => [row.user_id, row.cnt]));
+
+  return users.map((u) => {
+    const profile = profilesByUser.get(u.id);
+    const intake = asJson(profile?.intake_json, null);
+    const resume = asJson(profile?.resume_json, null);
+    const test = latestTestByUser.get(u.id);
+    const appsCount = appCountsByUser.get(u.id) || 0;
+    const status = computeActivityStatus(u.last_active_at);
+
+    let resumeStatus = 'Not started';
+    if (resume?.summary?.trim()) resumeStatus = 'Built';
+    else if (intake?.personal?.name?.trim()) resumeStatus = 'Intake filled';
+
+    return {
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      photoUrl: u.photo_url || '',
+      batch: u.batch || 'Batch 1 - Nov',
+      resumeStatus,
+      atsScore: typeof profile?.ats_score === 'number' ? profile.ats_score : null,
+      careerAim: profile?.career_aim || intake?.target?.role || '',
+      aimConfirmed: profile?.aim_confirmed === true,
+      testScore: test ? test.score : null,
+      jobsApplied: appsCount,
+      lastActiveAt: u.last_active_at,
+      createdAt: u.created_at,
+      status,
+    };
+  });
+}
+
+export async function getAdminDashboardSummary() {
+  const students = await getAllStudentRows();
+  const activeStudents = students.filter((s) => s.status === 'active').length;
+  const inactiveStudents = students.filter((s) => s.status === 'inactive').length;
+  const resumesBuilt = students.filter((s) => s.resumeStatus === 'Built').length;
+  const scored = students.filter((s) => typeof s.atsScore === 'number');
+  const avgAts =
+    scored.length > 0
+      ? Math.round(scored.reduce((sum, s) => sum + s.atsScore, 0) / scored.length)
+      : 0;
+  const testsRow = await queryOne('SELECT COUNT(*)::int AS cnt FROM test_attempts');
+  const appsRow = await queryOne('SELECT COUNT(*)::int AS cnt FROM job_applications');
+  const testsTaken = testsRow?.cnt || 0;
+  const applicationsCount = appsRow?.cnt || 0;
+
+  const trackerRows =
+    students.length > 0
+      ? students.slice(0, 8).map((s) => ({
+          id: s.id,
+          name: s.name,
+          email: s.email,
+          batch: s.batch,
+          resumeStatus: s.resumeStatus,
+          atsScore: s.atsScore,
+          careerAim: s.careerAim || 'Pending',
+          testScore: s.testScore,
+          jobsApplied: s.jobsApplied,
+          status: s.status,
+          isSample: false,
+        }))
+      : [
+          {
+            id: 'sample-1',
+            name: 'Aarav Sharma',
+            email: 'aarav.sample@jobready.in',
+            batch: 'Batch 1 - Nov',
+            resumeStatus: 'Built',
+            atsScore: 84,
+            careerAim: 'Full Stack Developer',
+            testScore: 80,
+            jobsApplied: 2,
+            status: 'active',
+            isSample: true,
+          },
+          {
+            id: 'sample-2',
+            name: 'Priya Nair',
+            email: 'priya.sample@jobready.in',
+            batch: 'Batch 2 - Dec',
+            resumeStatus: 'Intake filled',
+            atsScore: 71,
+            careerAim: 'Backend Engineer',
+            testScore: null,
+            jobsApplied: 0,
+            status: 'inactive',
+            isSample: true,
+          },
+        ];
+
+  return {
+    stats: {
+      totalStudents: students.length,
+      activeStudents,
+      inactiveStudents,
+      resumesBuilt,
+      avgAts,
+      testsTaken,
+      applicationsCount,
+    },
+    trackerRows,
+    hasRealStudents: students.length > 0,
+  };
+}
+
+export async function listStudentsForAdmin({ search = '', batch = 'all', status = 'all' } = {}) {
+  let rows = await getAllStudentRows();
+  const q = String(search || '').trim().toLowerCase();
+  if (q) {
+    rows = rows.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) ||
+        r.email.toLowerCase().includes(q) ||
+        r.careerAim.toLowerCase().includes(q)
+    );
+  }
+  if (batch && batch !== 'all') {
+    rows = rows.filter((r) => r.batch === batch);
+  }
+  if (status && status !== 'all') {
+    rows = rows.filter((r) => r.status === status);
+  }
+  return rows;
+}
+
+export async function getStudentDetailForAdmin(studentId) {
+  const user = await queryOne("SELECT * FROM users WHERE id = $1 AND role = 'student'", [studentId]);
+  if (!user) throw new ApiError(404, 'Student not found.');
+
+  const profile = await queryOne('SELECT * FROM student_profiles WHERE user_id = $1', [studentId]);
+  const attempts = (
+    await queryAll('SELECT * FROM test_attempts WHERE user_id = $1 ORDER BY created_at DESC', [
+      studentId,
+    ])
+  ).map((a) => ({
+    id: a.id,
+    roleLabel: a.role_label,
+    score: a.score,
+    total: a.total,
+    weakTopics: asJson(a.weak_topics_json, []),
+    createdAt: a.created_at,
+  }));
+  const applications = await queryAll(
+    'SELECT * FROM job_applications WHERE user_id = $1 ORDER BY created_at DESC',
+    [studentId]
+  );
+
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    photoUrl: user.photo_url || '',
+    batch: user.batch,
+    status: computeActivityStatus(user.last_active_at),
+    lastActiveAt: user.last_active_at,
+    createdAt: user.created_at,
+    intake: asJson(profile?.intake_json, null),
+    resume: asJson(profile?.resume_json, null),
+    atsReport: asJson(profile?.ats_report_json, null),
+    atsScore: profile?.ats_score ?? null,
+    careerAim: profile?.career_aim || '',
+    aimConfirmed: profile?.aim_confirmed === true,
+    skillRoadmap: asJson(profile?.skill_roadmap_json, null),
+    tokenUsage: asJson(profile?.token_usage_json, {
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+    }),
+    testAttempts: attempts,
+    applications,
+  };
+}
+
+function escapeCsv(val) {
+  const str = String(val ?? '');
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export async function exportStudentsCsv() {
+  const rows = await getAllStudentRows();
+  const header = [
+    'Name',
+    'Email',
+    'Batch',
+    'Resume Status',
+    'ATS Score',
+    'Career Aim',
+    'Test Score',
+    'Jobs Applied',
+    'Last Active',
+    'Status',
+  ];
+  const lines = [header.join(',')];
+  for (const r of rows) {
+    lines.push(
+      [
+        r.name,
+        r.email,
+        r.batch,
+        r.resumeStatus,
+        r.atsScore ?? '',
+        r.careerAim,
+        r.testScore !== null ? `${r.testScore}%` : '',
+        r.jobsApplied,
+        r.lastActiveAt,
+        r.status,
+      ]
+        .map(escapeCsv)
+        .join(',')
+    );
+  }
+  return lines.join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Job Posts CRUD (Batch 1 - Nov & Batch 2 - Dec)
+// ---------------------------------------------------------------------------
+
+function mapAdminJob(r) {
+  return {
+    id: r.id,
+    batch: r.batch,
+    title: r.title,
+    company: r.company,
+    location: r.location,
+    salary: r.salary || '',
+    jobType: r.job_type,
+    experienceLevel: r.experience_level,
+    description: r.description,
+    requiredSkills: asJson(r.required_skills_json, []),
+    applyUrl: r.apply_url || '',
+    source: r.source,
+    createdBy: r.created_by,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+export async function listAdminJobs() {
+  const rows = await queryAll('SELECT * FROM job_posts ORDER BY created_at DESC');
+  return rows.map(mapAdminJob);
+}
+
+export async function createAdminJob(actor, payload) {
+  const batch = payload?.batch === 'batch2' ? 'batch2' : 'batch1';
+  const title = String(payload?.title || '').trim();
+  const company = String(payload?.company || '').trim();
+  const location = String(payload?.location || '').trim() || 'India';
+  const description = String(payload?.description || '').trim();
+
+  if (!title || !company || !description) {
+    throw new ApiError(400, 'Title, company, and description are required.');
+  }
+
+  const requiredSkills = Array.isArray(payload?.requiredSkills)
+    ? payload.requiredSkills.map((s) => String(s).trim()).filter(Boolean)
+    : String(payload?.requiredSkills || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+  const id = newId();
+  const now = new Date().toISOString();
+
+  await query(
+    `INSERT INTO job_posts (
+      id, batch, title, company, location, salary, job_type, experience_level,
+      description, required_skills_json, apply_url, source, created_by, created_at, updated_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, 'admin', $12, $13, $14)`,
+    [
+      id,
+      batch,
+      title,
+      company,
+      location,
+      String(payload?.salary || '').trim(),
+      String(payload?.jobType || 'Full-time').trim(),
+      String(payload?.experienceLevel || 'Entry level').trim(),
+      description,
+      JSON.stringify(requiredSkills),
+      String(payload?.applyUrl || '').trim(),
+      actor.email,
+      now,
+      now,
+    ]
+  );
+
+  await recordAuditLog({
+    actorUserId: actor.id,
+    actorEmail: actor.email,
+    actorRole: actor.role,
+    action: 'JOB_POST_CREATED',
+    target: `${title} (${company})`,
+    details: { jobId: id, batch },
+  });
+
+  const row = await queryOne('SELECT * FROM job_posts WHERE id = $1', [id]);
+  return mapAdminJob(row);
+}
+
+export async function updateAdminJob(actor, jobId, payload) {
+  const existing = await queryOne('SELECT * FROM job_posts WHERE id = $1', [jobId]);
+  if (!existing) throw new ApiError(404, 'Job post not found.');
+
+  const batch =
+    payload?.batch === 'batch2'
+      ? 'batch2'
+      : payload?.batch === 'batch1'
+        ? 'batch1'
+        : existing.batch;
+  const title = String(payload?.title ?? existing.title).trim();
+  const company = String(payload?.company ?? existing.company).trim();
+  const location = String(payload?.location ?? existing.location).trim();
+  const description = String(payload?.description ?? existing.description).trim();
+  const salary = String(payload?.salary ?? existing.salary ?? '').trim();
+  const jobType = String(payload?.jobType ?? existing.job_type).trim();
+  const applyUrl = String(payload?.applyUrl ?? existing.apply_url ?? '').trim();
+
+  const requiredSkills =
+    payload?.requiredSkills !== undefined
+      ? Array.isArray(payload.requiredSkills)
+        ? payload.requiredSkills.map((s) => String(s).trim()).filter(Boolean)
+        : String(payload.requiredSkills)
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+      : asJson(existing.required_skills_json, []);
+
+  const now = new Date().toISOString();
+  await query(
+    `UPDATE job_posts
+     SET batch = $1, title = $2, company = $3, location = $4, salary = $5, job_type = $6,
+         description = $7, required_skills_json = $8::jsonb, apply_url = $9, updated_at = $10
+     WHERE id = $11`,
+    [
+      batch,
+      title,
+      company,
+      location,
+      salary,
+      jobType,
+      description,
+      JSON.stringify(requiredSkills),
+      applyUrl,
+      now,
+      jobId,
+    ]
+  );
+
+  await recordAuditLog({
+    actorUserId: actor.id,
+    actorEmail: actor.email,
+    actorRole: actor.role,
+    action: 'JOB_POST_UPDATED',
+    target: `${title} (${company})`,
+    details: { jobId, batch },
+  });
+
+  const updated = await queryOne('SELECT * FROM job_posts WHERE id = $1', [jobId]);
+  return mapAdminJob(updated);
+}
+
+export async function deleteAdminJob(actor, jobId) {
+  const existing = await queryOne('SELECT * FROM job_posts WHERE id = $1', [jobId]);
+  if (!existing) throw new ApiError(404, 'Job post not found.');
+
+  await query('DELETE FROM job_posts WHERE id = $1', [jobId]);
+
+  await recordAuditLog({
+    actorUserId: actor.id,
+    actorEmail: actor.email,
+    actorRole: actor.role,
+    action: 'JOB_POST_DELETED',
+    target: `${existing.title} (${existing.company})`,
+    details: { jobId, batch: existing.batch },
+  });
+
+  return { ok: true, deletedId: jobId };
+}
+
+// ---------------------------------------------------------------------------
+// Super Admin Management & Audit Logs
+// ---------------------------------------------------------------------------
+
+export async function listAdmins() {
+  const rows = await queryAll(
+    `SELECT id, name, email, role, photo_url, added_by, active, last_active_at, created_at
+     FROM users
+     WHERE role IN ('admin', 'super_admin')
+     ORDER BY CASE WHEN role = 'super_admin' THEN 0 ELSE 1 END, created_at DESC`
+  );
+  return rows.map((u) => ({
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    role: u.role,
+    photoUrl: u.photo_url || '',
+    addedBy: u.added_by || 'system',
+    active: u.active === true,
+    lastActiveAt: u.last_active_at,
+    createdAt: u.created_at,
+  }));
+}
+
+export async function addAdminByEmail(actor, email) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new ApiError(400, 'Please enter a valid Google email address.');
+  }
+
+  const existing = await queryOne('SELECT * FROM users WHERE email = $1', [cleanEmail]);
+  const now = new Date().toISOString();
+
+  if (existing) {
+    if (existing.role === 'super_admin') {
+      throw new ApiError(400, 'This account is already the super admin.');
+    }
+    if (existing.role === 'admin' && existing.active === true) {
+      throw new ApiError(409, 'This email is already an admin.');
+    }
+
+    const prevRole = existing.role;
+    await query(
+      `UPDATE users
+       SET role = 'admin', active = true, added_by = $1, last_active_at = $2
+       WHERE id = $3`,
+      [actor.email, now, existing.id]
+    );
+
+    await recordAuditLog({
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: prevRole === 'student' ? 'ADMIN_PROMOTED' : 'ADMIN_ADDED',
+      target: cleanEmail,
+      details: { previousRole: prevRole, newRole: 'admin' },
+    });
+
+    const admins = await listAdmins();
+    return admins.find((a) => a.email === cleanEmail);
+  }
+
+  const id = newId();
+  const displayName = cleanEmail.split('@')[0] || 'Admin';
+  await query(
+    `INSERT INTO users (id, email, name, role, batch, added_by, active, last_active_at, created_at)
+     VALUES ($1, $2, $3, 'admin', 'Admin', $4, true, $5, $6)`,
+    [id, cleanEmail, displayName, actor.email, now, now]
+  );
+
+  await recordAuditLog({
+    actorUserId: actor.id,
+    actorEmail: actor.email,
+    actorRole: actor.role,
+    action: 'ADMIN_ADDED',
+    target: cleanEmail,
+    details: { newRole: 'admin', signInMethod: 'google' },
+  });
+
+  const admins = await listAdmins();
+  return admins.find((a) => a.id === id);
+}
+
+export async function removeAdminById(actor, targetUserId) {
+  const target = await queryOne('SELECT * FROM users WHERE id = $1', [targetUserId]);
+  if (!target) throw new ApiError(404, 'Admin user not found.');
+
+  if (target.role === 'super_admin') {
+    throw new ApiError(403, 'Super admin cannot be removed or demoted.');
+  }
+  if (target.role !== 'admin') {
+    throw new ApiError(400, 'User is not an admin.');
+  }
+
+  await query("UPDATE users SET role = 'student' WHERE id = $1", [targetUserId]);
+  await revokeAllUserSessions(targetUserId);
+
+  await recordAuditLog({
+    actorUserId: actor.id,
+    actorEmail: actor.email,
+    actorRole: actor.role,
+    action: 'ADMIN_REMOVED',
+    target: target.email,
+    details: { previousRole: 'admin', newRole: 'student', sessionsRevoked: true },
+  });
+
+  return { ok: true, removedEmail: target.email };
+}
+
+export async function listAuditLogs(limit = 100) {
+  const rows = await queryAll(
+    'SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT $1',
+    [limit]
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    actorEmail: row.actor_email,
+    actorRole: row.actor_role,
+    action: row.action,
+    target: row.target,
+    details: asJson(row.details_json, {}),
+    createdAt: row.created_at,
+  }));
+}

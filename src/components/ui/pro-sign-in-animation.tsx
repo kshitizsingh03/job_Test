@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import GoogleSignInButton from "./GoogleSignInButtonProxy";
 
 const ringSizes = [300, 372, 452, 542, 644, 758, 884, 1000];
 
@@ -12,13 +13,17 @@ function Icon({ name, className = "" }: { name: string; className?: string }) {
 
 export interface ProSignInLoginPayload {
   email: string;
+  password: string;
   name?: string;
-  provider: "credentials" | "google" | "facebook";
+  provider: "credentials";
   mode: "signin" | "signup";
 }
 
 export interface ProSignInProps {
-  onLogin?: (payload: ProSignInLoginPayload) => void;
+  onLogin?: (payload: ProSignInLoginPayload) => Promise<void> | void;
+  onGoogleSuccess?: (data: any) => Promise<void> | void;
+  googleClientId?: string;
+  externalError?: string;
   brandName?: string;
   subtitle?: string;
   footerTagline?: string;
@@ -27,6 +32,9 @@ export interface ProSignInProps {
 
 export const Component: React.FC<ProSignInProps> = ({
   onLogin,
+  onGoogleSuccess,
+  googleClientId = "",
+  externalError = "",
   brandName = "JobReady",
   subtitle = "Your next chapter awaits.",
   footerTagline = "Your next chapter starts here.",
@@ -41,7 +49,14 @@ export const Component: React.FC<ProSignInProps> = ({
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [logoError, setLogoError] = useState(false);
+
+  useEffect(() => {
+    if (externalError) {
+      setStatusMessage(externalError);
+    }
+  }, [externalError]);
 
   useEffect(() => {
     const portal = portalRef.current;
@@ -83,39 +98,38 @@ export const Component: React.FC<ProSignInProps> = ({
     };
   }, []);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const resolvedEmail = email.trim() || "student@jobready.in";
+    const resolvedEmail = email.trim();
     const resolvedName = fullName.trim() || resolvedEmail.split("@")[0] || "Student";
 
+    if (!resolvedEmail || !password) {
+      setStatusMessage("Please enter your email and password.");
+      return;
+    }
+
     if (onLogin) {
-      onLogin({
-        email: resolvedEmail,
-        name: mode === "signup" ? resolvedName : undefined,
-        provider: "credentials",
-        mode,
-      });
+      setStatusMessage("");
+      setSubmitting(true);
+      try {
+        await onLogin({
+          email: resolvedEmail,
+          password,
+          name: mode === "signup" ? resolvedName : undefined,
+          provider: "credentials",
+          mode,
+        });
+      } catch (err: any) {
+        setStatusMessage(err?.message || "Sign-in failed. Please try again.");
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
 
     setStatusMessage(
       `${mode === "signup" ? "Account created" : "Signed in"} as ${resolvedEmail}`
     );
-  };
-
-  const handleSocialLogin = (provider: "google" | "facebook") => {
-    const demoEmail =
-      provider === "google" ? "student.google@jobready.in" : "student.fb@jobready.in";
-    if (onLogin) {
-      onLogin({
-        email: demoEmail,
-        name: "Demo Student",
-        provider,
-        mode,
-      });
-      return;
-    }
-    setStatusMessage(`Signed in with ${provider === "google" ? "Google" : "Facebook"}`);
   };
 
   return (
@@ -358,10 +372,15 @@ export const Component: React.FC<ProSignInProps> = ({
           <button
             className="primary rise"
             type="submit"
+            disabled={submitting}
             onPointerEnter={() => setHovering(true)}
             onPointerLeave={() => setHovering(false)}
           >
-            {mode === "signin" ? "Sign in" : "Continue"}
+            {submitting
+              ? "Signing in..."
+              : mode === "signin"
+                ? "Sign in"
+                : "Create account"}
             <Icon name="arrow" />
           </button>
 
@@ -371,23 +390,15 @@ export const Component: React.FC<ProSignInProps> = ({
             <i />
           </div>
 
-          <button
-            className="soc rise"
-            type="button"
-            onClick={() => handleSocialLogin("google")}
-          >
-            <Icon name="google" />
-            Continue with Google
-          </button>
-
-          <button
-            className="soc rise"
-            type="button"
-            onClick={() => handleSocialLogin("facebook")}
-          >
-            <Icon name="facebook" />
-            Continue with Facebook
-          </button>
+          <div className="rise w-full">
+            <GoogleSignInButton
+              portal="student"
+              googleClientId={googleClientId}
+              onSuccess={(data) => onGoogleSuccess?.(data)}
+              onError={(msg) => setStatusMessage(msg)}
+              label="Continue with Google"
+            />
+          </div>
         </form>
       </main>
 
@@ -395,24 +406,7 @@ export const Component: React.FC<ProSignInProps> = ({
       <footer className="foot">
         <span>{footerTagline}</span>
         <nav>
-          <a
-            href="#terms"
-            onClick={(e) => {
-              e.preventDefault();
-              setStatusMessage("Demo Terms: Local session only — no data leaves your browser.");
-            }}
-          >
-            Terms
-          </a>
-          <a
-            href="#privacy"
-            onClick={(e) => {
-              e.preventDefault();
-              setStatusMessage("Demo Privacy: Dummy login runs locally in your browser.");
-            }}
-          >
-            Privacy
-          </a>
+          <a href="/admin/login">Admin Portal</a>
         </nav>
       </footer>
     </div>

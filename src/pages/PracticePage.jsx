@@ -29,6 +29,7 @@ import {
 } from '../../data/mock.js';
 import { useApp } from '../context/AppContext.jsx';
 import LiveCompanyTest from '../components/practice/LiveCompanyTest.jsx';
+import CareerAimAndTestCard from '../components/student/CareerAimAndTestCard.jsx';
 
 function formatTime(seconds) {
   const m = Math.floor(seconds / 60);
@@ -200,8 +201,16 @@ const TRACK_ICONS = {
 const OPTION_KEYS = ['A', 'B', 'C', 'D'];
 
 export default function PracticePage() {
-  const { student, practiceHistory, addPracticeAttempt, addPlanActions, addToast } =
-    useApp();
+  const {
+    student,
+    studentDashboard,
+    refreshStudentData,
+    atsScore,
+    practiceHistory,
+    addPracticeAttempt,
+    addPlanActions,
+    addToast,
+  } = useApp();
 
   const [topTab, setTopTab] = useState('practice'); // 'practice' | 'history'
   const [step, setStep] = useState(1); // 1: setup, 2: coding/mcq, 3: interview (coding only), 4: result
@@ -609,6 +618,14 @@ export default function PracticePage() {
       {/* STEP 1: LEETCODE / INTERVIEWBIT STYLE PRACTICE DASHBOARD */}
       {topTab === 'practice' && step === 1 && (
         <div key="practice-setup" className="space-y-4 animate-page-enter">
+          <CareerAimAndTestCard
+            atsScore={atsScore ?? studentDashboard?.profile?.atsScore}
+            careerAim={studentDashboard?.profile?.careerAim || student.targetRole}
+            aimConfirmed={studentDashboard?.profile?.aimConfirmed}
+            skillRoadmap={studentDashboard?.profile?.skillRoadmap}
+            latestTest={studentDashboard?.latestTest}
+            onStateUpdated={refreshStudentData}
+          />
           {/* Performance Metrics Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[10px] saas-card saas-card-interactive px-4 py-3 animate-fade-slide">

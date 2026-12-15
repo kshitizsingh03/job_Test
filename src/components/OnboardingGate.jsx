@@ -28,6 +28,8 @@ import { useApp } from '../context/AppContext.jsx';
 import AtsScoreCard from './resume/AtsScoreCard.jsx';
 import ResumePreview from './resume/ResumePreview.jsx';
 import MissingContentModal from './resume/MissingContentModal.jsx';
+import CareerAimAndTestCard from './student/CareerAimAndTestCard.jsx';
+import { apiFetch } from '../services/apiClient.js';
 
 const STORAGE_KEYS = {
   INTAKE: 'jobready_resume_intake_v3',
@@ -287,11 +289,11 @@ export default function OnboardingGate() {
     const isPdf =
       file.type === 'application/pdf' || file.name?.toLowerCase().endsWith('.pdf');
     if (!isPdf) {
-      setError('Only PDF files (.pdf) are allowed.');
+      setError('Not a PDF. Please upload a valid .pdf file.');
       return;
     }
     if (file.size > MAX_UPLOAD_PDF_BYTES) {
-      setError('PDF file must be 2 MB or smaller.');
+      setError('File too large. Maximum PDF size is 2 MB.');
       return;
     }
 
@@ -437,6 +439,15 @@ export default function OnboardingGate() {
       if (atsReport?.score) {
         setAtsScore(atsReport.score);
       }
+      // Persist to SQLite student_profiles even if fallback deterministic resume was used
+      try {
+        await apiFetch('/api/student/profile', {
+          method: 'POST',
+          body: JSON.stringify({ intake, resume, atsReport }),
+        });
+      } catch {
+        // non-blocking
+      }
       if (!isSubscribed) {
         incrementResumesGenerated();
       }
@@ -534,6 +545,11 @@ export default function OnboardingGate() {
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0">
           <div className="lg:col-span-5 border-r border-[#E0DFDC] dark:border-[#2D3238] bg-white dark:bg-[#1B1F23] p-4 sm:p-5 overflow-y-auto space-y-4">
             <AtsScoreCard report={generatedResult.atsReport} />
+            <CareerAimAndTestCard
+              atsScore={generatedResult.atsReport?.score}
+              onGoToJobs={completeOnboarding}
+              onGoToResume={completeOnboarding}
+            />
           </div>
           <div className="lg:col-span-7 overflow-y-auto">
             <ResumePreview

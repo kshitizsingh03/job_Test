@@ -227,11 +227,11 @@ export default function IntakeForm({
     const isPdf =
       file.type === 'application/pdf' || file.name?.toLowerCase().endsWith('.pdf');
     if (!isPdf) {
-      setLocalUploadErr('Only PDF files (.pdf) are allowed.');
+      setLocalUploadErr('Not a PDF. Please upload a valid .pdf file.');
       return;
     }
     if (file.size > MAX_UPLOAD_PDF_BYTES) {
-      setLocalUploadErr('PDF file must be 2 MB or smaller.');
+      setLocalUploadErr('File too large. Maximum PDF size is 2 MB.');
       return;
     }
 
