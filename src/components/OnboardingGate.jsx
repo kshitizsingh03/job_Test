@@ -285,6 +285,7 @@ export default function OnboardingGate() {
     e.target.value = '';
     if (!file) return;
     setError('');
+    setImportSuccess(false);
 
     const isPdf =
       file.type === 'application/pdf' || file.name?.toLowerCase().endsWith('.pdf');
@@ -305,6 +306,10 @@ export default function OnboardingGate() {
         personal: {
           ...result.intake.personal,
           name: result.intake.personal?.name?.trim() || intake.personal.name,
+        },
+        target: {
+          ...result.intake.target,
+          role: result.intake.target?.role?.trim() || intake.target.role,
         },
       };
       setIntake(mergedIntake);
@@ -1067,6 +1072,13 @@ export default function OnboardingGate() {
               )}
 
               {/* FOOTER */}
+              {error && (
+                <div className="p-2.5 rounded-md bg-red-500/10 border border-red-500/30 text-xs text-red-600 dark:text-red-400 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
+
               <div className="pt-3 flex items-center justify-between gap-2 border-t border-[#e4e4e7] dark:border-[#27272a]">
                 <button
                   type="button"
