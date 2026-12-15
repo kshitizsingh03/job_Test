@@ -31,6 +31,8 @@ import AtsScoreCard, { MAX_AI_FIXES_PER_VERSION } from '../components/resume/Ats
 import VersionHistory from '../components/resume/VersionHistory.jsx';
 import GeneratedSourceEditor from '../components/resume/GeneratedSourceEditor.jsx';
 import MissingContentModal from '../components/resume/MissingContentModal.jsx';
+import ResumeAnalysisModal from '../components/student/ResumeAnalysisModal.jsx';
+import { apiFetch } from '../services/apiClient.js';
 
 const STORAGE_KEYS = {
   INTAKE: 'jobready_resume_intake_v3',
@@ -108,6 +110,7 @@ export default function ResumePage() {
     missingProject: false,
     missingCertificate: false,
   });
+  const [analysisModal, setAnalysisModal] = useState({ open: false, data: null });
   const [leftTab, setLeftTab] = useState('intake'); // 'intake' | 'ats' | 'edit' | 'history'
   const [mobilePane, setMobilePane] = useState('builder'); // 'builder' | 'preview'
   const [zoom, setZoom] = useState(95);
@@ -227,14 +230,26 @@ export default function ResumePage() {
     setIsImporting(true);
     try {
       const result = await importResumePdf(file);
-      setImportProgress(100);
+      setImportProgress(95);
       setIntake(result.intake);
       syncStudentFromIntake(result.intake);
       setImportedFields(result.importedFields || []);
       setPendingImportTokens((prev) => prev + (result.meta?.tokenLog?.importTokens || 0));
       setActiveVersionId(null);
+
+      try {
+        const analysis = await apiFetch('/api/student/analyze-resume', {
+          method: 'POST',
+          body: JSON.stringify({ intake: result.intake }),
+        });
+        setAnalysisModal({ open: true, data: analysis });
+      } catch {
+        // non-blocking AI gap analysis
+      }
+
+      setImportProgress(100);
       await refreshStudentData();
-      addToast('Resume imported & synced! Review your details before generating.', {
+      addToast('Resume imported & analyzed! Review AI suggestions.', {
         type: 'success',
       });
     } catch (err) {
@@ -304,20 +319,29 @@ export default function ResumePage() {
       setLeftTab('ats');
       addToast(`ATS Resume generated! Score: ${atsReport.score}/100`, { type: 'success' });
 
-      const hasMissingProject =
-        (resume?.projects || []).length < 2 ||
-        (atsReport?.issues || []).some((iss) => iss.id === 'missing_project');
-      const hasMissingCertificate =
-        (resume?.certifications || []).length === 0 ||
-        (atsReport?.issues || []).some((iss) => iss.id === 'missing_certificate');
-
-      if (hasMissingProject || hasMissingCertificate) {
-        setMissingPopup({
-          open: true,
-          atsScore: atsReport?.score ?? 0,
-          missingProject: hasMissingProject,
-          missingCertificate: hasMissingCertificate,
+      try {
+        const analysis = await apiFetch('/api/student/analyze-resume', {
+          method: 'POST',
+          body: JSON.stringify({ intake, resume }),
         });
+        setAnalysisModal({ open: true, data: analysis });
+        refreshStudentData();
+      } catch {
+        const hasMissingProject =
+          (resume?.projects || []).length < 2 ||
+          (atsReport?.issues || []).some((iss) => iss.id === 'missing_project');
+        const hasMissingCertificate =
+          (resume?.certifications || []).length === 0 ||
+          (atsReport?.issues || []).some((iss) => iss.id === 'missing_certificate');
+
+        if (hasMissingProject || hasMissingCertificate) {
+          setMissingPopup({
+            open: true,
+            atsScore: atsReport?.score ?? 0,
+            missingProject: hasMissingProject,
+            missingCertificate: hasMissingCertificate,
+          });
+        }
       }
     } catch (err) {
       if (err?.retryAfterSec) {
@@ -944,6 +968,24 @@ export default function ResumePage() {
         missingCertificate={missingPopup.missingCertificate}
         onClose={() => setMissingPopup((p) => ({ ...p, open: false }))}
         onGoToDashboard={() => navigate('/')}
+      />
+
+      <ResumeAnalysisModal
+        open={analysisModal.open}
+        analysis={analysisModal.data}
+        defaultCity={intake.personal?.city || ''}
+        onClose={() => setAnalysisModal((p) => ({ ...p, open: false }))}
+        onFixDetails={() => {
+          setAnalysisModal((p) => ({ ...p, open: false }));
+          setLeftTab('intake');
+        }}
+        onPreferencesSaved={async (_res, navigateToJobs) => {
+          await refreshStudentData();
+          setAnalysisModal((p) => ({ ...p, open: false }));
+          if (navigateToJobs) {
+            navigate('/jobs');
+          }
+        }}
       />
     </div>
   );

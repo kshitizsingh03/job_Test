@@ -179,9 +179,10 @@ export function AppProvider({ children }) {
 
   const refreshStudentData = useCallback(async () => {
     try {
-      const [dash, batches] = await Promise.all([
+      const [dash, batches, postersRes] = await Promise.all([
         apiFetch('/api/student/dashboard'),
         apiFetch('/api/jobs/batches'),
+        apiFetch('/api/posters').catch(() => ({ posters: [] })),
       ]);
 
       setStudentDashboard(dash);
@@ -190,6 +191,51 @@ export function AppProvider({ children }) {
         batch2: batches.batch2 || [],
         sampleJob: batches.sampleJob || null,
         applications: batches.applications || [],
+      });
+
+      const dbPosters = (postersRes?.posters || []).map((p) => {
+        const batchLabel =
+          p.batch === 'batch1'
+            ? 'Batch 1 (Nov)'
+            : p.batch === 'batch2'
+              ? 'Batch 2 (Dec)'
+              : 'All Batches';
+        return {
+          id: `poster-${p.id}`,
+          author: 'JobReady Admin',
+          authorRole: `Official Update • ${batchLabel}`,
+          avatarInitials: 'JR',
+          avatarBg: '#0A66C2',
+          badge: 'Verified',
+          category: p.category || 'Hiring',
+          timeAgo: p.createdAt ? new Date(p.createdAt).toLocaleDateString() : 'Just now',
+          jobId: null,
+          imageUrl: p.imageUrl || '',
+          ctaLabel: p.ctaLabel || '',
+          ctaRoute: p.ctaRoute || '/jobs',
+          visual: {
+            tag: p.tag || 'ANNOUNCEMENT',
+            headline: p.headline,
+            subhead: p.subhead || '',
+            stat: batchLabel,
+            bgFrom: p.bgFrom || '#0A66C2',
+            bgTo: p.bgTo || '#064584',
+          },
+          caption: p.caption || p.subhead || p.headline,
+          likes: 0,
+          liked: false,
+          saved: false,
+          comments: [],
+        };
+      });
+
+      setPosts((prev) => {
+        const localOnly = prev.filter(
+          (item) =>
+            !String(item.id || '').startsWith('poster-') &&
+            !INITIAL_POSTS.some((init) => init.id === item.id)
+        );
+        return [...localOnly, ...dbPosters, ...INITIAL_POSTS];
       });
 
       const appMap = {};

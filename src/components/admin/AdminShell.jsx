@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   Users,
   Briefcase,
+  Megaphone,
   Settings,
   LogOut,
   ShieldCheck,
@@ -16,6 +17,7 @@ const ADMIN_NAV = [
   { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/admin/students', label: 'Students', icon: Users },
   { to: '/admin/jobs', label: 'Job Posts', icon: Briefcase },
+  { to: '/admin/posters', label: 'Posters', icon: Megaphone },
   { to: '/admin/settings', label: 'Settings', icon: Settings },
 ];
 
@@ -110,7 +112,7 @@ export default function AdminShell({ children }) {
       </div>
 
       {/* Mobile bottom bar */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white dark:bg-[#1B1F23] border-t border-[#E2E8F0] dark:border-[#2D3238] grid grid-cols-4 h-14">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white dark:bg-[#1B1F23] border-t border-[#E2E8F0] dark:border-[#2D3238] grid grid-cols-5 h-14">
         {ADMIN_NAV.map(({ to, label, icon: Icon, end }) => (
           <NavLink
             key={to}

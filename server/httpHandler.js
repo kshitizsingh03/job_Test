@@ -35,6 +35,7 @@ import {
   getStudentDashboardState,
   saveStudentProfile,
   saveJobPreferences,
+  analyzeResumeAndSuggest,
   evaluateCareerAim,
   confirmCareerAim,
   startQuickTest,
@@ -55,6 +56,10 @@ import {
   createAdminJob,
   updateAdminJob,
   deleteAdminJob,
+  listPosters,
+  createPoster,
+  updatePoster,
+  deletePoster,
   listAdmins,
   addAdminByEmail,
   removeAdminById,
@@ -690,6 +695,28 @@ export async function handleApiRequest(req, res, deps = {}) {
     return true;
   }
 
+  if (req.method === 'POST' && url === '/api/student/analyze-resume') {
+    try {
+      const session = await requireAuth(req);
+      const body = await readJsonBody(req);
+      const analysis = await analyzeResumeAndSuggest(session.user.id, body);
+      sendJson(res, 200, { ok: true, ...analysis });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'GET' && url === '/api/posters') {
+    try {
+      await requireAuth(req);
+      sendJson(res, 200, { ok: true, posters: await listPosters() });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
   if (req.method === 'POST' && url === '/api/student/career-aim') {
     try {
       const session = await requireAuth(req);
@@ -881,6 +908,55 @@ export async function handleApiRequest(req, res, deps = {}) {
       const session = await requireRole(req, ['admin', 'super_admin']);
       const jobId = decodeURIComponent(url.slice('/api/admin/jobs/'.length));
       sendJson(res, 200, await deleteAdminJob(session.user, jobId));
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // Admin Posters CRUD (admin OR super_admin)
+  // -------------------------------------------------------------------------
+  if (req.method === 'GET' && url === '/api/admin/posters') {
+    try {
+      await requireRole(req, ['admin', 'super_admin']);
+      sendJson(res, 200, { ok: true, posters: await listPosters() });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/admin/posters') {
+    try {
+      const session = await requireRole(req, ['admin', 'super_admin']);
+      const body = await readJsonBody(req);
+      const poster = await createPoster(session.user, body);
+      sendJson(res, 201, { ok: true, poster });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'PUT' && url.startsWith('/api/admin/posters/')) {
+    try {
+      const session = await requireRole(req, ['admin', 'super_admin']);
+      const posterId = decodeURIComponent(url.slice('/api/admin/posters/'.length));
+      const body = await readJsonBody(req);
+      const poster = await updatePoster(session.user, posterId, body);
+      sendJson(res, 200, { ok: true, poster });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'DELETE' && url.startsWith('/api/admin/posters/')) {
+    try {
+      const session = await requireRole(req, ['admin', 'super_admin']);
+      const posterId = decodeURIComponent(url.slice('/api/admin/posters/'.length));
+      sendJson(res, 200, await deletePoster(session.user, posterId));
     } catch (err) {
       handleRouteError(res, err);
     }

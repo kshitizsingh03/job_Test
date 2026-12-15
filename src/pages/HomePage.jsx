@@ -655,6 +655,13 @@ export default function HomePage() {
                       </div>
 
                       <div className="relative z-10 my-6">
+                        {post.imageUrl && (
+                          <img
+                            src={post.imageUrl}
+                            alt={post.visual.headline}
+                            className="w-full max-h-60 object-cover rounded-[6px] mb-4 border border-white/20"
+                          />
+                        )}
                         <h3 className="text-xl sm:text-2xl font-bold leading-snug tracking-tight">
                           {post.visual.headline}
                         </h3>
@@ -667,7 +674,7 @@ export default function HomePage() {
                         <span className="text-xs font-medium text-white/90">
                           {post.visual.stat}
                         </span>
-                        {post.jobId && (
+                        {post.jobId ? (
                           <button
                             type="button"
                             onClick={() => {
@@ -679,7 +686,16 @@ export default function HomePage() {
                             View opening
                             <ArrowUpRight className="w-3.5 h-3.5" />
                           </button>
-                        )}
+                        ) : post.ctaLabel && post.ctaRoute ? (
+                          <button
+                            type="button"
+                            onClick={() => navigate(post.ctaRoute)}
+                            className="px-3 py-1.5 rounded-full bg-white text-[#191919] text-xs font-semibold flex items-center gap-1 hover:bg-white/90"
+                          >
+                            {post.ctaLabel}
+                            <ArrowUpRight className="w-3.5 h-3.5" />
+                          </button>
+                        ) : null}
                       </div>
                     </div>
 

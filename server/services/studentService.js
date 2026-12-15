@@ -318,6 +318,215 @@ export async function saveJobPreferences(
   };
 }
 
+function buildDraftResumeForAts(intake) {
+  const tech = intake?.skills?.technical || [];
+  const soft = intake?.skills?.soft || [];
+  const projects = (intake?.projects || [])
+    .filter((p) => p?.title?.trim())
+    .map((p) => ({
+      title: p.title.trim(),
+      techStack: p.techStack || '',
+      link: p.link || '',
+      bullets: p.description ? [p.description.trim()] : [],
+    }));
+  const experience = (intake?.experience || [])
+    .filter((e) => e?.company?.trim() || e?.role?.trim())
+    .map((e) => ({
+      company: e.company || '',
+      role: e.role || '',
+      duration: e.duration || '',
+      bullets: e.description ? [e.description.trim()] : [],
+    }));
+  return {
+    sectionOrder: ['Summary', 'Education', 'Skills', 'Projects', 'Experience', 'Certifications'],
+    summary: `${intake?.education?.[0]?.degree || 'Candidate'} targeting ${intake?.target?.role || 'engineering'} roles with skills in ${tech.slice(0, 6).join(', ') || 'software development'}.`,
+    skillsGrouped: [
+      ...(tech.length ? [{ category: 'Technical Skills', items: tech }] : []),
+      ...(soft.length ? [{ category: 'Soft Skills', items: soft }] : []),
+    ],
+    education: intake?.education || [],
+    projects,
+    experience,
+    certifications: intake?.extras?.certifications || [],
+  };
+}
+
+/**
+ * Analyzes an uploaded/filled resume:
+ * 1. Computes genuine deterministic ATS score & breakdown.
+ * 2. Runs smart AI detection (cached by content hash) for missing skills,
+ *    "what you need to do" steps, 2 suggested dream roles, and grounded AI tips.
+ */
+export async function analyzeResumeAndSuggest(userId, { intake = null, resume = null, bypassCache = false } = {}) {
+  const profile = await getOrCreateProfileRow(userId);
+  const resolvedIntake = intake || asJson(profile?.intake_json, null);
+  if (!resolvedIntake) {
+    throw new ApiError(400, 'Please upload a resume PDF or fill your profile details first.');
+  }
+
+  const resolvedResume = resume || asJson(profile?.resume_json, null) || buildDraftResumeForAts(resolvedIntake);
+  const atsReport = scoreResume(resolvedResume, resolvedIntake);
+  const atsScore = atsReport.score;
+
+  const compactFacts = {
+    targetRole: resolvedIntake?.target?.role || '',
+    degree: resolvedIntake?.education?.[0]?.degree || '',
+    skills: [
+      ...(resolvedIntake?.skills?.technical || []),
+      ...((resolvedResume?.skillsGrouped || []).flatMap((g) => g.items || [])),
+    ].slice(0, 20),
+    projects: (resolvedResume?.projects || resolvedIntake?.projects || []).map((p) => ({
+      title: p.title,
+      techStack: p.techStack,
+    })),
+    experience: (resolvedResume?.experience || resolvedIntake?.experience || []).map((e) => ({
+      role: e.role,
+      company: e.company,
+    })),
+    atsScore,
+    atsIssues: (atsReport.issues || []).map((i) => i.title),
+  };
+
+  const { model: smartModel } = getLlmConfig({ tier: 'smart' });
+  const hash = crypto
+    .createHash('sha256')
+    .update(JSON.stringify({ compactFacts, model: smartModel }))
+    .digest('hex');
+  const cacheKey = `resume_analyze:${hash}`;
+
+  let aiParsed = null;
+  let usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+
+  if (!bypassCache) {
+    try {
+      const cached = await queryOne(
+        'SELECT response_json, expires_at FROM llm_cache WHERE cache_key = $1',
+        [cacheKey]
+      );
+      if (cached && new Date(cached.expires_at).getTime() > Date.now() && cached.response_json) {
+        aiParsed = asJson(cached.response_json, null);
+      }
+    } catch {
+      // non-blocking
+    }
+  }
+
+  if (!aiParsed) {
+    try {
+      const llmOut = await callLlm({
+        systemPrompt: `You are an honest, practical ATS & career coach.
+CRITICAL RULES:
+- Use ONLY facts explicitly present in the candidate's resume facts. NEVER fabricate skills, companies, numbers, or achievements.
+- Suggest 2 realistic dream job roles that genuinely match their skills/projects/degree.
+- Identify "missingSkills" ONLY when there is a real skill gap for those roles (leave [] if already strong).
+- Provide concrete "whatToDo" action items if ATS < 80 or missing skills exist (leave [] if everything is strong).
+- Provide 2-3 short, actionable "aiSuggestions" tailored to this exact resume.
+- Return ONLY valid JSON.`,
+        userPrompt: `Candidate facts:
+${JSON.stringify(compactFacts)}
+
+Return JSON:
+{
+  "suggestedRoles": ["Role 1", "Role 2"],
+  "skillsHave": ["..."],
+  "missingSkills": ["..."],
+  "whatToDo": ["Actionable step 1", "Actionable step 2"],
+  "aiSuggestions": ["Suggestion 1", "Suggestion 2"]
+}`,
+        maxTokens: 600,
+        temperature: 0.1,
+        tier: 'smart',
+      });
+      aiParsed = parseLlmJson(llmOut.text);
+      usage = llmOut.usage || usage;
+
+      try {
+        const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+        await query(
+          `INSERT INTO llm_cache (cache_key, kind, response_json, model, tokens_used, expires_at)
+           VALUES ($1, 'resume_analyze', $2::jsonb, $3, $4, $5)
+           ON CONFLICT (cache_key) DO UPDATE SET
+             response_json = excluded.response_json,
+             tokens_used = excluded.tokens_used,
+             expires_at = excluded.expires_at`,
+          [cacheKey, JSON.stringify(aiParsed), llmOut.model, usage.totalTokens || 0, expiresAt]
+        );
+      } catch {
+        // non-blocking
+      }
+    } catch (err) {
+      console.warn('[Resume Analyze] AI suggestion fallback:', err?.message || String(err));
+    }
+  }
+
+  const suggestedRoles = Array.isArray(aiParsed?.suggestedRoles)
+    ? aiParsed.suggestedRoles.map((r) => String(r).trim()).filter(Boolean).slice(0, 2)
+    : [resolvedIntake?.target?.role || 'Software Developer'].filter(Boolean);
+  const skillsHave = Array.isArray(aiParsed?.skillsHave)
+    ? aiParsed.skillsHave.map(String)
+    : compactFacts.skills;
+  const missingSkills = Array.isArray(aiParsed?.missingSkills)
+    ? aiParsed.missingSkills.map(String).filter(Boolean)
+    : atsReport.missingKeywords || [];
+
+  const issueSteps = (atsReport.issues || []).map((i) => `${i.title}: ${i.detail}`);
+  const aiWhatToDo = Array.isArray(aiParsed?.whatToDo)
+    ? aiParsed.whatToDo.map((s) => String(s).trim()).filter(Boolean)
+    : [];
+  const whatToDo = Array.from(new Set([...aiWhatToDo, ...issueSteps])).slice(0, 5);
+  const aiSuggestions = Array.isArray(aiParsed?.aiSuggestions) && aiParsed.aiSuggestions.length > 0
+    ? aiParsed.aiSuggestions.map((s) => String(s).trim()).filter(Boolean).slice(0, 4)
+    : atsReport.tips || [];
+
+  const hasGaps = atsScore < 80 || missingSkills.length > 0 || (atsReport.issues || []).length > 0;
+  const roadmap = {
+    role: suggestedRoles[0] || resolvedIntake?.target?.role || 'Software Developer',
+    reason: 'Based on your resume analysis and ATS rubric.',
+    skillsHave,
+    missingSkills,
+    needsUpskilling: missingSkills.length > 0,
+    summaryMessage:
+      missingSkills.length > 0
+        ? `Close ${missingSkills.length} missing skill(s) to boost shortlist chances.`
+        : 'Your skills match your target direction well — no extra upskilling needed.',
+  };
+
+  const now = new Date().toISOString();
+  const nextTokens = accumulateTokens(profile?.token_usage_json, usage);
+  await query(
+    `UPDATE student_profiles
+     SET intake_json = $1::jsonb,
+         ats_report_json = $2::jsonb,
+         ats_score = $3,
+         skill_roadmap_json = $4::jsonb,
+         token_usage_json = $5::jsonb,
+         updated_at = $6
+     WHERE user_id = $7`,
+    [
+      JSON.stringify(resolvedIntake),
+      JSON.stringify(atsReport),
+      atsScore,
+      JSON.stringify(roadmap),
+      JSON.stringify(nextTokens),
+      now,
+      userId,
+    ]
+  );
+
+  return {
+    atsScore,
+    atsReport,
+    hasGaps,
+    suggestedRoles,
+    skillsHave,
+    missingSkills,
+    whatToDo: hasGaps ? whatToDo : [],
+    aiSuggestions,
+    roadmap,
+    tokenLog: usage,
+  };
+}
+
 /**
  * Deterministic + LLM-assisted career aim evaluation respecting Smart AI Rules:
  * - Uses LLM_MODEL_SMART if configured (tier: 'smart')

@@ -566,3 +566,152 @@ export async function listAuditLogs(limit = 100) {
     createdAt: row.created_at,
   }));
 }
+
+// ---------------------------------------------------------------------------
+// Posters / Feed Announcements CRUD (Admin & Super Admin)
+// ---------------------------------------------------------------------------
+
+function mapPoster(r) {
+  return {
+    id: r.id,
+    batch: r.batch || 'all',
+    category: r.category || 'Hiring',
+    tag: r.tag || 'UPDATE',
+    headline: r.headline,
+    subhead: r.subhead,
+    caption: r.caption,
+    ctaLabel: r.cta_label || '',
+    ctaRoute: r.cta_route || '/jobs',
+    imageUrl: r.image_url || '',
+    bgFrom: r.bg_from || '#0A66C2',
+    bgTo: r.bg_to || '#064584',
+    createdBy: r.created_by || 'Admin',
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+export async function listPosters() {
+  const rows = await queryAll('SELECT * FROM posters ORDER BY created_at DESC');
+  return rows.map(mapPoster);
+}
+
+export async function createPoster(actor, payload) {
+  const headline = String(payload?.headline || '').trim();
+  const subhead = String(payload?.subhead || '').trim() || headline;
+  const caption = String(payload?.caption || '').trim() || subhead;
+  if (!headline) {
+    throw new ApiError(400, 'Poster headline is required.');
+  }
+
+  const batch = ['all', 'batch1', 'batch2'].includes(payload?.batch) ? payload.batch : 'all';
+  const category = ['Hiring', 'Resume', 'Interview', 'Skills'].includes(payload?.category)
+    ? payload.category
+    : 'Hiring';
+  const tag = String(payload?.tag || category.toUpperCase()).trim().slice(0, 24);
+  const id = newId();
+  const now = new Date().toISOString();
+
+  await query(
+    `INSERT INTO posters (
+      id, batch, category, tag, headline, subhead, caption,
+      cta_label, cta_route, image_url, bg_from, bg_to, created_by, created_at, updated_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+    [
+      id,
+      batch,
+      category,
+      tag,
+      headline,
+      subhead,
+      caption,
+      String(payload?.ctaLabel || 'View openings').trim(),
+      String(payload?.ctaRoute || '/jobs').trim(),
+      String(payload?.imageUrl || '').trim(),
+      String(payload?.bgFrom || '#0A66C2').trim(),
+      String(payload?.bgTo || '#064584').trim(),
+      actor.email,
+      now,
+      now,
+    ]
+  );
+
+  await recordAuditLog({
+    actorUserId: actor.id,
+    actorEmail: actor.email,
+    actorRole: actor.role,
+    action: 'POSTER_CREATED',
+    target: headline,
+    details: { posterId: id, batch, category },
+  });
+
+  const created = await queryOne('SELECT * FROM posters WHERE id = $1', [id]);
+  return mapPoster(created);
+}
+
+export async function updatePoster(actor, posterId, payload) {
+  const existing = await queryOne('SELECT * FROM posters WHERE id = $1', [posterId]);
+  if (!existing) throw new ApiError(404, 'Poster not found.');
+
+  const headline = String(payload?.headline ?? existing.headline).trim();
+  const subhead = String(payload?.subhead ?? existing.subhead).trim();
+  const caption = String(payload?.caption ?? existing.caption).trim();
+  const batch = ['all', 'batch1', 'batch2'].includes(payload?.batch)
+    ? payload.batch
+    : existing.batch;
+  const category = ['Hiring', 'Resume', 'Interview', 'Skills'].includes(payload?.category)
+    ? payload.category
+    : existing.category;
+  const now = new Date().toISOString();
+
+  await query(
+    `UPDATE posters
+     SET batch = $1, category = $2, tag = $3, headline = $4, subhead = $5, caption = $6,
+         cta_label = $7, cta_route = $8, image_url = $9, bg_from = $10, bg_to = $11, updated_at = $12
+     WHERE id = $13`,
+    [
+      batch,
+      category,
+      String(payload?.tag ?? existing.tag).trim(),
+      headline,
+      subhead,
+      caption,
+      String(payload?.ctaLabel ?? existing.cta_label ?? '').trim(),
+      String(payload?.ctaRoute ?? existing.cta_route ?? '/jobs').trim(),
+      String(payload?.imageUrl ?? existing.image_url ?? '').trim(),
+      String(payload?.bgFrom ?? existing.bg_from).trim(),
+      String(payload?.bgTo ?? existing.bg_to).trim(),
+      now,
+      posterId,
+    ]
+  );
+
+  await recordAuditLog({
+    actorUserId: actor.id,
+    actorEmail: actor.email,
+    actorRole: actor.role,
+    action: 'POSTER_UPDATED',
+    target: headline,
+    details: { posterId, batch, category },
+  });
+
+  const updated = await queryOne('SELECT * FROM posters WHERE id = $1', [posterId]);
+  return mapPoster(updated);
+}
+
+export async function deletePoster(actor, posterId) {
+  const existing = await queryOne('SELECT * FROM posters WHERE id = $1', [posterId]);
+  if (!existing) throw new ApiError(404, 'Poster not found.');
+
+  await query('DELETE FROM posters WHERE id = $1', [posterId]);
+  await recordAuditLog({
+    actorUserId: actor.id,
+    actorEmail: actor.email,
+    actorRole: actor.role,
+    action: 'POSTER_DELETED',
+    target: existing.headline,
+    details: { posterId },
+  });
+
+  return { ok: true, deletedId: posterId };
+}

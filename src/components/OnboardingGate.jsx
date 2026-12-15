@@ -30,6 +30,7 @@ import ResumePreview from './resume/ResumePreview.jsx';
 import MissingContentModal from './resume/MissingContentModal.jsx';
 import CareerAimAndTestCard from './student/CareerAimAndTestCard.jsx';
 import JobPreferencesCard from './student/JobPreferencesCard.jsx';
+import ResumeAnalysisModal from './student/ResumeAnalysisModal.jsx';
 import { apiFetch } from '../services/apiClient.js';
 
 const STORAGE_KEYS = {
@@ -210,6 +211,7 @@ export default function OnboardingGate() {
   }, [isGenerating]);
 
   const [generatedResult, setGeneratedResult] = useState(null); // { resume, atsReport }
+  const [analysisModal, setAnalysisModal] = useState({ open: false, data: null });
   const [missingPopup, setMissingPopup] = useState({
     open: false,
     atsScore: 0,
@@ -310,6 +312,27 @@ export default function OnboardingGate() {
     }));
   };
 
+  const runResumeAnalysis = async (targetIntake, targetResume = null) => {
+    try {
+      const res = await apiFetch('/api/student/analyze-resume', {
+        method: 'POST',
+        body: JSON.stringify({
+          intake: targetIntake,
+          resume: targetResume || undefined,
+        }),
+      });
+      if (res?.atsReport) {
+        setInstantAts(res.atsReport);
+        setAtsScore(res.atsReport.score);
+      }
+      setAnalysisModal({ open: true, data: res });
+      refreshStudentData();
+      return res;
+    } catch {
+      return null;
+    }
+  };
+
   const handleFilePicked = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -371,6 +394,8 @@ export default function OnboardingGate() {
       } catch {
         // non-blocking sync
       }
+      setImportProgress(96);
+      await runResumeAnalysis(mergedIntake);
       setImportProgress(100);
       setImportSuccess(true);
       addToast(
@@ -858,6 +883,17 @@ export default function OnboardingGate() {
                               ))}
                             </ul>
                           )}
+                          {analysisModal.data && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAnalysisModal((prev) => ({ ...prev, open: true }))
+                              }
+                              className="px-2.5 py-1 rounded bg-[#0A66C2] text-white text-[11px] font-semibold hover:bg-[#004182] cursor-pointer"
+                            >
+                              Open AI Suggestions &amp; Dream Roles
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1321,6 +1357,25 @@ export default function OnboardingGate() {
           )}
         </div>
       </div>
+
+      <ResumeAnalysisModal
+        open={analysisModal.open}
+        analysis={analysisModal.data}
+        defaultCity={intake.personal?.city || ''}
+        onClose={() => setAnalysisModal((prev) => ({ ...prev, open: false }))}
+        onFixDetails={() => {
+          setAnalysisModal((prev) => ({ ...prev, open: false }));
+          setStage('questions');
+          setQuestionPage(0);
+        }}
+        onPreferencesSaved={async (_res, navigateToJobs) => {
+          await refreshStudentData();
+          setAnalysisModal((prev) => ({ ...prev, open: false }));
+          if (navigateToJobs) {
+            completeOnboarding();
+          }
+        }}
+      />
     </div>
   );
 }

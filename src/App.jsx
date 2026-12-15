@@ -16,6 +16,7 @@ import AdminShell from './components/admin/AdminShell.jsx';
 import AdminHomePage from './pages/admin/AdminHomePage.jsx';
 import AdminStudentsPage from './pages/admin/AdminStudentsPage.jsx';
 import AdminJobsPage from './pages/admin/AdminJobsPage.jsx';
+import AdminPostersPage from './pages/admin/AdminPostersPage.jsx';
 import AdminSettingsPage from './pages/admin/AdminSettingsPage.jsx';
 
 function AdminGuard({ children }) {
@@ -72,6 +73,14 @@ function AppRoutes() {
         element={
           <AdminGuard>
             <AdminJobsPage />
+          </AdminGuard>
+        }
+      />
+      <Route
+        path="/admin/posters"
+        element={
+          <AdminGuard>
+            <AdminPostersPage />
           </AdminGuard>
         }
       />
