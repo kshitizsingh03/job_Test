@@ -3,7 +3,7 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "/api/_handler"
+      "destination": "/api/_handler?__path=$1"
     },
     {
       "source": "/((?!api/|assets/).*)",

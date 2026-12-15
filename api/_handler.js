@@ -6,10 +6,26 @@ export const config = {
   },
 };
 
-export default async function vercelApiHandler(req, res) {
-  if (!req.url?.startsWith('/api/')) {
-    req.url = `/api/${String(req.url || '').replace(/^\/+/, '')}`;
+function restoreVercelApiUrl(req) {
+  const raw = String(req.url || '');
+  const parsed = new URL(raw, 'http://localhost');
+  const rewrittenPath = parsed.searchParams.get('__path');
+
+  if (rewrittenPath !== null) {
+    parsed.searchParams.delete('__path');
+    const qs = parsed.searchParams.toString();
+    const cleanSubpath = rewrittenPath.replace(/^\/+/, '');
+    req.url = `/api/${cleanSubpath}${qs ? `?${qs}` : ''}`;
+    return;
   }
+
+  if (!parsed.pathname.startsWith('/api/')) {
+    req.url = `/api/${raw.replace(/^\/+/, '')}`;
+  }
+}
+
+export default async function vercelApiHandler(req, res) {
+  restoreVercelApiUrl(req);
   const handled = await handleApiRequest(req, res);
   if (!handled) {
     res.statusCode = 404;
