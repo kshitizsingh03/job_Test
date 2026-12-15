@@ -113,7 +113,9 @@ export default function ResumePage() {
   const [zoom, setZoom] = useState(95);
 
   const [isGenerating, setIsGenerating] = useState(false);
+  const [generateProgress, setGenerateProgress] = useState(0);
   const [isImporting, setIsImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState(0);
   const [importError, setImportError] = useState('');
   const [importedFields, setImportedFields] = useState([]);
   const [pendingImportTokens, setPendingImportTokens] = useState(0);
@@ -157,16 +159,42 @@ export default function ResumePage() {
     }
   }, [activeVersionId]);
 
-  // Friendly loading message rotation
+  // Smooth % progress for PDF import & resume generation
+  useEffect(() => {
+    if (!isImporting) {
+      setImportProgress(0);
+      return;
+    }
+    setImportProgress(15);
+    const t1 = setTimeout(() => setImportProgress((p) => (p < 42 ? 42 : p)), 450);
+    const t2 = setTimeout(() => setImportProgress((p) => (p < 74 ? 74 : p)), 1300);
+    const t3 = setTimeout(() => setImportProgress((p) => (p < 90 ? 90 : p)), 2600);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+    };
+  }, [isImporting]);
+
   useEffect(() => {
     if (!isGenerating) {
+      setGenerateProgress(0);
       setLoadingMsgIdx(0);
       return;
     }
+    setGenerateProgress(18);
+    const t1 = setTimeout(() => setGenerateProgress((p) => (p < 46 ? 46 : p)), 600);
+    const t2 = setTimeout(() => setGenerateProgress((p) => (p < 74 ? 74 : p)), 1800);
+    const t3 = setTimeout(() => setGenerateProgress((p) => (p < 92 ? 92 : p)), 3500);
     const timer = setInterval(() => {
       setLoadingMsgIdx((i) => Math.min(LOADING_MESSAGES.length - 1, i + 1));
     }, 1800);
-    return () => clearInterval(timer);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+      clearInterval(timer);
+    };
   }, [isGenerating]);
 
   // 10-second rate-limit cooldown countdown
@@ -199,11 +227,16 @@ export default function ResumePage() {
     setIsImporting(true);
     try {
       const result = await importResumePdf(file);
+      setImportProgress(100);
       setIntake(result.intake);
+      syncStudentFromIntake(result.intake);
       setImportedFields(result.importedFields || []);
       setPendingImportTokens((prev) => prev + (result.meta?.tokenLog?.importTokens || 0));
       setActiveVersionId(null);
-      addToast('Resume imported! Review your details before generating.', { type: 'success' });
+      await refreshStudentData();
+      addToast('Resume imported & synced! Review your details before generating.', {
+        type: 'success',
+      });
     } catch (err) {
       setImportError(err?.message || "We couldn't read this PDF. Please fill the form manually.");
     } finally {
@@ -732,8 +765,9 @@ export default function ResumePage() {
               <div className="flex items-center gap-3">
                 <Loader2 className="w-4 h-4 text-[#0A66C2] animate-spin shrink-0" />
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold text-[#191919] dark:text-[#E9ECEF]">
-                    {LOADING_MESSAGES[loadingMsgIdx]}
+                  <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#191919] dark:text-[#E9ECEF]">
+                    <span>{LOADING_MESSAGES[loadingMsgIdx]}</span>
+                    <span className="text-[#0A66C2]">{generateProgress}%</span>
                   </div>
                   <div className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
                     Structuring bullets, auditing ATS keywords, and fitting A4 layout
@@ -743,7 +777,7 @@ export default function ResumePage() {
               <div className="h-1.5 w-full rounded-full bg-[#E0DFDC] dark:bg-[#2D3238] overflow-hidden">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-[#0A66C2] via-[#378FE9] to-[#0A66C2] animate-shimmer-bar transition-all duration-500"
-                  style={{ width: `${Math.round(((loadingMsgIdx + 1) / LOADING_MESSAGES.length) * 100)}%` }}
+                  style={{ width: `${generateProgress}%` }}
                 />
               </div>
             </div>
@@ -779,6 +813,7 @@ export default function ResumePage() {
                 onResetToBlank={handleResetToBlank}
                 onImportPdf={handleImportPdf}
                 isImporting={isImporting}
+                importProgress={importProgress}
                 importError={importError}
                 importedFields={importedFields}
                 isGenerating={isGenerating}

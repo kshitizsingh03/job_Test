@@ -203,6 +203,7 @@ export default function IntakeForm({
   onResetToBlank,
   onImportPdf,
   isImporting = false,
+  importProgress = 0,
   importError = '',
   importedFields = [],
   isGenerating,
@@ -496,6 +497,26 @@ export default function IntakeForm({
                   )}
                 </button>
               </div>
+              {isImporting && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-[#0A66C2]">
+                    <span>
+                      {importProgress < 40
+                        ? 'Reading PDF...'
+                        : importProgress < 75
+                          ? 'Extracting text & LinkedIn/GitHub links...'
+                          : 'Parsing resume fields...'}
+                    </span>
+                    <span>{importProgress}%</span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-[#E0DFDC] dark:bg-[#2D3238] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#0A66C2] transition-all duration-300"
+                      style={{ width: `${importProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
               {(localUploadErr || importError) && (
                 <div className="text-[11px] text-[#B24020] flex items-center gap-1.5">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0" />

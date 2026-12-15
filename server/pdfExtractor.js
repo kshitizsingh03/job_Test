@@ -202,6 +202,7 @@ export async function extractTextFromPdfBuffer(buffer, { mimeType = '', fileName
     const totalPages = pdf.numPages || 0;
     const maxPages = Math.min(totalPages, MAX_TEXT_EXTRACT_PAGES);
     const pageTexts = [];
+    const linkSet = new Set();
 
     for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
       const page = await pdf.getPage(pageNum);
@@ -211,14 +212,28 @@ export async function extractTextFromPdfBuffer(buffer, { mimeType = '', fileName
       if (pageText) {
         pageTexts.push(pageText);
       }
+
+      const annotations = await page.getAnnotations().catch(() => []);
+      for (const annot of annotations) {
+        const rawUrl = String(annot?.url || annot?.unsafeUrl || '').trim();
+        if (/^(https?:\/\/|mailto:)/i.test(rawUrl)) {
+          linkSet.add(rawUrl);
+        }
+      }
+
       page.cleanup?.();
     }
 
-    const extracted = pageTexts
+    const extractedLinks = Array.from(linkSet);
+    let extracted = pageTexts
       .join('\n\n')
       .replace(/[ \t]{2,}/g, ' ')
       .replace(/\n{3,}/g, '\n\n')
       .trim();
+
+    if (extractedLinks.length > 0 && extracted.length > 0) {
+      extracted = `${extracted}\n\nExtracted Hyperlinks:\n${extractedLinks.join('\n')}`;
+    }
 
     console.info('[PDF Import] Step 1 text extraction:', {
       step: 'text_extraction',
@@ -226,6 +241,7 @@ export async function extractTextFromPdfBuffer(buffer, { mimeType = '', fileName
       mimeType: mimeType || 'unknown',
       pages: totalPages,
       extractedTextLength: extracted.length,
+      extractedLinksCount: extractedLinks.length,
     });
 
     if (extracted.length < MIN_EXTRACTED_TEXT_CHARS) {
@@ -235,6 +251,7 @@ export async function extractTextFromPdfBuffer(buffer, { mimeType = '', fileName
         reason: 'too_short',
         pages: totalPages,
         extractedLength: extracted.length,
+        links: extractedLinks,
         shouldFallback: true,
         error: "Couldn't read text, try another file.",
       };
@@ -245,6 +262,7 @@ export async function extractTextFromPdfBuffer(buffer, { mimeType = '', fileName
       text: extracted,
       pages: totalPages,
       extractedLength: extracted.length,
+      links: extractedLinks,
       shouldFallback: false,
     };
   } catch (err) {

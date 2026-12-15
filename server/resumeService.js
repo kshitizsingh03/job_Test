@@ -492,7 +492,21 @@ Return ONLY valid JSON matching this exact schema:
   }
 }`;
 
-function normalizeImportedIntake(parsed) {
+function cleanExtractedUrl(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  // Reject bare link label words like "LinkedIn", "GitHub", "Portfolio"
+  if (/^(linkedin|github|portfolio|website|link|url|profile)$/i.test(val)) {
+    return '';
+  }
+  if (/^https?:\/\//i.test(val)) return val;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(val)) {
+    return `https://${val}`;
+  }
+  return '';
+}
+
+function normalizeImportedIntake(parsed, extractedLinks = []) {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('Parsed import is not a JSON object.');
   }
@@ -502,14 +516,26 @@ function normalizeImportedIntake(parsed) {
   const sk = parsed.skills || {};
   const ex = parsed.extras || {};
 
+  const httpLinks = (Array.isArray(extractedLinks) ? extractedLinks : []).filter((u) =>
+    /^https?:\/\//i.test(String(u || ''))
+  );
+  const mailtoEmail =
+    (Array.isArray(extractedLinks) ? extractedLinks : [])
+      .find((u) => /^mailto:/i.test(String(u || '')))
+      ?.replace(/^mailto:/i, '')
+      .trim() || '';
+
+  const linkedinFromAnnot = httpLinks.find((u) => /linkedin\.com\//i.test(u)) || '';
+  const githubFromAnnot = httpLinks.find((u) => /github\.com\//i.test(u)) || '';
+
   const personal = {
     name: String(p.name || '').trim(),
-    email: String(p.email || '').trim(),
+    email: String(p.email || mailtoEmail || '').trim(),
     phone: String(p.phone || '').trim(),
     city: String(p.city || '').trim(),
-    linkedin: String(p.linkedin || '').trim(),
-    github: String(p.github || '').trim(),
-    portfolio: String(p.portfolio || '').trim(),
+    linkedin: cleanExtractedUrl(p.linkedin) || linkedinFromAnnot,
+    github: cleanExtractedUrl(p.github) || githubFromAnnot,
+    portfolio: cleanExtractedUrl(p.portfolio),
   };
 
   const target = {
@@ -700,7 +726,7 @@ export async function importResumeFromPdfBuffer(buffer, { mimeType = '', fileNam
 
   try {
     const parsed = parseJsonSafely(first.text);
-    const normalized = normalizeImportedIntake(parsed);
+    const normalized = normalizeImportedIntake(parsed, extraction.links || []);
     console.info('[PDF Import] Completed:', {
       step: 'complete',
       method,
@@ -746,7 +772,7 @@ export async function importResumeFromPdfBuffer(buffer, { mimeType = '', fileNam
 
     try {
       const parsedRetry = parseJsonSafely(second.text);
-      const normalized = normalizeImportedIntake(parsedRetry);
+      const normalized = normalizeImportedIntake(parsedRetry, extraction.links || []);
       console.info('[PDF Import] Completed after JSON retry:', {
         step: 'complete',
         method,

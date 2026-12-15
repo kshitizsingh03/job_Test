@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Upload,
   Loader2,
@@ -175,9 +175,37 @@ export default function OnboardingGate() {
   const [intake, setIntake] = useState(() => createEmptyIntakeData());
   const [error, setError] = useState('');
   const [isImporting, setIsImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState(0);
   const [importSuccess, setImportSuccess] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [generateProgress, setGenerateProgress] = useState(0);
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    if (!isImporting) return;
+    setImportProgress(15);
+    const t1 = setTimeout(() => setImportProgress((p) => (p < 42 ? 42 : p)), 450);
+    const t2 = setTimeout(() => setImportProgress((p) => (p < 74 ? 74 : p)), 1300);
+    const t3 = setTimeout(() => setImportProgress((p) => (p < 90 ? 90 : p)), 2600);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+    };
+  }, [isImporting]);
+
+  useEffect(() => {
+    if (!isGenerating) return;
+    setGenerateProgress(18);
+    const t1 = setTimeout(() => setGenerateProgress((p) => (p < 46 ? 46 : p)), 600);
+    const t2 = setTimeout(() => setGenerateProgress((p) => (p < 74 ? 74 : p)), 1800);
+    const t3 = setTimeout(() => setGenerateProgress((p) => (p < 91 ? 91 : p)), 3500);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+    };
+  }, [isGenerating]);
 
   const [generatedResult, setGeneratedResult] = useState(null); // { resume, atsReport }
   const [missingPopup, setMissingPopup] = useState({
@@ -301,6 +329,7 @@ export default function OnboardingGate() {
     setIsImporting(true);
     try {
       const result = await importResumePdf(file);
+      setImportProgress(95);
       const mergedIntake = {
         ...result.intake,
         personal: {
@@ -313,8 +342,21 @@ export default function OnboardingGate() {
         },
       };
       setIntake(mergedIntake);
+      syncStudentFromIntake(mergedIntake);
+      try {
+        localStorage.setItem(STORAGE_KEYS.INTAKE, JSON.stringify(mergedIntake));
+        await apiFetch('/api/student/profile', {
+          method: 'POST',
+          body: JSON.stringify({ intake: mergedIntake }),
+        });
+      } catch {
+        // non-blocking sync
+      }
+      setImportProgress(100);
       setImportSuccess(true);
-      addToast('Resume imported. Review your details below.', { type: 'success' });
+      addToast('Resume extracted & synced! Set Target Role to generate your ATS resume.', {
+        type: 'success',
+      });
     } catch (err) {
       setError(err?.message || 'Could not read this PDF. Please enter your details manually.');
     } finally {
@@ -457,6 +499,7 @@ export default function OnboardingGate() {
         incrementResumesGenerated();
       }
 
+      setGenerateProgress(100);
       setGeneratedResult({ resume, atsReport });
       setStage('result');
 
@@ -707,10 +750,51 @@ export default function OnboardingGate() {
                     </button>
                   </div>
 
-                  {importSuccess && (
-                    <div className="p-2.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      <span>Resume extracted. Review your answers across steps and generate.</span>
+                  {isImporting && (
+                    <div className="p-3 rounded-lg border border-[#0A66C2]/30 bg-[#0A66C2]/[0.05] space-y-2">
+                      <div className="flex items-center justify-between text-xs font-semibold text-[#0A66C2]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>
+                            {importProgress < 35
+                              ? 'Reading PDF file...'
+                              : importProgress < 70
+                                ? 'Extracting text, LinkedIn & GitHub hyperlinks...'
+                                : importProgress < 92
+                                  ? 'Structuring resume fields with AI...'
+                                  : 'Syncing extracted profile...'}
+                          </span>
+                        </span>
+                        <span>{importProgress}%</span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-[#e4e4e7] dark:bg-[#27272a] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[#0A66C2] transition-all duration-300"
+                          style={{ width: `${importProgress}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {importSuccess && !isImporting && (
+                    <div className="p-2.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-400 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>
+                          Resume extracted &amp; synced ({intake.skills.technical.length} skills,{' '}
+                          {intake.projects.filter((p) => p.title).length} projects). Review or generate directly.
+                        </span>
+                      </div>
+                      {!validateFullIntake(intake) && (
+                        <button
+                          type="button"
+                          onClick={handleGenerateResume}
+                          disabled={isGenerating}
+                          className="px-2.5 py-1 rounded bg-[#057642] text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          Generate Now
+                        </button>
+                      )}
                     </div>
                   )}
 
@@ -754,6 +838,26 @@ export default function OnboardingGate() {
                         placeholder="Enter your target job role"
                         className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
                       />
+                      {!intake.target.role.trim() && (
+                        <div className="flex flex-wrap gap-1 mt-1.5">
+                          {[
+                            'Full Stack Developer',
+                            'Software Development Engineer',
+                            'Frontend Developer',
+                            'Backend Developer',
+                            'Data Analyst',
+                          ].map((roleOpt) => (
+                            <button
+                              key={roleOpt}
+                              type="button"
+                              onClick={() => updateTarget('role', roleOpt)}
+                              className="px-2 py-0.5 rounded-full border border-[#e4e4e7] dark:border-[#27272a] hover:border-[#0A66C2] text-[10px] font-medium text-[#71717a] hover:text-[#0A66C2] cursor-pointer"
+                            >
+                              + {roleOpt}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1072,6 +1176,32 @@ export default function OnboardingGate() {
               )}
 
               {/* FOOTER */}
+              {isGenerating && (
+                <div className="p-3 rounded-lg border border-[#0A66C2]/30 bg-[#0A66C2]/[0.05] space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-[#0A66C2]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>
+                        {generateProgress < 40
+                          ? 'Analyzing your skills & projects...'
+                          : generateProgress < 72
+                            ? 'Tailoring ATS-ready resume...'
+                            : generateProgress < 92
+                              ? 'Calculating ATS score & optimizing...'
+                              : 'Saving resume to your profile...'}
+                      </span>
+                    </span>
+                    <span>{generateProgress}%</span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-[#e4e4e7] dark:bg-[#27272a] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#0A66C2] transition-all duration-300"
+                      style={{ width: `${generateProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
               {error && (
                 <div className="p-2.5 rounded-md bg-red-500/10 border border-red-500/30 text-xs text-red-600 dark:text-red-400 flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
