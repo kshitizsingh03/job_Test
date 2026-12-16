@@ -331,7 +331,7 @@ export default function CareerAimAndTestCard({
               <p className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">{activeRoadmap.summaryMessage}</p>
               {activeRoadmap.needsUpskilling && (
                 <a
-                  href="https://skillflowlearning.com"
+                  href="https://www.skillflowlearning.in/"
                   target="_blank"
                   rel="noreferrer"
                   className="px-3 py-1.5 rounded-[6px] bg-[#0A66C2]/10 text-[#0A66C2] dark:text-[#378FE9] text-xs font-semibold inline-flex items-center gap-1"

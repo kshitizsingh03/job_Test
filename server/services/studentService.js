@@ -284,16 +284,31 @@ export async function getStudentDashboardState(userId) {
           dailyRegenCount: 0,
         },
     gapReport: latestGapRow
-      ? {
-          id: latestGapRow.id,
-          aimRole: latestGapRow.aim_role,
-          readinessScore: latestGapRow.readiness_score,
-          readinessExplanation: latestGapRow.readiness_explanation,
-          ...asJson(latestGapRow.report_json, {}),
-          model: latestGapRow.model,
-          tokensUsed: latestGapRow.tokens_used,
-          createdAt: latestGapRow.created_at,
-        }
+      ? (() => {
+          const parsedReport = asJson(latestGapRow.report_json, {});
+          const enrichedSf =
+            parsedReport?.skillFlowSuggestion?.recommended && !parsedReport?.skillFlowSuggestion?.courseTitle
+              ? recommendSkillFlowCourse({
+                  aimRole: latestGapRow.aim_role,
+                  missingSkills: parsedReport.missingSkills || [],
+                  projectIdeas: parsedReport.missingExperienceOrProjects?.projectIdeas || [],
+                  missingCertifications:
+                    parsedReport.missingExperienceOrProjects?.missingCertifications || [],
+                  existingReason: parsedReport.skillFlowSuggestion?.reason || '',
+                })
+              : parsedReport?.skillFlowSuggestion || null;
+          return {
+            id: latestGapRow.id,
+            aimRole: latestGapRow.aim_role,
+            readinessScore: latestGapRow.readiness_score,
+            readinessExplanation: latestGapRow.readiness_explanation,
+            ...parsedReport,
+            ...(enrichedSf ? { skillFlowSuggestion: enrichedSf } : {}),
+            model: latestGapRow.model,
+            tokensUsed: latestGapRow.tokens_used,
+            createdAt: latestGapRow.created_at,
+          };
+        })()
       : null,
     weeklyProgress,
     notifications,
@@ -1478,6 +1493,131 @@ export async function suggestAimRoles(userId, { intake = null, resume = null } =
   }
 }
 
+const SKILLFLOW_URL = 'https://www.skillflowlearning.in/';
+
+const SKILLFLOW_COURSES = [
+  {
+    title: 'Web Development',
+    keywords: [
+      'web', 'frontend', 'front-end', 'backend', 'back-end', 'full stack', 'fullstack',
+      'react', 'node', 'javascript', 'typescript', 'html', 'css', 'sql', 'api', 'rest',
+      'software developer', 'software engineer', 'sde', 'express', 'next',
+    ],
+    focus: 'Front-end (HTML, CSS, JavaScript, React) to back-end databases, APIs, and live major projects',
+  },
+  {
+    title: 'Data Analytics',
+    keywords: ['data analyst', 'business analyst', 'analytics', 'power bi', 'tableau', 'excel', 'sql', 'reporting'],
+    focus: 'SQL, Excel, Python analysis, dashboards, and portfolio analytics projects',
+  },
+  {
+    title: 'Artificial Intelligence & Data Science',
+    keywords: ['data scientist', 'data science', 'ai engineer', 'genai', 'llm', 'nlp', 'artificial intelligence'],
+    focus: 'Python, statistics, applied data science, AI modeling, and end-to-end capstone projects',
+  },
+  {
+    title: 'Machine Learning',
+    keywords: ['machine learning', 'ml engineer', 'deep learning', 'computer vision', 'pytorch', 'tensorflow', 'scikit'],
+    focus: 'Supervised/unsupervised ML pipelines, model tuning, and real-world ML projects',
+  },
+  {
+    title: 'Cloud Computing & Cyber Security',
+    keywords: ['cloud', 'devops', 'aws', 'azure', 'gcp', 'docker', 'kubernetes', 'cyber', 'security', 'soc', 'linux'],
+    focus: 'Cloud infrastructure, containers, networking, and security fundamentals with guided labs',
+  },
+  {
+    title: 'App Development',
+    keywords: ['app developer', 'mobile', 'android', 'ios', 'flutter', 'react native', 'kotlin', 'swift'],
+    focus: 'Cross-platform/mobile app architecture, APIs, and deployable project builds',
+  },
+  {
+    title: 'UI/UX Designing',
+    keywords: ['ui/ux', 'ui ux', 'ux', 'ui designer', 'product designer', 'figma', 'wireframe', 'prototype'],
+    focus: 'User research, wireframing, interactive prototyping, and portfolio case studies',
+  },
+  {
+    title: 'Internet of Things (IoT) & Robotics',
+    keywords: ['iot', 'embedded', 'robotics', 'arduino', 'raspberry', 'firmware', 'microcontroller', 'ece'],
+    focus: 'Sensors, embedded microcontrollers, IoT protocols, and hardware-software projects',
+  },
+  {
+    title: 'VLSI',
+    keywords: ['vlsi', 'verilog', 'asic', 'fpga', 'rtl', 'digital design', 'semiconductor'],
+    focus: 'Digital logic, RTL coding workflows, verification, and core semiconductor projects',
+  },
+  {
+    title: 'AutoCAD',
+    keywords: ['autocad', 'mechanical', 'civil', 'cad', 'drafting', 'solidworks'],
+    focus: '2D/3D CAD drafting, modeling workflows, and engineering design projects',
+  },
+  {
+    title: 'Human Resources & Finance',
+    keywords: ['hr', 'human resources', 'finance', 'financial', 'recruiter', 'accounting', 'talent'],
+    focus: 'People operations, talent workflows, and applied financial analysis projects',
+  },
+];
+
+function recommendSkillFlowCourse({
+  aimRole = '',
+  missingSkills = [],
+  projectIdeas = [],
+  missingCertifications = [],
+  existingReason = '',
+}) {
+  const hasRealGap =
+    missingSkills.length > 0 || missingCertifications.length > 0 || projectIdeas.length > 0;
+  if (!hasRealGap) {
+    return {
+      recommended: false,
+      courseTitle: '',
+      url: '',
+      reason: '',
+      coveredGaps: [],
+      highlights: '',
+    };
+  }
+
+  const aimLower = String(aimRole || '').toLowerCase();
+  const missingNames = missingSkills.map((m) => String(m?.skill || m || '').trim()).filter(Boolean);
+  const gapText = [
+    ...missingNames,
+    ...projectIdeas.map((p) => `${p.title} ${(p.tools || []).join(' ')}`),
+    ...missingCertifications,
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  let best = SKILLFLOW_COURSES[0];
+  let bestScore = -1;
+  for (const course of SKILLFLOW_COURSES) {
+    let score = 0;
+    for (const kw of course.keywords) {
+      if (aimLower.includes(kw)) score += 4;
+      if (gapText.includes(kw)) score += 2;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = course;
+    }
+  }
+
+  const coveredGaps = missingNames.slice(0, 4);
+  const cleanExisting = String(existingReason || '').trim();
+  const fallbackReason =
+    coveredGaps.length > 0
+      ? `SkillFlow's ${best.title} program covers missing ${aimRole} gaps (${coveredGaps.join(', ')}) through ${best.focus.toLowerCase()}.`
+      : `SkillFlow's ${best.title} program helps add hands-on projects and a verifiable certificate for ${aimRole}.`;
+
+  return {
+    recommended: true,
+    courseTitle: best.title,
+    url: SKILLFLOW_URL,
+    reason: cleanExisting || fallbackReason,
+    coveredGaps,
+    highlights: 'Mentor-led hybrid classes • Minor & Major real-world projects • Verifiable certificate',
+  };
+}
+
 function normalizeGapReportPayload(parsed, aimRole, hasResume, atsReport) {
   const readinessScore = Math.min(
     100,
@@ -1525,12 +1665,23 @@ function normalizeGapReportPayload(parsed, aimRole, hasResume, atsReport) {
     : [];
 
   const rawSf = parsed?.skillFlowSuggestion;
-  const hasRealGap =
-    missingSkills.length > 0 || missingCertifications.length > 0 || projectIdeas.length > 0;
   const skillFlowSuggestion =
-    hasRealGap && rawSf && rawSf.recommended !== false && String(rawSf.reason || '').trim()
-      ? { recommended: true, reason: String(rawSf.reason).trim() }
-      : { recommended: false, reason: '' };
+    rawSf && rawSf.recommended === false && !(missingSkills.length || projectIdeas.length || missingCertifications.length)
+      ? {
+          recommended: false,
+          courseTitle: '',
+          url: '',
+          reason: '',
+          coveredGaps: [],
+          highlights: '',
+        }
+      : recommendSkillFlowCourse({
+          aimRole,
+          missingSkills,
+          projectIdeas,
+          missingCertifications,
+          existingReason: rawSf?.recommended === false ? '' : String(rawSf?.reason || '').trim(),
+        });
 
   const rawPlan = Array.isArray(parsed?.weeklyPlan) ? parsed.weeklyPlan : [];
   const weeklyPlan = [1, 2, 3, 4].map((wk) => {

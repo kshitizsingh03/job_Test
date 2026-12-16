@@ -1042,7 +1042,7 @@ export default function ResumePage() {
                       </strong>
                     </p>
                     <a
-                      href="https://skillflowlearning.com"
+                      href="https://www.skillflowlearning.in/"
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-[#0A66C2] text-white text-xs font-semibold hover:bg-[#004182]"

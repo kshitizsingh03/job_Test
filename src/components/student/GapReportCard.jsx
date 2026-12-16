@@ -10,6 +10,7 @@ import {
   FileWarning,
   Loader2,
   Sparkles,
+  ExternalLink,
   X,
 } from 'lucide-react';
 import { apiFetch } from '../../services/apiClient.js';
@@ -286,21 +287,59 @@ export default function GapReportCard({ aimProfile, gapReport, onUpdated }) {
         </div>
       )}
 
-      {/* Single soft SkillFlow suggestion only when a real gap fits */}
+      {/* Single soft SkillFlow course recommendation only when a real gap fits */}
       {skillFlow?.recommended && skillFlow?.reason && (
-        <div className="p-3 rounded-[8px] border border-[#0A66C2]/25 bg-[#0A66C2]/[0.04] flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-[#191919] dark:text-[#E9ECEF]">
-            <BookOpen className="w-3.5 h-3.5 inline mr-1.5 text-[#0A66C2]" />
+        <div className="p-4 rounded-[10px] border border-[#0A66C2]/25 bg-[#0A66C2]/[0.04] space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-[#0A66C2] shrink-0" />
+              <span className="text-xs font-bold text-[#191919] dark:text-[#E9ECEF]">
+                Recommended SkillFlow Course
+                {skillFlow.courseTitle ? `: ${skillFlow.courseTitle}` : ''}
+              </span>
+            </div>
+            {skillFlow.courseTitle && (
+              <span className="px-2 py-0.5 rounded-full bg-[#0A66C2]/10 text-[#0A66C2] dark:text-[#378FE9] text-[10px] font-semibold">
+                Matches your gaps
+              </span>
+            )}
+          </div>
+
+          <p className="text-xs text-[#191919] dark:text-[#E9ECEF] leading-relaxed">
             {skillFlow.reason}
-          </span>
-          <a
-            href="https://skillflowlearning.com"
-            target="_blank"
-            rel="noreferrer"
-            className="text-xs font-semibold text-[#0A66C2] hover:underline shrink-0"
-          >
-            Explore SkillFlow Learning
-          </a>
+          </p>
+
+          {Array.isArray(skillFlow.coveredGaps) && skillFlow.coveredGaps.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-[#65676B] dark:text-[#9AA0A6]">
+                Covers:
+              </span>
+              {skillFlow.coveredGaps.map((gap) => (
+                <span
+                  key={gap}
+                  className="px-2 py-0.5 rounded-full bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] text-[11px] font-medium text-[#191919] dark:text-[#E9ECEF]"
+                >
+                  {gap}
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <span className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
+              {skillFlow.highlights ||
+                'Mentor-led hybrid classes • Real-world projects • Verifiable certificate'}
+            </span>
+            <a
+              href={skillFlow.url || 'https://www.skillflowlearning.in/'}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-semibold transition-colors shrink-0"
+            >
+              <span>Explore {skillFlow.courseTitle || 'SkillFlow Learning'}</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
         </div>
       )}
 
