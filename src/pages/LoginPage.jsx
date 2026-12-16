@@ -1,20 +1,19 @@
 import React from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { Component as ProSignInAnimation } from '@/components/ui/pro-sign-in-animation';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
+import { SmokeLogin } from '@/components/ui/smoke-login';
 import { useApp } from '../context/AppContext.jsx';
 
 export default function LoginPage() {
   const {
     loginWithPassword,
     registerWithPassword,
-    completeGoogleLogin,
     googleClientId,
   } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
   const urlError = new URLSearchParams(location.search).get('error') || '';
 
-  const handleLogin = async ({ email, password, name, mode }) => {
+  const handleSubmit = async ({ email, password, name, mode }) => {
     if (mode === 'signup') {
       await registerWithPassword({ email, password, name });
     } else {
@@ -23,20 +22,36 @@ export default function LoginPage() {
     navigate('/', { replace: true });
   };
 
-  const handleGoogleSuccess = async (data) => {
-    await completeGoogleLogin(data);
-    navigate('/', { replace: true });
+  const handleProviderSignIn = async (provider) => {
+    if (provider !== 'google') return;
+    if (!googleClientId) {
+      throw new Error('Google Sign-In is not configured yet (GOOGLE_CLIENT_ID missing on server).');
+    }
+    window.location.assign('/api/auth/google/start?portal=student');
   };
 
   return (
-    <ProSignInAnimation
-      onLogin={handleLogin}
-      onGoogleSuccess={handleGoogleSuccess}
-      googleClientId={googleClientId}
+    <SmokeLogin
+      brand="JobReady"
+      headline="Build proof. Get shortlisted."
+      tagline="Personal AI Mentor, Gap Report & 4-week placement roadmap."
+      title="Welcome back"
+      subtitle="Sign in to pick up where you left off."
+      onSubmit={handleSubmit}
+      onProviderSignIn={handleProviderSignIn}
+      allowSignUpToggle
+      showAppleProvider={false}
+      googleLabel="Continue with Google"
       externalError={urlError}
-      brandName="JobReady"
-      subtitle="Sign in to launch your ATS resume, skill test & placement portal."
-      footerTagline="JobReady Portal • SkillFlow Learning"
+      defaultTheme="dark"
+      footer={
+        <span>
+          JobReady Portal • SkillFlow Learning &nbsp;·&nbsp;{' '}
+          <Link to="/admin/login" className="underline underline-offset-4 hover:opacity-80">
+            Admin Login
+          </Link>
+        </span>
+      }
     />
   );
 }

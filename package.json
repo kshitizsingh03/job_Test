@@ -20,6 +20,7 @@
     "framer-motion": "^15.0.2",
     "google-auth-library": "^11.4.1",
     "lucide-react": "^0.468.0",
+    "motion": "^15.0.3",
     "pdfjs-dist": "^6.5.438",
     "pg": "^8.16.3",
     "react": "^19.0.0",
