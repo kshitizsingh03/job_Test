@@ -542,3 +542,225 @@ export async function testLlmConnection() {
     usage: result.usage,
   };
 }
+
+/**
+ * Repairs common LLM JSON formatting glitches (control chars inside strings,
+ * unescaped inner quotes, trailing commas, missing commas between lines/items,
+ * or unclosed trailing brackets) without altering valid JSON strings.
+ */
+function repairMalformedJson(rawSlice) {
+  // Pass 1: fix unescaped control characters & unescaped double quotes inside strings
+  let sanitized = '';
+  let inString = false;
+  let escape = false;
+  for (let i = 0; i < rawSlice.length; i++) {
+    const ch = rawSlice[i];
+    if (inString) {
+      if (escape) {
+        sanitized += ch;
+        escape = false;
+      } else if (ch === '\\') {
+        sanitized += ch;
+        escape = true;
+      } else if (ch === '"') {
+        let j = i + 1;
+        while (j < rawSlice.length && (rawSlice[j] === ' ' || rawSlice[j] === '\t' || rawSlice[j] === '\r' || rawSlice[j] === '\n')) {
+          j++;
+        }
+        const nextCh = rawSlice[j];
+        const between = rawSlice.slice(i + 1, j);
+        const missingCommaNext =
+          between.includes('\n') && (nextCh === '"' || nextCh === '{' || nextCh === '[' || nextCh === '}' || nextCh === ']');
+        if (
+          j >= rawSlice.length ||
+          nextCh === ':' ||
+          nextCh === ',' ||
+          nextCh === '}' ||
+          nextCh === ']' ||
+          missingCommaNext
+        ) {
+          sanitized += '"';
+          inString = false;
+        } else {
+          sanitized += '\\"';
+        }
+      } else if (ch === '\n') {
+        sanitized += '\\n';
+      } else if (ch === '\r') {
+        sanitized += '\\r';
+      } else if (ch === '\t') {
+        sanitized += '\\t';
+      } else if (ch.charCodeAt(0) < 32) {
+        sanitized += ' ';
+      } else {
+        sanitized += ch;
+      }
+    } else {
+      if (ch === '"') inString = true;
+      sanitized += ch;
+    }
+  }
+  if (inString) {
+    if (escape) sanitized += '\\';
+    sanitized += '"';
+  }
+
+  // Pass 2: insert missing commas after complete values followed by newline + next property/element
+  let withCommas = '';
+  inString = false;
+  escape = false;
+  let lastMeaningful = ''; // '', 'value', 'punct'
+  let seenNewlineSinceToken = false;
+  const stack = [];
+
+  for (let i = 0; i < sanitized.length; i++) {
+    const ch = sanitized[i];
+    if (inString) {
+      withCommas += ch;
+      if (escape) {
+        escape = false;
+      } else if (ch === '\\') {
+        escape = true;
+      } else if (ch === '"') {
+        inString = false;
+        lastMeaningful = 'value';
+        seenNewlineSinceToken = false;
+      }
+      continue;
+    }
+
+    if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
+      if (ch === '\n') seenNewlineSinceToken = true;
+      withCommas += ch;
+      continue;
+    }
+
+    if (
+      lastMeaningful === 'value' &&
+      seenNewlineSinceToken &&
+      (ch === '"' || ch === '{' || ch === '[' || ch === '-' || (ch >= '0' && ch <= '9') || ch === 't' || ch === 'f' || ch === 'n')
+    ) {
+      withCommas += ',';
+    }
+
+    if (ch === '"') {
+      inString = true;
+      seenNewlineSinceToken = false;
+      withCommas += ch;
+      continue;
+    }
+
+    if (ch === '{' || ch === '[') {
+      stack.push(ch === '{' ? '}' : ']');
+      lastMeaningful = 'punct';
+      seenNewlineSinceToken = false;
+      withCommas += ch;
+      continue;
+    }
+
+    if (ch === '}' || ch === ']') {
+      if (stack.length > 0) stack.pop();
+      lastMeaningful = 'value';
+      seenNewlineSinceToken = false;
+      withCommas += ch;
+      continue;
+    }
+
+    if (ch === ',' || ch === ':') {
+      lastMeaningful = 'punct';
+      seenNewlineSinceToken = false;
+      withCommas += ch;
+      continue;
+    }
+
+    // Literal token (number, true, false, null)
+    const rest = sanitized.slice(i);
+    const litMatch = rest.match(/^(?:true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/);
+    if (litMatch) {
+      withCommas += litMatch[0];
+      i += litMatch[0].length - 1;
+      lastMeaningful = 'value';
+      seenNewlineSinceToken = false;
+      continue;
+    }
+
+    withCommas += ch;
+  }
+
+  // Pass 3: strip trailing commas outside strings
+  let finalOut = '';
+  inString = false;
+  escape = false;
+  for (let i = 0; i < withCommas.length; i++) {
+    const ch = withCommas[i];
+    if (inString) {
+      finalOut += ch;
+      if (escape) escape = false;
+      else if (ch === '\\') escape = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      finalOut += ch;
+      continue;
+    }
+    if (ch === ',') {
+      let j = i + 1;
+      while (j < withCommas.length && /\s/.test(withCommas[j])) j++;
+      if (j >= withCommas.length || withCommas[j] === '}' || withCommas[j] === ']') {
+        continue;
+      }
+    }
+    finalOut += ch;
+  }
+
+  // Balance any unclosed containers if truncated mid-stream
+  while (stack.length > 0) {
+    finalOut += stack.pop();
+  }
+
+  return finalOut;
+}
+
+/**
+ * Strips markdown fences, slices outermost JSON object, repairs common LLM syntax glitches,
+ * and throws an ApiError(502) if unparseable.
+ */
+export function parseLlmJsonSafely(rawText) {
+  let cleaned = String(rawText || '')
+    .replace(/^\uFEFF/, '')
+    .trim();
+  cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    // Extract object substring even if missing closing brace
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    const candidates = [];
+    if (start !== -1 && end > start) {
+      candidates.push(cleaned.slice(start, end + 1));
+    }
+    if (start !== -1) {
+      candidates.push(cleaned.slice(start));
+    } else {
+      candidates.push(cleaned);
+    }
+
+    for (const candidate of candidates) {
+      try {
+        return JSON.parse(candidate);
+      } catch {
+        try {
+          return JSON.parse(repairMalformedJson(candidate));
+        } catch {
+          // try next candidate
+        }
+      }
+    }
+
+    throw new ApiError(502, 'AI returned malformed JSON. Please retry.');
+  }
+}

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { newId, query, queryAll, queryOne } from '../db.js';
-import { ApiError, callLlm, getLlmConfig } from '../lib/llm.js';
+import { ApiError, callLlm, getLlmConfig, parseLlmJsonSafely } from '../lib/llm.js';
 import { scoreResume } from '../atsScorer.js';
 
 function asJson(val, fallback = null) {
@@ -14,18 +14,7 @@ function asJson(val, fallback = null) {
 }
 
 function parseLlmJson(rawText) {
-  let cleaned = String(rawText || '').trim();
-  cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    const start = cleaned.indexOf('{');
-    const end = cleaned.lastIndexOf('}');
-    if (start !== -1 && end > start) {
-      return JSON.parse(cleaned.slice(start, end + 1));
-    }
-    throw new Error('Malformed JSON from AI');
-  }
+  return parseLlmJsonSafely(rawText);
 }
 
 function accumulateTokens(existingJson, delta = {}) {
@@ -1745,17 +1734,38 @@ Return strictly valid JSON:
     { "weekNumber": 4, "weekLabel": "Week 4: Interview & Application Prep", "tasks": ["Task 1", "Task 2", "Task 3"] }
   ]
 }`,
-      maxTokens: 1300,
+      maxTokens: 1950,
       temperature: 0.1,
       tier: 'smart',
     });
 
-    const parsed = parseLlmJson(llmOut.text);
-    normalized = normalizeGapReportPayload(parsed, cleanAim, hasResume, atsReport);
-    modelUsed = llmOut.model;
-    tokensUsed = llmOut.usage?.totalTokens || 0;
+    let parsed;
+    let totalUsage = { ...(llmOut.usage || { inputTokens: 0, outputTokens: 0, totalTokens: 0 }) };
+    let usedModel = llmOut.model;
+    try {
+      parsed = parseLlmJson(llmOut.text);
+    } catch {
+      const retryOut = await callLlm({
+        systemPrompt: 'Fix the malformed JSON below and return ONLY valid JSON matching the exact schema. Never add markdown or commentary.',
+        userPrompt: String(llmOut.text || '').slice(0, 6000),
+        maxTokens: 1950,
+        temperature: 0,
+        tier: 'smart',
+      });
+      usedModel = retryOut.model || usedModel;
+      totalUsage = {
+        inputTokens: (totalUsage.inputTokens || 0) + (retryOut.usage?.inputTokens || 0),
+        outputTokens: (totalUsage.outputTokens || 0) + (retryOut.usage?.outputTokens || 0),
+        totalTokens: (totalUsage.totalTokens || 0) + (retryOut.usage?.totalTokens || 0),
+      };
+      parsed = parseLlmJson(retryOut.text);
+    }
 
-    const nextTokens = accumulateTokens(profile?.token_usage_json, llmOut.usage);
+    normalized = normalizeGapReportPayload(parsed, cleanAim, hasResume, atsReport);
+    modelUsed = usedModel;
+    tokensUsed = totalUsage.totalTokens || 0;
+
+    const nextTokens = accumulateTokens(profile?.token_usage_json, totalUsage);
     await query('UPDATE student_profiles SET token_usage_json = $1::jsonb WHERE user_id = $2', [
       JSON.stringify(nextTokens),
       userId,

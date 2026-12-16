@@ -1,5 +1,5 @@
 import { newId, query, queryAll, queryOne } from '../db.js';
-import { ApiError, callLlm } from '../lib/llm.js';
+import { ApiError, callLlm, parseLlmJsonSafely } from '../lib/llm.js';
 
 const ADZUNA_TIMEOUT_MS = 15_000;
 const SEARCH_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours for real results
@@ -54,18 +54,7 @@ function asJson(val, fallback = null) {
 }
 
 function parseLlmJson(rawText) {
-  let cleaned = String(rawText || '').trim();
-  cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    const start = cleaned.indexOf('{');
-    const end = cleaned.lastIndexOf('}');
-    if (start !== -1 && end > start) {
-      return JSON.parse(cleaned.slice(start, end + 1));
-    }
-    throw new Error('Malformed JSON');
-  }
+  return parseLlmJsonSafely(rawText);
 }
 
 function formatAdzunaSalary(item) {

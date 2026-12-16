@@ -5,7 +5,7 @@ import {
   MAX_FALLBACK_PAGES,
   MAX_PDF_BYTES,
 } from './pdfExtractor.js';
-import { ApiError, callLlm, emptyUsage, getLlmConfig, recordLlmUsageLog } from './lib/llm.js';
+import { ApiError, callLlm, emptyUsage, getLlmConfig, parseLlmJsonSafely, recordLlmUsageLog } from './lib/llm.js';
 import { query, queryOne } from './db.js';
 
 export { ApiError };
@@ -64,19 +64,7 @@ export function checkRateLimit(userKey) {
  * Strips markdown fences and parses JSON safely.
  */
 function parseJsonSafely(rawText) {
-  let cleaned = String(rawText || '').trim();
-  cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    const firstBrace = cleaned.indexOf('{');
-    const lastBrace = cleaned.lastIndexOf('}');
-    if (firstBrace !== -1 && lastBrace > firstBrace) {
-      return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
-    }
-    throw new Error('Malformed JSON');
-  }
+  return parseLlmJsonSafely(rawText);
 }
 
 const VALID_HEADINGS = new Set([
