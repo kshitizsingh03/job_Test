@@ -48,6 +48,26 @@ const STORAGE_KEYS = {
   INTAKE: 'jobready_resume_intake_v3',
 };
 
+const LOCAL_RESUME_STORAGE_KEYS = [
+  'jobready_resume_intake_v3',
+  'jobready_resume_intake_v2',
+  'jobready_resume_intake_v1',
+  'jobready_resume_versions_v2',
+  'jobready_resume_versions_v1',
+  'jobready_resume_active_version_v2',
+  'jobready_resume_active_version_v1',
+];
+
+function clearLocalResumeDrafts() {
+  try {
+    for (const k of LOCAL_RESUME_STORAGE_KEYS) {
+      localStorage.removeItem(k);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function readStoredCount() {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.RESUMES_GENERATED);
@@ -292,7 +312,11 @@ export function AppProvider({ children }) {
             const dash = await refreshStudentData();
             if (!active) return;
             // Returning students who already have a saved resume skip straight to dashboard
-            setOnboardingDone(Boolean(dash?.profile?.resume || dash?.profile?.intake?.personal?.name));
+            const hasProgress = Boolean(dash?.profile?.resume || dash?.profile?.intake?.personal?.name);
+            if (!hasProgress) {
+              clearLocalResumeDrafts();
+            }
+            setOnboardingDone(hasProgress);
           } else {
             setOnboardingDone(true);
           }
@@ -317,6 +341,9 @@ export function AppProvider({ children }) {
       if (user?.role === 'student') {
         const dash = await refreshStudentData();
         const hasProgress = Boolean(dash?.profile?.resume || dash?.profile?.intake?.personal?.name);
+        if (!hasProgress) {
+          clearLocalResumeDrafts();
+        }
         setOnboardingDone(hasProgress);
         addToast(`Signed in as ${user.email}`, { type: 'success' });
         return { user, hasProgress };
@@ -381,6 +408,7 @@ export function AppProvider({ children }) {
     setAtsScore(null);
     setAppliedJobs({});
     setCsrfToken('');
+    clearLocalResumeDrafts();
     addToast('Signed out');
   }, [addToast]);
 
