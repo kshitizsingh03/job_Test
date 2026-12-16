@@ -29,8 +29,22 @@ async function getAllStudentRows() {
   const appCounts = await queryAll(
     'SELECT user_id, COUNT(*)::int AS cnt FROM job_applications GROUP BY user_id'
   );
+  const aimProfiles = await queryAll('SELECT * FROM aim_profiles');
+  const latestGaps = await queryAll(
+    'SELECT DISTINCT ON (user_id) user_id, aim_role, readiness_score FROM gap_reports ORDER BY user_id, created_at DESC'
+  );
+  const goalStats = await queryAll(
+    `SELECT user_id,
+            COUNT(*)::int AS total_cnt,
+            SUM(CASE WHEN completed THEN 1 ELSE 0 END)::int AS done_cnt
+     FROM weekly_goals
+     GROUP BY user_id`
+  );
 
   const profilesByUser = new Map(profiles.map((p) => [p.user_id, p]));
+  const aimsByUser = new Map(aimProfiles.map((a) => [a.user_id, a]));
+  const gapsByUser = new Map(latestGaps.map((g) => [g.user_id, g]));
+  const goalsByUser = new Map(goalStats.map((g) => [g.user_id, g]));
 
   const latestTestByUser = new Map();
   for (const attempt of attempts) {
@@ -43,6 +57,9 @@ async function getAllStudentRows() {
 
   return users.map((u) => {
     const profile = profilesByUser.get(u.id);
+    const aimProf = aimsByUser.get(u.id);
+    const gapRow = gapsByUser.get(u.id);
+    const goalStat = goalsByUser.get(u.id);
     const intake = asJson(profile?.intake_json, null);
     const resume = asJson(profile?.resume_json, null);
     const test = latestTestByUser.get(u.id);
@@ -53,6 +70,11 @@ async function getAllStudentRows() {
     if (resume?.summary?.trim()) resumeStatus = 'Built';
     else if (intake?.personal?.name?.trim()) resumeStatus = 'Intake filled';
 
+    const weeklyProgressPct =
+      goalStat && goalStat.total_cnt > 0
+        ? Math.round((Number(goalStat.done_cnt || 0) / Number(goalStat.total_cnt)) * 100)
+        : 0;
+
     return {
       id: u.id,
       name: u.name,
@@ -61,7 +83,9 @@ async function getAllStudentRows() {
       batch: u.batch || 'Batch 1 - Nov',
       resumeStatus,
       atsScore: typeof profile?.ats_score === 'number' ? profile.ats_score : null,
-      careerAim: profile?.career_aim || intake?.target?.role || '',
+      careerAim: aimProf?.aim_role || profile?.career_aim || intake?.target?.role || '',
+      readinessScore: typeof gapRow?.readiness_score === 'number' ? gapRow.readiness_score : null,
+      weeklyProgressPct,
       aimConfirmed: profile?.aim_confirmed === true,
       testScore: test ? test.score : null,
       jobsApplied: appsCount,
@@ -205,6 +229,20 @@ export async function getStudentDetailForAdmin(studentId) {
     'SELECT * FROM job_applications WHERE user_id = $1 ORDER BY created_at DESC',
     [studentId]
   );
+  const aimProf = await queryOne('SELECT * FROM aim_profiles WHERE user_id = $1', [studentId]);
+  const latestGap = await queryOne(
+    'SELECT * FROM gap_reports WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1',
+    [studentId]
+  );
+  const goalRow = await queryOne(
+    `SELECT COUNT(*)::int AS total_cnt, SUM(CASE WHEN completed THEN 1 ELSE 0 END)::int AS done_cnt
+     FROM weekly_goals WHERE user_id = $1`,
+    [studentId]
+  );
+  const weeklyProgressPct =
+    goalRow && goalRow.total_cnt > 0
+      ? Math.round((Number(goalRow.done_cnt || 0) / Number(goalRow.total_cnt)) * 100)
+      : 0;
 
   return {
     id: user.id,
@@ -219,7 +257,9 @@ export async function getStudentDetailForAdmin(studentId) {
     resume: asJson(profile?.resume_json, null),
     atsReport: asJson(profile?.ats_report_json, null),
     atsScore: profile?.ats_score ?? null,
-    careerAim: profile?.career_aim || '',
+    careerAim: aimProf?.aim_role || profile?.career_aim || '',
+    readinessScore: typeof latestGap?.readiness_score === 'number' ? latestGap.readiness_score : null,
+    weeklyProgressPct,
     aimConfirmed: profile?.aim_confirmed === true,
     skillRoadmap: asJson(profile?.skill_roadmap_json, null),
     tokenUsage: asJson(profile?.token_usage_json, {
@@ -357,6 +397,27 @@ export async function createAdminJob(actor, payload) {
     target: `${title} (${company})`,
     details: { jobId: id, batch },
   });
+
+  // Notify students belonging to the posted batch
+  const batchName = batch === 'batch2' ? 'Batch 2 - Dec' : 'Batch 1 - Nov';
+  const batchStudents = await queryAll(
+    "SELECT id FROM users WHERE role = 'student' AND active = true AND batch = $1",
+    [batchName]
+  );
+  for (const st of batchStudents) {
+    await query(
+      `INSERT INTO notifications (id, user_id, kind, title, body, route, dedupe_key, created_at)
+       VALUES ($1, $2, 'new_job', $3, $4, '/jobs', $5, $6)`,
+      [
+        newId(),
+        st.id,
+        `New Job in ${batchName}: ${title}`,
+        `${company} • ${location}`,
+        `job:${id}`,
+        now,
+      ]
+    );
+  }
 
   const row = await queryOne('SELECT * FROM job_posts WHERE id = $1', [id]);
   return mapAdminJob(row);
@@ -714,4 +775,45 @@ export async function deletePoster(actor, posterId) {
   });
 
   return { ok: true, deletedId: posterId };
+}
+
+/**
+ * Admin / super_admin sends an announcement notification to all students or a selected batch.
+ */
+export async function sendAdminAnnouncement(actor, { batch = 'all', title = '', body = '', route = '/' } = {}) {
+  const cleanTitle = String(title || '').trim();
+  const cleanBody = String(body || '').trim();
+  if (!cleanTitle) {
+    throw new ApiError(400, 'Announcement title is required.');
+  }
+
+  let targets;
+  if (batch === 'Batch 1 - Nov' || batch === 'Batch 2 - Dec') {
+    targets = await queryAll(
+      "SELECT id FROM users WHERE role = 'student' AND active = true AND batch = $1",
+      [batch]
+    );
+  } else {
+    targets = await queryAll("SELECT id FROM users WHERE role = 'student' AND active = true");
+  }
+
+  const nowIso = new Date().toISOString();
+  for (const st of targets) {
+    await query(
+      `INSERT INTO notifications (id, user_id, kind, title, body, route, created_at)
+       VALUES ($1, $2, 'announcement', $3, $4, $5, $6)`,
+      [newId(), st.id, cleanTitle, cleanBody, route || '/', nowIso]
+    );
+  }
+
+  await recordAuditLog({
+    actorUserId: actor.id,
+    actorEmail: actor.email,
+    actorRole: actor.role,
+    action: 'ANNOUNCEMENT_SENT',
+    target: cleanTitle,
+    details: { batch, recipientCount: targets.length },
+  });
+
+  return { ok: true, recipientCount: targets.length, title: cleanTitle, batch };
 }

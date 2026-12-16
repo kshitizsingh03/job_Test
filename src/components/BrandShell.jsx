@@ -16,14 +16,18 @@ import {
   ArrowRight,
   Crown,
   LogOut,
+  Sparkles,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.jsx';
+import { apiFetch } from '../services/apiClient.js';
 import PaywallModal from './resume/PaywallModal.jsx';
+import WelcomeMentorModal from './student/WelcomeMentorModal.jsx';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', icon: Home },
   { to: '/jobs', label: 'Jobs', icon: Briefcase },
   { to: '/resume', label: 'Resume', icon: FileText },
+  { to: '/mentor', label: 'AI Mentor', icon: Sparkles },
   { to: '/messages', label: 'Messages', icon: MessageSquare },
   { to: '/practice', label: 'Practice', icon: Code2 },
   { to: '/profile', label: 'Profile', icon: User },
@@ -49,6 +53,9 @@ export default function BrandShell({ children }) {
     openPaywall,
     closePaywall,
     logoutDummy,
+    authUser,
+    studentDashboard,
+    refreshStudentData,
   } = useApp();
 
   const [notifOpen, setNotifOpen] = useState(false);
@@ -332,7 +339,7 @@ export default function BrandShell({ children }) {
       {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white dark:bg-[#1B1F23] border-t border-[#E0DFDC] dark:border-[#2D3238] grid grid-cols-6 h-14"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white dark:bg-[#1B1F23] border-t border-[#E0DFDC] dark:border-[#2D3238] grid grid-cols-7 h-14"
       >
         {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
           <NavLink
@@ -395,6 +402,25 @@ export default function BrandShell({ children }) {
 
       {/* Global Subscription Paywall Modal */}
       <PaywallModal open={paywallOpen} reason={paywallReason} onClose={closePaywall} />
+
+      {/* One-time AI Mentor Welcome Popup on first dashboard visit */}
+      <WelcomeMentorModal
+        open={
+          authUser?.role === 'student' &&
+          Boolean(studentDashboard) &&
+          studentDashboard?.aimProfile?.welcomeSeen === false
+        }
+        studentName={student.name !== 'Student' ? student.name : ''}
+        aimRole={studentDashboard?.aimProfile?.aimRole || studentDashboard?.profile?.careerAim || ''}
+        onDismiss={async () => {
+          try {
+            await apiFetch('/api/student/welcome-seen', { method: 'POST', body: '{}' });
+            await refreshStudentData();
+          } catch {
+            // non-blocking
+          }
+        }}
+      />
     </div>
   );
 }

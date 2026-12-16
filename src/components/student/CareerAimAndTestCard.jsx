@@ -148,11 +148,11 @@ export default function CareerAimAndTestCard({
           <div className="flex items-center gap-2">
             <Target className="w-5 h-5 text-[#0A66C2]" />
             <div>
-              <h2 className="text-sm font-semibold">Smart AI Career Aim & Skill Roadmap</h2>
+              <h2 className="text-sm font-semibold">Smart AI Career Aim &amp; Skill Roadmap</h2>
               <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
-                {typeof atsScore === 'number'
-                  ? `Current ATS score: ${atsScore}/100`
-                  : 'Build or import your resume to unlock Career Aim'}
+                {careerAim
+                  ? `Current Aim: ${careerAim}`
+                  : 'Optional career aim check & quick practice test (never blocks dashboard access)'}
               </p>
             </div>
           </div>

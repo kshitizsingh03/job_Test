@@ -270,6 +270,18 @@ export function AppProvider({ children }) {
       }
       setAppliedJobs(appMap);
 
+      setNotifications(
+        (dash?.notifications || []).map((n) => ({
+          id: n.id,
+          kind: n.kind,
+          title: n.title,
+          detail: n.body || '',
+          route: n.route || '/',
+          unread: !n.readAt,
+          time: n.createdAt ? new Date(n.createdAt).toLocaleDateString() : 'Just now',
+        }))
+      );
+
       if (dash?.profile?.intake) {
         syncStudentFromIntake(dash.profile.intake, dash.user);
         try {
@@ -311,8 +323,13 @@ export function AppProvider({ children }) {
           if (me.user.role === 'student') {
             const dash = await refreshStudentData();
             if (!active) return;
-            // Returning students who already have a saved resume skip straight to dashboard
-            const hasProgress = Boolean(dash?.profile?.resume || dash?.profile?.intake?.personal?.name);
+            // Returning students who already completed onboarding (aim/gap report/resume) skip straight to dashboard
+            const hasProgress = Boolean(
+              dash?.aimProfile?.aimRole ||
+                dash?.gapReport ||
+                dash?.profile?.resume ||
+                dash?.profile?.intake?.personal?.name
+            );
             if (!hasProgress) {
               clearLocalResumeDrafts();
             }
@@ -340,7 +357,12 @@ export function AppProvider({ children }) {
       setAuthUser(user);
       if (user?.role === 'student') {
         const dash = await refreshStudentData();
-        const hasProgress = Boolean(dash?.profile?.resume || dash?.profile?.intake?.personal?.name);
+        const hasProgress = Boolean(
+          dash?.aimProfile?.aimRole ||
+            dash?.gapReport ||
+            dash?.profile?.resume ||
+            dash?.profile?.intake?.personal?.name
+        );
         if (!hasProgress) {
           clearLocalResumeDrafts();
         }
@@ -575,14 +597,27 @@ export function AppProvider({ children }) {
     });
   }, []);
 
-  const markAllNotificationsRead = useCallback(() => {
+  const markAllNotificationsRead = useCallback(async () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
+    try {
+      await apiFetch('/api/student/notifications/read-all', { method: 'POST', body: '{}' });
+    } catch {
+      // non-blocking
+    }
   }, []);
 
-  const markNotificationRead = useCallback((id) => {
+  const markNotificationRead = useCallback(async (id) => {
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, unread: false } : n))
     );
+    try {
+      await apiFetch('/api/student/notifications/read', {
+        method: 'POST',
+        body: JSON.stringify({ id }),
+      });
+    } catch {
+      // non-blocking
+    }
   }, []);
 
   const markConversationRead = useCallback((convId) => {

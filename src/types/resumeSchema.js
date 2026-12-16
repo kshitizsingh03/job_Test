@@ -169,12 +169,8 @@ export function validateIntakeStep(stepId, intake) {
     }
   }
   if (stepId === 'projects') {
-    const hasProj = intake.projects.some(
-      (p) => p.title?.trim() && p.techStack?.trim() && p.description?.trim()
-    );
-    if (!hasProj) {
-      return 'Add at least one project with Title, Tech Stack, and Description.';
-    }
+    // Projects are optional — if a student has not added projects, AI Mentor advises on what to build
+    return null;
   }
   return null;
 }
@@ -209,12 +205,6 @@ export function getMissingIntakeRequirements(intake) {
   }
   if ((intake?.skills?.technical?.length || 0) === 0) {
     missing.push({ stepId: 'skills', label: 'At least 1 Technical Skill' });
-  }
-  if (
-    !Array.isArray(intake?.projects) ||
-    !intake.projects.some((p) => p.title?.trim() && p.techStack?.trim() && p.description?.trim())
-  ) {
-    missing.push({ stepId: 'projects', label: 'At least 1 Project (Title, Stack & Description)' });
   }
 
   return missing;

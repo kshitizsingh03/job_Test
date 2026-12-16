@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Clock, MapPin, Briefcase, Search, CheckCircle2, Loader2, AlertCircle } from 'lucide-react';
+import { Clock, MapPin, Briefcase, Sparkles, CheckCircle2, Loader2, AlertCircle } from 'lucide-react';
 import { apiFetch } from '../../services/apiClient.js';
 
 export default function JobPreferencesCard({
@@ -30,13 +30,13 @@ export default function JobPreferencesCard({
   }, [initialRoles, initialLocations, requestedAt]);
 
   const remainingHoursText = (() => {
-    if (!activeRequestedAt) return 'Give us up to 12 hours to match top openings for you.';
+    if (!activeRequestedAt) return 'Give us up to 12 hours to curate AI + Admin matched openings for you.';
     const elapsedMs = Date.now() - new Date(activeRequestedAt).getTime();
     const remainMs = Math.max(0, 12 * 60 * 60 * 1000 - elapsedMs);
-    if (remainMs === 0) return '12-hour job matching window complete — fresh listings ready!';
+    if (remainMs === 0) return '12-hour job matching window complete — AI + Admin listings ready!';
     const hrs = Math.floor(remainMs / (60 * 60 * 1000));
     const mins = Math.ceil((remainMs % (60 * 60 * 1000)) / (60 * 1000));
-    return `12-hour job hunt active (${hrs}h ${mins}m remaining) — you can also search live jobs right now.`;
+    return `12-hour AI + Admin curation active (${hrs}h ${mins}m remaining).`;
   })();
 
   const handleSave = async (e, triggerSearch = false) => {
@@ -64,7 +64,7 @@ export default function JobPreferencesCard({
         }),
       });
       setActiveRequestedAt(res.jobSearchRequestedAt);
-      setSavedNotice('Job preferences saved! Give us up to 12 hours, or search live jobs right now.');
+      setSavedNotice('Preferences saved! AI + Admin curated openings are tailored to your dream roles & locations.');
       await onSaved?.(res);
       if (triggerSearch && onSearchNow) {
         onSearchNow({
@@ -164,7 +164,7 @@ export default function JobPreferencesCard({
             onClick={(e) => handleSave(e, false)}
             className="px-3.5 py-2 rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] text-xs font-semibold hover:border-[#0A66C2] cursor-pointer"
           >
-            {saving ? 'Saving...' : 'Save Preferences (12h Hunt)'}
+            {saving ? 'Saving...' : 'Save Preferences (12h Curation)'}
           </button>
           {onSearchNow && (
             <button
@@ -172,8 +172,8 @@ export default function JobPreferencesCard({
               disabled={saving}
               className="px-4 py-2 rounded-[6px] bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
-              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-              <span>Save &amp; Search Jobs Now</span>
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+              <span>Save &amp; View AI + Admin Jobs</span>
             </button>
           )}
         </div>

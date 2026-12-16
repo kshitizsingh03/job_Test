@@ -1,78 +1,46 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Upload,
+  FileEdit,
   Loader2,
-  AlertCircle,
   CheckCircle2,
-  X,
+  AlertCircle,
   Plus,
   Trash2,
-  LayoutDashboard,
+  Sparkles,
   LogOut,
+  ArrowRight,
+  Target,
+  X,
 } from 'lucide-react';
-import { ParticleButton } from '@/components/ui/particle-button';
-import {
-  createEmptyIntakeData,
-  buildDraftResumeFromIntake,
-  validateIntakeStep,
-  validateFullIntake,
-  INTAKE_STEPS,
-} from '../types/resumeSchema.js';
-import {
-  importResumePdf,
-  generateResumeWithAI,
-  scoreResumeLocally,
-  MAX_UPLOAD_PDF_BYTES,
-} from '../services/resumeApi.js';
 import { useApp } from '../context/AppContext.jsx';
-import AtsScoreCard from './resume/AtsScoreCard.jsx';
-import ResumePreview from './resume/ResumePreview.jsx';
-import MissingContentModal from './resume/MissingContentModal.jsx';
-import CareerAimAndTestCard from './student/CareerAimAndTestCard.jsx';
-import JobPreferencesCard from './student/JobPreferencesCard.jsx';
-import ResumeAnalysisModal from './student/ResumeAnalysisModal.jsx';
+import { createEmptyIntakeData } from '../types/resumeSchema.js';
+import { importResumePdf, MAX_UPLOAD_PDF_BYTES } from '../services/resumeApi.js';
 import { apiFetch } from '../services/apiClient.js';
 
-const STORAGE_KEYS = {
-  INTAKE: 'jobready_resume_intake_v3',
-  VERSIONS: 'jobready_resume_versions_v2',
-  ACTIVE_VERSION: 'jobready_resume_active_version_v2',
-};
+const ANALYSIS_MESSAGES = [
+  'Reading your profile...',
+  'Comparing with your dream role...',
+  'Finding real skill & project gaps...',
+  'Building your 4-week action plan...',
+];
 
-function TagField({ label, items, onChange, placeholder }) {
+function TagInput({ label, items, onChange, placeholder }) {
   const [draft, setDraft] = useState('');
 
-  const addItem = (raw = draft) => {
+  const addTag = (raw = draft) => {
     const clean = String(raw || '').trim().replace(/,$/, '');
     if (!clean) return;
-    if (!items.some((t) => t.toLowerCase() === clean.toLowerCase())) {
+    if (!items.some((s) => s.toLowerCase() === clean.toLowerCase())) {
       onChange([...items, clean]);
     }
     setDraft('');
   };
 
   return (
-    <div className="space-y-1.5">
-      <label className="block text-xs font-medium text-[#09090b] dark:text-[#fafafa]">
-        {label}
-      </label>
-      <div className="flex flex-wrap gap-1.5 p-2 rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b] min-h-[40px]">
-        {items.map((item) => (
-          <span
-            key={item}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#f4f4f5] dark:bg-[#27272a] text-[11px] font-medium"
-          >
-            {item}
-            <button
-              type="button"
-              onClick={() => onChange(items.filter((t) => t !== item))}
-              aria-label={`Remove ${item}`}
-              className="text-[#71717a] hover:text-[#09090b] dark:hover:text-white cursor-pointer"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </span>
-        ))}
+    <div>
+      <label className="block text-xs font-semibold mb-1.5">{label}</label>
+      <div className="flex gap-2">
         <input
           type="text"
           value={draft}
@@ -80,116 +48,97 @@ function TagField({ label, items, onChange, placeholder }) {
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ',') {
               e.preventDefault();
-              addItem();
-            } else if (e.key === 'Backspace' && !draft && items.length > 0) {
-              onChange(items.slice(0, -1));
-            }
-          }}
-          onBlur={() => draft.trim() && addItem()}
-          placeholder={placeholder}
-          className="flex-1 min-w-[140px] bg-transparent text-xs outline-none text-[#09090b] dark:text-[#fafafa]"
-        />
-      </div>
-    </div>
-  );
-}
-
-function ListField({ label, items, onChange, placeholder }) {
-  const [draft, setDraft] = useState('');
-
-  const addItem = () => {
-    const clean = draft.trim();
-    if (!clean) return;
-    if (!items.includes(clean)) {
-      onChange([...items, clean]);
-    }
-    setDraft('');
-  };
-
-  return (
-    <div className="space-y-1.5">
-      <label className="block text-xs font-medium text-[#09090b] dark:text-[#fafafa]">
-        {label}
-      </label>
-      <div className="flex gap-2">
-        <input
-          type="text"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              addItem();
+              addTag();
             }
           }}
           placeholder={placeholder}
-          className="flex-1 px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
+          className="flex-1 px-3 py-2 text-xs rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
         />
         <button
           type="button"
-          onClick={addItem}
-          className="px-3 py-2 rounded-md border border-[#e4e4e7] dark:border-[#27272a] text-xs font-medium hover:bg-[#f4f4f5] dark:hover:bg-[#27272a] cursor-pointer"
+          onClick={() => addTag()}
+          className="px-3 py-2 rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] text-xs font-semibold hover:border-[#0A66C2] cursor-pointer"
         >
           Add
         </button>
       </div>
       {items.length > 0 && (
-        <ul className="space-y-1">
-          {items.map((item, idx) => (
-            <li
-              key={`${item}-${idx}`}
-              className="flex items-center justify-between gap-2 px-3 py-1.5 rounded bg-[#f4f4f5] dark:bg-[#27272a] text-xs"
+        <div className="flex flex-wrap gap-1.5 mt-2">
+          {items.map((item) => (
+            <span
+              key={item}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0A66C2]/10 text-[#0A66C2] dark:text-[#378FE9] text-[11px] font-medium"
             >
-              <span className="truncate">{item}</span>
+              {item}
               <button
                 type="button"
-                onClick={() => onChange(items.filter((_, i) => i !== idx))}
-                aria-label="Remove item"
-                className="text-[#71717a] hover:text-red-500 shrink-0 cursor-pointer"
+                aria-label={`Remove ${item}`}
+                onClick={() => onChange(items.filter((x) => x !== item))}
+                className="hover:text-[#B24020] cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <X className="w-3 h-3" />
               </button>
-            </li>
+            </span>
           ))}
-        </ul>
+        </div>
       )}
     </div>
   );
 }
 
 export default function OnboardingGate() {
-  const {
-    completeOnboarding,
-    syncStudentFromIntake,
-    setAtsScore,
-    incrementResumesGenerated,
-    isSubscribed,
-    addToast,
-    authUser,
-    logoutDummy,
-  } = useApp();
+  const { authUser, logoutDummy, refreshStudentData, completeOnboarding, addToast } = useApp();
 
-  const [stage, setStage] = useState('button'); // 'button' | 'name' | 'questions' | 'result'
-  const [questionPage, setQuestionPage] = useState(0); // 0, 1, 2
-  const [isAnimating, setIsAnimating] = useState(false);
+  // Steps: 'choose' -> 'form' (if fill details) -> 'aim' (popup) -> 'analyzing' -> dashboard
+  const [step, setStep] = useState('choose'); // 'choose' | 'form' | 'aim' | 'analyzing'
+  const [sourceMode, setSourceMode] = useState('form'); // 'resume' | 'form'
 
-  // Always start completely clean without pre-filled sample answers
-  const [intake, setIntake] = useState(() => createEmptyIntakeData());
+  const [name, setName] = useState(() => authUser?.name?.trim() || '');
+  const [intake, setIntake] = useState(() => ({
+    ...createEmptyIntakeData(),
+    personal: {
+      ...createEmptyIntakeData().personal,
+      name: authUser?.name?.trim() || '',
+      email: authUser?.email?.trim() || '',
+    },
+    projects: [],
+    experience: [],
+  }));
+
   const [error, setError] = useState('');
   const [isImporting, setIsImporting] = useState(false);
   const [importProgress, setImportProgress] = useState(0);
-  const [importSuccess, setImportSuccess] = useState(false);
-  const [instantAts, setInstantAts] = useState(null);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [generateProgress, setGenerateProgress] = useState(0);
   const fileInputRef = useRef(null);
 
+  const [suggestedRoles, setSuggestedRoles] = useState([]);
+  const [aimLoading, setAimLoading] = useState(false);
+  const [aimRole, setAimRole] = useState('');
+
+  const [analysisMsgIdx, setAnalysisMsgIdx] = useState(0);
+
   useEffect(() => {
-    if (!isImporting) return;
-    setImportProgress(15);
-    const t1 = setTimeout(() => setImportProgress((p) => (p < 42 ? 42 : p)), 450);
-    const t2 = setTimeout(() => setImportProgress((p) => (p < 74 ? 74 : p)), 1300);
-    const t3 = setTimeout(() => setImportProgress((p) => (p < 90 ? 90 : p)), 2600);
+    if (authUser?.name && !name) {
+      setName(authUser.name);
+      setIntake((prev) => ({
+        ...prev,
+        personal: {
+          ...prev.personal,
+          name: prev.personal.name || authUser.name,
+          email: prev.personal.email || authUser.email || '',
+        },
+      }));
+    }
+  }, [authUser]);
+
+  useEffect(() => {
+    if (!isImporting) {
+      setImportProgress(0);
+      return;
+    }
+    setImportProgress(18);
+    const t1 = setTimeout(() => setImportProgress((p) => (p < 48 ? 48 : p)), 450);
+    const t2 = setTimeout(() => setImportProgress((p) => (p < 78 ? 78 : p)), 1200);
+    const t3 = setTimeout(() => setImportProgress((p) => (p < 92 ? 92 : p)), 2400);
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
@@ -198,152 +147,43 @@ export default function OnboardingGate() {
   }, [isImporting]);
 
   useEffect(() => {
-    if (!isGenerating) return;
-    setGenerateProgress(18);
-    const t1 = setTimeout(() => setGenerateProgress((p) => (p < 46 ? 46 : p)), 600);
-    const t2 = setTimeout(() => setGenerateProgress((p) => (p < 74 ? 74 : p)), 1800);
-    const t3 = setTimeout(() => setGenerateProgress((p) => (p < 91 ? 91 : p)), 3500);
-    return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-      clearTimeout(t3);
-    };
-  }, [isGenerating]);
+    if (step !== 'analyzing') return;
+    setAnalysisMsgIdx(0);
+    const timer = setInterval(() => {
+      setAnalysisMsgIdx((prev) => (prev + 1) % ANALYSIS_MESSAGES.length);
+    }, 1600);
+    return () => clearInterval(timer);
+  }, [step]);
 
-  const [generatedResult, setGeneratedResult] = useState(null); // { resume, atsReport }
-  const [analysisModal, setAnalysisModal] = useState({ open: false, data: null });
-  const [missingPopup, setMissingPopup] = useState({
-    open: false,
-    atsScore: 0,
-    missingProject: false,
-    missingCertificate: false,
-  });
-
-  const updatePersonal = (field, value) => {
-    setError('');
-    setIntake((prev) => ({
-      ...prev,
-      personal: { ...prev.personal, [field]: value },
-    }));
-  };
-
-  const updateTarget = (field, value) => {
-    setError('');
-    setIntake((prev) => ({
-      ...prev,
-      target: { ...prev.target, [field]: value },
-    }));
-  };
-
-  const updateEducation = (idx, field, value) => {
-    setError('');
-    setIntake((prev) => ({
-      ...prev,
-      education: prev.education.map((ed, i) => (i === idx ? { ...ed, [field]: value } : ed)),
-    }));
-  };
-
-  const addEducation = () => {
-    setIntake((prev) => ({
-      ...prev,
-      education: [
-        ...prev.education,
-        { id: `edu-${Date.now()}`, degree: '', college: '', year: '', cgpa: '' },
-      ],
-    }));
-  };
-
-  const removeEducation = (idx) => {
-    if (intake.education.length <= 1) return;
-    setIntake((prev) => ({
-      ...prev,
-      education: prev.education.filter((_, i) => i !== idx),
-    }));
-  };
-
-  const updateProject = (idx, field, value) => {
-    setError('');
-    setIntake((prev) => ({
-      ...prev,
-      projects: prev.projects.map((p, i) => (i === idx ? { ...p, [field]: value } : p)),
-    }));
-  };
-
-  const addProject = () => {
-    setIntake((prev) => ({
-      ...prev,
-      projects: [
-        ...prev.projects,
-        { id: `proj-${Date.now()}`, title: '', techStack: '', description: '', link: '' },
-      ],
-    }));
-  };
-
-  const removeProject = (idx) => {
-    if (intake.projects.length <= 1) return;
-    setIntake((prev) => ({
-      ...prev,
-      projects: prev.projects.filter((_, i) => i !== idx),
-    }));
-  };
-
-  const updateExperience = (idx, field, value) => {
-    setError('');
-    setIntake((prev) => ({
-      ...prev,
-      experience: prev.experience.map((ex, i) => (i === idx ? { ...ex, [field]: value } : ex)),
-    }));
-  };
-
-  const addExperience = () => {
-    setIntake((prev) => ({
-      ...prev,
-      experience: [
-        ...prev.experience,
-        { id: `exp-${Date.now()}`, company: '', role: '', duration: '', description: '' },
-      ],
-    }));
-  };
-
-  const removeExperience = (idx) => {
-    setIntake((prev) => ({
-      ...prev,
-      experience: prev.experience.filter((_, i) => i !== idx),
-    }));
-  };
-
-  const runResumeAnalysis = async (targetIntake, targetResume = null) => {
+  const loadRoleSuggestions = async (nextIntake) => {
+    setAimLoading(true);
     try {
-      const res = await apiFetch('/api/student/analyze-resume', {
+      const res = await apiFetch('/api/student/aim-suggestions', {
         method: 'POST',
-        body: JSON.stringify({
-          intake: targetIntake,
-          resume: targetResume || undefined,
-        }),
+        body: JSON.stringify({ intake: nextIntake }),
       });
-      if (res?.atsReport) {
-        setInstantAts(res.atsReport);
-        setAtsScore(res.atsReport.score);
+      const roles = res.suggestedRoles || [];
+      setSuggestedRoles(roles);
+      if (roles[0] && !aimRole) {
+        setAimRole(roles[0]);
       }
-      setAnalysisModal({ open: true, data: res });
-      refreshStudentData();
-      return res;
     } catch {
-      return null;
+      setSuggestedRoles(['Full Stack Developer', 'Backend Engineer', 'Data Analyst']);
+    } finally {
+      setAimLoading(false);
     }
   };
 
-  const handleFilePicked = async (e) => {
+  const handleUploadResumePicked = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setError('');
-    setImportSuccess(false);
 
     const isPdf =
       file.type === 'application/pdf' || file.name?.toLowerCase().endsWith('.pdf');
     if (!isPdf) {
-      setError('Not a PDF. Please upload a valid .pdf file.');
+      setError('Not a PDF. Please choose a valid .pdf resume file.');
       return;
     }
     if (file.size > MAX_UPLOAD_PDF_BYTES) {
@@ -354,1028 +194,670 @@ export default function OnboardingGate() {
     setIsImporting(true);
     try {
       const result = await importResumePdf(file);
-      setImportProgress(95);
+      setImportProgress(96);
+      const cleanName =
+        name.trim() || result.intake?.personal?.name?.trim() || authUser?.name || '';
       const mergedIntake = {
         ...result.intake,
         personal: {
           ...result.intake.personal,
-          name: result.intake.personal?.name?.trim() || intake.personal.name,
-        },
-        target: {
-          ...result.intake.target,
-          role: result.intake.target?.role?.trim() || intake.target.role,
+          name: cleanName,
+          email: result.intake.personal?.email?.trim() || authUser?.email || '',
         },
       };
       setIntake(mergedIntake);
-      syncStudentFromIntake(mergedIntake);
+      if (cleanName) setName(cleanName);
+      setSourceMode('resume');
 
-      // Compute instant ATS score right after PDF extraction (0 extra LLM tokens)
-      let quickAts = null;
-      try {
-        const draft = buildDraftResumeFromIntake(mergedIntake);
-        quickAts = await scoreResumeLocally(draft, mergedIntake);
-        if (quickAts) {
-          setInstantAts(quickAts);
-          setAtsScore(quickAts.score);
-        }
-      } catch {
-        // non-blocking
-      }
+      await apiFetch('/api/student/profile', {
+        method: 'POST',
+        body: JSON.stringify({ intake: mergedIntake }),
+      });
 
-      try {
-        localStorage.setItem(STORAGE_KEYS.INTAKE, JSON.stringify(mergedIntake));
-        await apiFetch('/api/student/profile', {
-          method: 'POST',
-          body: JSON.stringify({
-            intake: mergedIntake,
-            atsReport: quickAts || undefined,
-          }),
-        });
-      } catch {
-        // non-blocking sync
-      }
-      setImportProgress(96);
-      await runResumeAnalysis(mergedIntake);
       setImportProgress(100);
-      setImportSuccess(true);
-      addToast(
-        quickAts
-          ? `Resume extracted! Instant ATS Score: ${quickAts.score}/100`
-          : 'Resume extracted & synced! Set Target Role to generate your ATS resume.',
-        { type: 'success' }
-      );
+      addToast('Resume imported! Pick your dream job role next.', { type: 'success' });
+      setStep('aim');
+      await loadRoleSuggestions(mergedIntake);
     } catch (err) {
-      setError(err?.message || 'Could not read this PDF. Please enter your details manually.');
+      setError(err?.message || 'Could not read this PDF. You can fill your details instead.');
     } finally {
       setIsImporting(false);
     }
   };
 
-  const handleSubmitName = () => {
-    if (!intake.personal.name.trim()) {
-      setError('Please enter your full name.');
+  const handleOpenShortForm = () => {
+    setError('');
+    if (!name.trim()) {
+      setError('Please enter your name first.');
       return;
     }
-    setError('');
-    setQuestionPage(0);
-    setStage('questions');
+    setIntake((prev) => ({
+      ...prev,
+      personal: {
+        ...prev.personal,
+        name: name.trim(),
+        email: prev.personal.email || authUser?.email || '',
+      },
+    }));
+    setSourceMode('form');
+    setStep('form');
   };
 
-  const handleNextQuestions = () => {
-    if (questionPage === 0) {
-      const personalErr = validateIntakeStep('personal', intake);
-      if (personalErr) {
-        setError(personalErr);
-        return;
-      }
-      const targetErr = validateIntakeStep('target', intake);
-      if (targetErr) {
-        setError(targetErr);
-        return;
-      }
-      setError('');
-      setQuestionPage(1);
-      return;
-    }
-
-    if (questionPage === 1) {
-      const eduErr = validateIntakeStep('education', intake);
-      if (eduErr) {
-        setError(eduErr);
-        return;
-      }
-      const skillErr = validateIntakeStep('skills', intake);
-      if (skillErr) {
-        setError(skillErr);
-        return;
-      }
-      const projErr = validateIntakeStep('projects', intake);
-      if (projErr) {
-        setError(projErr);
-        return;
-      }
-      setError('');
-      setQuestionPage(2);
-    }
-  };
-
-  const handleGenerateResume = async () => {
+  const handleSubmitShortForm = async (e) => {
+    e.preventDefault();
     setError('');
-    const fullErr = validateFullIntake(intake);
-    if (fullErr) {
-      setError(fullErr.message);
-      const idx = INTAKE_STEPS.findIndex((s) => s.id === fullErr.stepId);
-      if (idx <= 1) setQuestionPage(0);
-      else if (idx <= 4) setQuestionPage(1);
+    const edu = intake.education[0] || {};
+    if (!name.trim()) {
+      setError('Please enter your name.');
+      return;
+    }
+    if (!edu.college?.trim() || !edu.degree?.trim()) {
+      setError('Please enter your college and degree/branch.');
+      return;
+    }
+    if ((intake.skills.technical || []).length === 0) {
+      setError('Please add at least one skill.');
       return;
     }
 
-    setIsGenerating(true);
+    const updatedIntake = {
+      ...intake,
+      personal: {
+        ...intake.personal,
+        name: name.trim(),
+        email: intake.personal.email || authUser?.email || '',
+      },
+    };
+    setIntake(updatedIntake);
+
     try {
-      const userId = intake.personal.email?.trim() || 'student-local';
-      let resume;
-      let atsReport;
-      let model = '';
-      let generateTokens = 0;
+      await apiFetch('/api/student/profile', {
+        method: 'POST',
+        body: JSON.stringify({ intake: updatedIntake }),
+      });
+    } catch {
+      // non-blocking before onboarding complete
+    }
 
-      try {
-        const aiResult = await generateResumeWithAI(intake, userId);
-        resume = aiResult.resume;
-        atsReport = aiResult.atsReport;
-        model = aiResult.meta?.model || '';
-        generateTokens = aiResult.meta?.tokenLog?.generateTokens || 0;
-      } catch {
-        // Fallback to deterministic draft + backend ATS scorer if AI API is unavailable
-        resume = buildDraftResumeFromIntake(intake);
-        atsReport = await scoreResumeLocally(resume, intake);
-        if (!atsReport) {
-          atsReport = {
-            score: 62,
-            wordCount: 0,
-            breakdown: {},
-            matchedKeywords: intake.skills?.technical || [],
-            missingKeywords: [],
-            tips: ['Add measurable impact metrics to your project descriptions.'],
-            issues: [],
-          };
-        }
-      }
+    setStep('aim');
+    await loadRoleSuggestions(updatedIntake);
+  };
 
-      const newVersion = {
-        id: `ver-${Date.now()}`,
-        createdAt: new Date().toISOString(),
-        targetRole: intake.target.role,
-        personal: { ...intake.personal },
-        intakeSnapshot: JSON.parse(JSON.stringify(intake)),
-        resume,
-        atsReport,
-        model,
-        fixCount: 0,
-        tokenLog: {
-          importTokens: 0,
-          generateTokens,
-          fixTokens: 0,
-        },
-      };
+  const handleCompleteWithAim = async (e) => {
+    e?.preventDefault();
+    const chosen = aimRole.trim();
+    if (!chosen) {
+      setError('Please pick a role chip or type your aim job.');
+      return;
+    }
+    setError('');
+    setStep('analyzing');
 
-      try {
-        localStorage.setItem(STORAGE_KEYS.INTAKE, JSON.stringify(intake));
-        const existingRaw = localStorage.getItem(STORAGE_KEYS.VERSIONS);
-        const existing = existingRaw ? JSON.parse(existingRaw) : [];
-        const updatedVersions = [newVersion, ...(Array.isArray(existing) ? existing : [])].slice(0, 20);
-        localStorage.setItem(STORAGE_KEYS.VERSIONS, JSON.stringify(updatedVersions));
-        localStorage.setItem(STORAGE_KEYS.ACTIVE_VERSION, newVersion.id);
-      } catch {
-        // ignore storage errors
-      }
-
-      syncStudentFromIntake(intake);
-      if (atsReport?.score) {
-        setAtsScore(atsReport.score);
-      }
-      // Persist to SQLite student_profiles even if fallback deterministic resume was used
-      try {
-        await apiFetch('/api/student/profile', {
-          method: 'POST',
-          body: JSON.stringify({ intake, resume, atsReport }),
-        });
-      } catch {
-        // non-blocking
-      }
-      if (!isSubscribed) {
-        incrementResumesGenerated();
-      }
-
-      setGenerateProgress(100);
-      setGeneratedResult({ resume, atsReport });
-      setStage('result');
-
-      const hasMissingProject =
-        (resume?.projects || []).length < 2 ||
-        (atsReport?.issues || []).some((iss) => iss.id === 'missing_project');
-      const hasMissingCertificate =
-        (resume?.certifications || []).length === 0 ||
-        (atsReport?.issues || []).some((iss) => iss.id === 'missing_certificate');
-
-      if (hasMissingProject || hasMissingCertificate) {
-        setMissingPopup({
-          open: true,
-          atsScore: atsReport?.score ?? 0,
-          missingProject: hasMissingProject,
-          missingCertificate: hasMissingCertificate,
-        });
-      }
+    try {
+      await apiFetch('/api/student/onboarding/complete', {
+        method: 'POST',
+        body: JSON.stringify({
+          aimRole: chosen,
+          intake,
+          sourceMode,
+        }),
+      });
+      await refreshStudentData();
+      completeOnboarding();
     } catch (err) {
-      setError(err?.message || 'Failed to generate resume. Please try again.');
-    } finally {
-      setIsGenerating(false);
+      setError(err?.message || 'Could not generate your gap report. Please try again.');
+      setStep('aim');
     }
   };
 
-  // Pure full-page entry button
-  if (stage === 'button') {
-    return (
-      <div className="relative min-h-screen w-full bg-white dark:bg-[#09090b] flex items-center justify-center p-4">
-        <div className="fixed top-4 right-4 flex items-center gap-2">
+  return (
+    <div className="min-h-screen w-full bg-[#F3F5F8] dark:bg-[#0F1216] text-[#191919] dark:text-[#E9ECEF] flex flex-col">
+      {/* Top Bar */}
+      <header className="h-14 px-4 lg:px-8 flex items-center justify-between border-b border-[#E2E8F0] dark:border-[#2D3238] bg-white dark:bg-[#1B1F23]">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-[8px] bg-[#0A66C2] text-white font-bold text-sm flex items-center justify-center">
+            JR
+          </div>
+          <span className="font-bold text-sm">JobReady Onboarding</span>
+        </div>
+
+        <div className="flex items-center gap-2">
           {authUser?.email && (
-            <span className="hidden sm:inline-block text-xs text-[#71717a] dark:text-[#a1a1aa] px-2.5 py-1 rounded-full bg-[#f4f4f5] dark:bg-[#18181b] border border-[#e4e4e7] dark:border-[#27272a]">
+            <span className="hidden sm:inline-block text-xs text-[#65676B] dark:text-[#9AA0A6] px-2.5 py-1 rounded-full bg-[#F3F5F8] dark:bg-[#252A30]">
               {authUser.email}
             </span>
           )}
           <button
             type="button"
             onClick={logoutDummy}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#18181b] text-xs font-medium text-[#52525b] dark:text-[#d4d4d8] hover:bg-[#f4f4f5] dark:hover:bg-[#27272a] cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] text-xs font-medium hover:border-[#0A66C2] cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Sign out</span>
           </button>
         </div>
-        <ParticleButton
-          type="button"
-          variant="default"
-          successDuration={700}
-          onClick={() => {
-            if (!isAnimating) setIsAnimating(true);
-          }}
-          onSuccess={() => {
-            setIsAnimating(false);
-            setStage('name');
-          }}
-          className={`cursor-pointer ${isAnimating ? 'pointer-events-none' : ''}`}
-        >
-          Ready to become Job Ready
-        </ParticleButton>
-      </div>
-    );
-  }
+      </header>
 
-  // Stage: Generated Resume + ATS Score Result
-  if (stage === 'result' && generatedResult) {
-    return (
-      <div className="min-h-screen w-full bg-[#F3F5F8] dark:bg-[#0F1216] flex flex-col">
-        <header className="h-14 bg-white dark:bg-[#1B1F23] border-b border-[#E0DFDC] dark:border-[#2D3238] px-4 lg:px-6 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <span className="text-sm font-bold text-[#191919] dark:text-[#E9ECEF]">
-              Your ATS Resume &amp; Score
-            </span>
-            <span className="px-2.5 py-0.5 rounded bg-[#0A66C2]/10 text-[#0A66C2] dark:text-[#378FE9] text-xs font-semibold">
-              ATS Score: {generatedResult.atsReport?.score ?? 0}/100
-            </span>
+      <div className="flex-1 flex items-center justify-center p-4">
+        {/* STEP 1: NAME + UPLOAD OR FILL DETAILS */}
+        {step === 'choose' && (
+          <div className="w-full max-w-xl bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[14px] p-6 sm:p-8 shadow-sm space-y-6 animate-fade-slide">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#0A66C2]/10 text-[#0A66C2] dark:text-[#378FE9] text-[11px] font-semibold">
+                <Sparkles className="w-3 h-3" />
+                <span>Step 1 of 2 • Fast Setup</span>
+              </div>
+              <h1 className="text-xl font-bold tracking-tight">Let&apos;s get you job ready</h1>
+              <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
+                Enter your name, then upload your resume or fill in a quick profile. Takes under 60 seconds.
+              </p>
+            </div>
+
+            {error && (
+              <div className="p-3 rounded-[8px] bg-[#B24020]/10 border border-[#B24020]/30 text-xs text-[#B24020] flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold mb-1.5">Your Full Name *</label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => {
+                  setError('');
+                  setName(e.target.value);
+                }}
+                placeholder="e.g. Aarav Sharma"
+                className="w-full px-3.5 py-2.5 text-sm rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315] focus:outline-none focus:border-[#0A66C2]"
+              />
+            </div>
+
+            {isImporting && (
+              <div className="p-3.5 rounded-[10px] border border-[#0A66C2]/30 bg-[#0A66C2]/[0.05] space-y-2">
+                <div className="flex items-center justify-between text-xs font-semibold text-[#0A66C2]">
+                  <span className="inline-flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Reading your resume &amp; extracting details...</span>
+                  </span>
+                  <span>{importProgress}%</span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-[#E2E8F0] dark:bg-[#2D3238] overflow-hidden">
+                  <div
+                    className="h-full bg-[#0A66C2] transition-all duration-300"
+                    style={{ width: `${importProgress}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,application/pdf"
+              onChange={handleUploadResumePicked}
+              className="hidden"
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                disabled={isImporting}
+                onClick={() => {
+                  if (!name.trim()) {
+                    setError('Please enter your name before uploading your resume.');
+                    return;
+                  }
+                  fileInputRef.current?.click();
+                }}
+                className="p-4 rounded-[12px] border-2 border-[#0A66C2]/35 bg-[#0A66C2]/[0.04] hover:border-[#0A66C2] text-left space-y-2 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <div className="w-9 h-9 rounded-[8px] bg-[#0A66C2] text-white flex items-center justify-center">
+                  <Upload className="w-4 h-4" />
+                </div>
+                <div className="text-sm font-bold">Upload my resume</div>
+                <p className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
+                  PDF up to 2 MB. Details, links &amp; skills auto-fill instantly.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                disabled={isImporting}
+                onClick={handleOpenShortForm}
+                className="p-4 rounded-[12px] border border-[#E2E8F0] dark:border-[#2D3238] hover:border-[#0A66C2] bg-white dark:bg-[#16191D] text-left space-y-2 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <div className="w-9 h-9 rounded-[8px] bg-[#191919] dark:bg-[#252A30] text-white flex items-center justify-center">
+                  <FileEdit className="w-4 h-4" />
+                </div>
+                <div className="text-sm font-bold">Fill my details</div>
+                <p className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
+                  No resume yet? Answer a short form in under 1 minute.
+                </p>
+              </button>
+            </div>
           </div>
+        )}
 
-          <ParticleButton
-            type="button"
-            variant="default"
-            successDuration={550}
-            showIcon={false}
-            onSuccess={completeOnboarding}
-            className="h-9 px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+        {/* STEP 1B: SHORT FORM */}
+        {step === 'form' && (
+          <form
+            onSubmit={handleSubmitShortForm}
+            className="w-full max-w-2xl bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[14px] p-6 sm:p-7 shadow-sm space-y-5 animate-fade-slide"
           >
-            <LayoutDashboard className="w-3.5 h-3.5" />
-            <span>Go to Dashboard</span>
-          </ParticleButton>
-        </header>
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold">Tell us about your background</h2>
+                <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
+                  Projects, internships &amp; certifications are completely optional.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStep('choose')}
+                className="text-xs text-[#0A66C2] font-semibold hover:underline cursor-pointer"
+              >
+                Or upload PDF
+              </button>
+            </div>
 
-        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0">
-          <div className="lg:col-span-5 border-r border-[#E0DFDC] dark:border-[#2D3238] bg-white dark:bg-[#1B1F23] p-4 sm:p-5 overflow-y-auto space-y-4">
-            <AtsScoreCard report={generatedResult.atsReport} />
-            <JobPreferencesCard
-              compact
-              defaultRole={intake.target?.role || ''}
-              defaultCity={intake.personal?.city || ''}
-              onSearchNow={() => completeOnboarding()}
-            />
-            <CareerAimAndTestCard
-              atsScore={generatedResult.atsReport?.score}
-              onGoToJobs={completeOnboarding}
-              onGoToResume={completeOnboarding}
-            />
-          </div>
-          <div className="lg:col-span-7 overflow-y-auto">
-            <ResumePreview
-              personal={intake.personal}
-              resume={generatedResult.resume}
-              zoom={90}
-              isDraft={false}
-            />
-          </div>
-        </div>
+            {error && (
+              <div className="p-3 rounded-[8px] bg-[#B24020]/10 border border-[#B24020]/30 text-xs text-[#B24020] flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
 
-        <MissingContentModal
-          open={missingPopup.open}
-          atsScore={missingPopup.atsScore}
-          missingProject={missingPopup.missingProject}
-          missingCertificate={missingPopup.missingCertificate}
-          onClose={() => setMissingPopup((p) => ({ ...p, open: false }))}
-          onGoToDashboard={completeOnboarding}
-        />
-      </div>
-    );
-  }
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Full Name *</label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">College / University *</label>
+                <input
+                  type="text"
+                  value={intake.education[0]?.college || ''}
+                  onChange={(e) =>
+                    setIntake((prev) => ({
+                      ...prev,
+                      education: [{ ...prev.education[0], college: e.target.value }],
+                    }))
+                  }
+                  placeholder="e.g. NIT Surathkal / XYZ College"
+                  className="w-full px-3 py-2 text-xs rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Degree &amp; Branch *</label>
+                <input
+                  type="text"
+                  value={intake.education[0]?.degree || ''}
+                  onChange={(e) =>
+                    setIntake((prev) => ({
+                      ...prev,
+                      education: [{ ...prev.education[0], degree: e.target.value }],
+                    }))
+                  }
+                  placeholder="e.g. B.Tech CSE, B.E. ECE, BCA"
+                  className="w-full px-3 py-2 text-xs rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Graduation Year</label>
+                <input
+                  type="text"
+                  value={intake.education[0]?.year || ''}
+                  onChange={(e) =>
+                    setIntake((prev) => ({
+                      ...prev,
+                      education: [{ ...prev.education[0], year: e.target.value }],
+                    }))
+                  }
+                  placeholder="e.g. 2026"
+                  className="w-full px-3 py-2 text-xs rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
+                />
+              </div>
+            </div>
 
-  // Stage: Name & Resume Questions Popup
-  return (
-    <div className="min-h-screen w-full bg-white dark:bg-[#09090b] flex items-center justify-center p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="JobReady Resume Setup"
-        className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
-      >
-        <div className="bg-white dark:bg-[#18181b] border border-[#e4e4e7] dark:border-[#27272a] rounded-xl w-full max-w-2xl shadow-2xl overflow-hidden my-auto animate-modal-in">
-          {/* POPUP 1: ASK NAME */}
-          {stage === 'name' && (
-            <div className="p-6 space-y-5">
+            <TagInput
+              label="Skills * (press Enter or Add)"
+              items={intake.skills.technical}
+              onChange={(technical) =>
+                setIntake((prev) => ({ ...prev, skills: { ...prev.skills, technical } }))
+              }
+              placeholder="e.g. React, Python, SQL, C++"
+            />
+
+            {/* Optional Projects */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold">Projects (optional)</label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setIntake((prev) => ({
+                      ...prev,
+                      projects: [
+                        ...prev.projects,
+                        { id: `p-${Date.now()}`, title: '', techStack: '', description: '' },
+                      ],
+                    }))
+                  }
+                  className="px-2.5 py-1 rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" />
+                  Add project
+                </button>
+              </div>
+              {intake.projects.map((proj, idx) => (
+                <div
+                  key={proj.id || idx}
+                  className="p-3 rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] space-y-2"
+                >
+                  <div className="flex justify-between items-center">
+                    <span className="text-[11px] font-medium text-[#65676B]">Project {idx + 1}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setIntake((prev) => ({
+                          ...prev,
+                          projects: prev.projects.filter((_, i) => i !== idx),
+                        }))
+                      }
+                      className="text-[#65676B] hover:text-[#B24020] cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={proj.title}
+                      onChange={(e) =>
+                        setIntake((prev) => ({
+                          ...prev,
+                          projects: prev.projects.map((p, i) =>
+                            i === idx ? { ...p, title: e.target.value } : p
+                          ),
+                        }))
+                      }
+                      placeholder="Project title"
+                      className="px-3 py-1.5 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
+                    />
+                    <input
+                      type="text"
+                      value={proj.techStack}
+                      onChange={(e) =>
+                        setIntake((prev) => ({
+                          ...prev,
+                          projects: prev.projects.map((p, i) =>
+                            i === idx ? { ...p, techStack: e.target.value } : p
+                          ),
+                        }))
+                      }
+                      placeholder="Tech stack"
+                      className="px-3 py-1.5 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={proj.description}
+                    onChange={(e) =>
+                      setIntake((prev) => ({
+                        ...prev,
+                        projects: prev.projects.map((p, i) =>
+                          i === idx ? { ...p, description: e.target.value } : p
+                        ),
+                      }))
+                    }
+                    placeholder="What did you build?"
+                    className="w-full px-3 py-1.5 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
+                  />
+                </div>
+              ))}
+            </div>
+
+            {/* Optional Internships */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold">Internships (optional)</label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setIntake((prev) => ({
+                      ...prev,
+                      experience: [
+                        ...prev.experience,
+                        { id: `e-${Date.now()}`, role: '', company: '', duration: '', description: '' },
+                      ],
+                    }))
+                  }
+                  className="px-2.5 py-1 rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" />
+                  Add internship
+                </button>
+              </div>
+              {intake.experience.map((exp, idx) => (
+                <div
+                  key={exp.id || idx}
+                  className="p-3 rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] grid grid-cols-1 sm:grid-cols-3 gap-2"
+                >
+                  <input
+                    type="text"
+                    value={exp.role}
+                    onChange={(e) =>
+                      setIntake((prev) => ({
+                        ...prev,
+                        experience: prev.experience.map((x, i) =>
+                          i === idx ? { ...x, role: e.target.value } : x
+                        ),
+                      }))
+                    }
+                    placeholder="Role (e.g. SDE Intern)"
+                    className="px-2.5 py-1.5 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
+                  />
+                  <input
+                    type="text"
+                    value={exp.company}
+                    onChange={(e) =>
+                      setIntake((prev) => ({
+                        ...prev,
+                        experience: prev.experience.map((x, i) =>
+                          i === idx ? { ...x, company: e.target.value } : x
+                        ),
+                      }))
+                    }
+                    placeholder="Company"
+                    className="px-2.5 py-1.5 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
+                  />
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={exp.duration}
+                      onChange={(e) =>
+                        setIntake((prev) => ({
+                          ...prev,
+                          experience: prev.experience.map((x, i) =>
+                            i === idx ? { ...x, duration: e.target.value } : x
+                          ),
+                        }))
+                      }
+                      placeholder="Duration"
+                      className="flex-1 px-2.5 py-1.5 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setIntake((prev) => ({
+                          ...prev,
+                          experience: prev.experience.filter((_, i) => i !== idx),
+                        }))
+                      }
+                      className="p-1.5 text-[#65676B] hover:text-[#B24020] cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <TagInput
+              label="Certifications (optional)"
+              items={intake.extras?.certifications || []}
+              onChange={(certifications) =>
+                setIntake((prev) => ({
+                  ...prev,
+                  extras: { ...(prev.extras || {}), certifications },
+                }))
+              }
+              placeholder="e.g. AWS Cloud Practitioner, NPTEL"
+            />
+
+            <div className="flex items-center justify-between pt-2 border-t border-[#E2E8F0] dark:border-[#2D3238]">
+              <button
+                type="button"
+                onClick={() => setStep('choose')}
+                className="px-3.5 py-2 rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] text-xs font-semibold cursor-pointer"
+              >
+                Back
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2.5 rounded-[8px] bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>Next: Choose Aim Job</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* STEP 2: AIM JOB POPUP */}
+        {step === 'aim' && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="What is your aim job?"
+            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+          >
+            <form
+              onSubmit={handleCompleteWithAim}
+              className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[14px] w-full max-w-md p-6 space-y-5 shadow-2xl animate-modal-in"
+            >
               <div className="space-y-1">
-                <h2 className="text-lg font-semibold text-[#09090b] dark:text-[#fafafa]">
-                  Enter your name
-                </h2>
-                <p className="text-xs text-[#71717a] dark:text-[#a1a1aa]">
-                  We will ask your resume details next and generate your ATS score before opening the dashboard.
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0A66C2]">
+                  <Target className="w-4 h-4" />
+                  <span>Step 2 of 2</span>
+                </div>
+                <h2 className="text-lg font-bold">What is your aim job?</h2>
+                <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
+                  Pick one of our AI picks for your background or enter your own dream role.
                 </p>
               </div>
 
               {error && (
-                <div className="p-2.5 rounded-md bg-red-500/10 border border-red-500/30 text-xs text-red-600 dark:text-red-400 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{error}</span>
+                <div className="p-2.5 rounded-[8px] bg-[#B24020]/10 border border-[#B24020]/30 text-xs text-[#B24020]">
+                  {error}
                 </div>
               )}
 
+              <div className="space-y-2">
+                <div className="text-[11px] font-semibold text-[#65676B] dark:text-[#9AA0A6]">
+                  Suggested for your profile
+                </div>
+                {aimLoading ? (
+                  <div className="flex items-center gap-2 text-xs text-[#65676B] py-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#0A66C2]" />
+                    <span>Inferring matching roles...</span>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {suggestedRoles.map((role) => {
+                      const active = aimRole.toLowerCase() === role.toLowerCase();
+                      return (
+                        <button
+                          key={role}
+                          type="button"
+                          onClick={() => {
+                            setError('');
+                            setAimRole(role);
+                          }}
+                          className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                            active
+                              ? 'bg-[#0A66C2] text-white border-[#0A66C2]'
+                              : 'bg-[#F8FAFC] dark:bg-[#111315] border-[#E0DFDC] dark:border-[#2D3238] hover:border-[#0A66C2]'
+                          }`}
+                        >
+                          {active && <CheckCircle2 className="w-3.5 h-3.5" />}
+                          <span>{role}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               <div>
-                <label className="block text-xs font-medium text-[#09090b] dark:text-[#fafafa] mb-1.5">
-                  Full Name *
-                </label>
+                <label className="block text-xs font-semibold mb-1.5">Or type custom dream role</label>
                 <input
                   type="text"
-                  autoFocus
-                  value={intake.personal.name}
-                  onChange={(e) => updatePersonal('name', e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && intake.personal.name.trim()) {
-                      e.preventDefault();
-                      handleSubmitName();
-                    }
+                  value={aimRole}
+                  onChange={(e) => {
+                    setError('');
+                    setAimRole(e.target.value);
                   }}
-                  placeholder="Enter your full name"
-                  className="w-full px-3 py-2 text-sm rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b] text-[#09090b] dark:text-[#fafafa] focus:outline-none focus:ring-2 focus:ring-[#18181b] dark:focus:ring-[#fafafa]"
+                  placeholder="e.g. Frontend Developer, Embedded Engineer, Product Analyst"
+                  className="w-full px-3.5 py-2.5 text-xs rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315] focus:outline-none focus:border-[#0A66C2]"
                 />
               </div>
 
-              {intake.personal.name.trim().length > 0 && (
-                <div className="flex justify-end pt-1 animate-fade-slide">
-                  <ParticleButton
-                    type="button"
-                    variant="default"
-                    successDuration={600}
-                    onSuccess={handleSubmitName}
-                    className="cursor-pointer"
-                  >
-                    Submit
-                  </ParticleButton>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* POPUP 2: ALL RESUME QUESTIONS (3-4 AT A TIME + UPLOAD RESUME OPTION) */}
-          {stage === 'questions' && (
-            <div className="p-6 space-y-4 max-h-[88vh] overflow-y-auto animate-fade-slide">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="text-[11px] font-medium text-[#71717a] dark:text-[#a1a1aa]">
-                    Question Group {questionPage + 1} of 3
-                  </div>
-                  <h2 className="text-base font-semibold text-[#09090b] dark:text-[#fafafa]">
-                    {questionPage === 0
-                      ? `Hi ${intake.personal.name.trim()}, contact and target role`
-                      : questionPage === 1
-                        ? 'Education, skills, and projects'
-                        : 'Experience and certifications'}
-                  </h2>
-                </div>
-              </div>
-
-              {error && (
-                <div className="p-2.5 rounded-md bg-red-500/10 border border-red-500/30 text-xs text-red-600 dark:text-red-400 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              {/* PAGE 0: UPLOAD RESUME + CONTACT & TARGET ROLE */}
-              {questionPage === 0 && (
-                <div className="space-y-4">
-                  <div className="p-3 rounded-lg border border-[#e4e4e7] dark:border-[#27272a] bg-[#f4f4f5]/60 dark:bg-[#27272a]/40 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-semibold text-[#09090b] dark:text-[#fafafa]">
-                        Upload a resume for fast setup
-                      </div>
-                      <div className="text-[11px] text-[#71717a] dark:text-[#a1a1aa]">
-                        Optional PDF (max 2 MB) to auto-fill all questions
-                      </div>
-                    </div>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept=".pdf,application/pdf"
-                      onChange={handleFilePicked}
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      disabled={isImporting}
-                      onClick={() => fileInputRef.current?.click()}
-                      className="px-3 py-1.5 rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#18181b] text-xs font-medium text-[#09090b] dark:text-[#fafafa] inline-flex items-center gap-1.5 hover:bg-[#f4f4f5] dark:hover:bg-[#27272a] disabled:opacity-60 cursor-pointer"
-                    >
-                      {isImporting ? (
-                        <>
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          <span>Extracting...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>Upload Resume (PDF)</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-
-                  {isImporting && (
-                    <div className="p-3 rounded-lg border border-[#0A66C2]/30 bg-[#0A66C2]/[0.05] space-y-2">
-                      <div className="flex items-center justify-between text-xs font-semibold text-[#0A66C2]">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          <span>
-                            {importProgress < 35
-                              ? 'Reading PDF file...'
-                              : importProgress < 70
-                                ? 'Extracting text, LinkedIn & GitHub hyperlinks...'
-                                : importProgress < 92
-                                  ? 'Structuring resume fields with AI...'
-                                  : 'Syncing extracted profile...'}
-                          </span>
-                        </span>
-                        <span>{importProgress}%</span>
-                      </div>
-                      <div className="h-1.5 w-full rounded-full bg-[#e4e4e7] dark:bg-[#27272a] overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-[#0A66C2] transition-all duration-300"
-                          style={{ width: `${importProgress}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {importSuccess && !isImporting && (
-                    <div className="space-y-2.5">
-                      <div className="p-2.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-400 flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <CheckCircle2 className="w-4 h-4 shrink-0" />
-                          <span>
-                            Resume extracted &amp; synced ({intake.skills.technical.length} skills,{' '}
-                            {intake.projects.filter((p) => p.title).length} projects).
-                          </span>
-                        </div>
-                        {!validateFullIntake(intake) && (
-                          <button
-                            type="button"
-                            onClick={handleGenerateResume}
-                            disabled={isGenerating}
-                            className="px-2.5 py-1 rounded bg-[#057642] text-white text-[11px] font-semibold cursor-pointer"
-                          >
-                            Generate Full ATS Resume
-                          </button>
-                        )}
-                      </div>
-
-                      {instantAts && (
-                        <div className="p-3 rounded-lg border border-[#0A66C2]/25 bg-[#0A66C2]/[0.04] space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-[#191919] dark:text-[#E9ECEF]">
-                              Instant Resume ATS Score
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-                                instantAts.score >= 80
-                                  ? 'bg-[#057642]/15 text-[#057642]'
-                                  : instantAts.score >= 65
-                                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                                    : 'bg-[#B24020]/15 text-[#B24020]'
-                              }`}
-                            >
-                              {instantAts.score}/100
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
-                            {instantAts.score >= 80
-                              ? 'Strong baseline — your resume already clears the 80+ ATS threshold.'
-                              : instantAts.score >= 65
-                                ? 'Fair baseline — add your Target Role & missing project details/metrics to cross 80.'
-                                : 'Needs improvement — complete Target Role, skills, and measurable project bullets below.'}
-                          </p>
-                          {(instantAts.issues || []).length > 0 && (
-                            <ul className="text-[11px] text-[#191919] dark:text-[#E9ECEF] space-y-0.5">
-                              {instantAts.issues.slice(0, 3).map((iss) => (
-                                <li key={iss.id}>• {iss.title}</li>
-                              ))}
-                            </ul>
-                          )}
-                          {analysisModal.data && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setAnalysisModal((prev) => ({ ...prev, open: true }))
-                              }
-                              className="px-2.5 py-1 rounded bg-[#0A66C2] text-white text-[11px] font-semibold hover:bg-[#004182] cursor-pointer"
-                            >
-                              Open AI Suggestions &amp; Dream Roles
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium mb-1">Email *</label>
-                      <input
-                        type="email"
-                        value={intake.personal.email}
-                        onChange={(e) => updatePersonal('email', e.target.value)}
-                        placeholder="Enter your email address"
-                        className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium mb-1">Phone *</label>
-                      <input
-                        type="text"
-                        value={intake.personal.phone}
-                        onChange={(e) => updatePersonal('phone', e.target.value)}
-                        placeholder="Enter your phone number"
-                        className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium mb-1">City *</label>
-                      <input
-                        type="text"
-                        value={intake.personal.city}
-                        onChange={(e) => updatePersonal('city', e.target.value)}
-                        placeholder="Enter your city"
-                        className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium mb-1">Target Role *</label>
-                      <input
-                        type="text"
-                        value={intake.target.role}
-                        onChange={(e) => updateTarget('role', e.target.value)}
-                        placeholder="Enter your target job role"
-                        className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                      />
-                      {!intake.target.role.trim() && (
-                        <div className="flex flex-wrap gap-1 mt-1.5">
-                          {[
-                            'Full Stack Developer',
-                            'Software Development Engineer',
-                            'Frontend Developer',
-                            'Backend Developer',
-                            'Data Analyst',
-                          ].map((roleOpt) => (
-                            <button
-                              key={roleOpt}
-                              type="button"
-                              onClick={() => updateTarget('role', roleOpt)}
-                              className="px-2 py-0.5 rounded-full border border-[#e4e4e7] dark:border-[#27272a] hover:border-[#0A66C2] text-[10px] font-medium text-[#71717a] hover:text-[#0A66C2] cursor-pointer"
-                            >
-                              + {roleOpt}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <div>
-                      <label className="block text-xs font-medium mb-1">LinkedIn URL</label>
-                      <input
-                        type="url"
-                        value={intake.personal.linkedin}
-                        onChange={(e) => updatePersonal('linkedin', e.target.value)}
-                        placeholder="LinkedIn profile URL"
-                        className="w-full px-2.5 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium mb-1">GitHub URL</label>
-                      <input
-                        type="url"
-                        value={intake.personal.github}
-                        onChange={(e) => updatePersonal('github', e.target.value)}
-                        placeholder="GitHub profile URL"
-                        className="w-full px-2.5 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium mb-1">Portfolio URL</label>
-                      <input
-                        type="url"
-                        value={intake.personal.portfolio}
-                        onChange={(e) => updatePersonal('portfolio', e.target.value)}
-                        placeholder="Portfolio website URL"
-                        className="w-full px-2.5 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium mb-1">
-                      Job Description (optional)
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={intake.target.jobDescription}
-                      onChange={(e) => updateTarget('jobDescription', e.target.value)}
-                      placeholder="Paste target job description for ATS tailoring"
-                      className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* PAGE 1: EDUCATION, SKILLS & PROJECTS */}
-              {questionPage === 1 && (
-                <div className="space-y-4">
-                  {/* Education */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <label className="text-xs font-semibold">Education *</label>
-                      <button
-                        type="button"
-                        onClick={addEducation}
-                        className="px-2.5 py-1 rounded-md border border-[#e4e4e7] dark:border-[#27272a] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Plus className="w-3 h-3" />
-                        Add education
-                      </button>
-                    </div>
-                    {intake.education.map((ed, idx) => (
-                      <div
-                        key={ed.id || idx}
-                        className="p-3 rounded-lg border border-[#e4e4e7] dark:border-[#27272a] space-y-2"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-medium text-[#71717a]">
-                            Education {idx + 1}
-                          </span>
-                          {intake.education.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => removeEducation(idx)}
-                              aria-label="Remove education"
-                              className="text-[#71717a] hover:text-red-500 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <input
-                            type="text"
-                            value={ed.degree}
-                            onChange={(e) => updateEducation(idx, 'degree', e.target.value)}
-                            placeholder="Degree *"
-                            className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                          />
-                          <input
-                            type="text"
-                            value={ed.college}
-                            onChange={(e) => updateEducation(idx, 'college', e.target.value)}
-                            placeholder="College / University *"
-                            className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                          />
-                          <input
-                            type="text"
-                            value={ed.year}
-                            onChange={(e) => updateEducation(idx, 'year', e.target.value)}
-                            placeholder="Year *"
-                            className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                          />
-                          <input
-                            type="text"
-                            value={ed.cgpa}
-                            onChange={(e) => updateEducation(idx, 'cgpa', e.target.value)}
-                            placeholder="CGPA / Percentage (optional)"
-                            className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Skills */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <TagField
-                      label="Technical Skills * (Enter or comma)"
-                      items={intake.skills.technical}
-                      onChange={(technical) => {
-                        setError('');
-                        setIntake((prev) => ({ ...prev, skills: { ...prev.skills, technical } }));
-                      }}
-                      placeholder="Type a technical skill"
-                    />
-                    <TagField
-                      label="Soft Skills (optional)"
-                      items={intake.skills.soft}
-                      onChange={(soft) => {
-                        setError('');
-                        setIntake((prev) => ({ ...prev, skills: { ...prev.skills, soft } }));
-                      }}
-                      placeholder="Type a soft skill"
-                    />
-                  </div>
-
-                  {/* Projects */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <label className="text-xs font-semibold">Projects *</label>
-                      <button
-                        type="button"
-                        onClick={addProject}
-                        className="px-2.5 py-1 rounded-md border border-[#e4e4e7] dark:border-[#27272a] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Plus className="w-3 h-3" />
-                        Add project
-                      </button>
-                    </div>
-                    {intake.projects.map((proj, idx) => (
-                      <div
-                        key={proj.id || idx}
-                        className="p-3 rounded-lg border border-[#e4e4e7] dark:border-[#27272a] space-y-2"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-medium text-[#71717a]">
-                            Project {idx + 1}
-                          </span>
-                          {intake.projects.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => removeProject(idx)}
-                              aria-label="Remove project"
-                              className="text-[#71717a] hover:text-red-500 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                        <input
-                          type="text"
-                          value={proj.title}
-                          onChange={(e) => updateProject(idx, 'title', e.target.value)}
-                          placeholder="Project title *"
-                          className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                        />
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <input
-                            type="text"
-                            value={proj.techStack}
-                            onChange={(e) => updateProject(idx, 'techStack', e.target.value)}
-                            placeholder="Tech stack *"
-                            className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                          />
-                          <input
-                            type="url"
-                            value={proj.link}
-                            onChange={(e) => updateProject(idx, 'link', e.target.value)}
-                            placeholder="Project link (optional)"
-                            className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                          />
-                        </div>
-                        <textarea
-                          rows={2}
-                          value={proj.description}
-                          onChange={(e) => updateProject(idx, 'description', e.target.value)}
-                          placeholder="Describe what you built and the measurable outcome *"
-                          className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* PAGE 2: EXPERIENCE & EXTRAS */}
-              {questionPage === 2 && (
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <label className="text-xs font-semibold">
-                        Internships / Work Experience (optional)
-                      </label>
-                      <button
-                        type="button"
-                        onClick={addExperience}
-                        className="px-2.5 py-1 rounded-md border border-[#e4e4e7] dark:border-[#27272a] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Plus className="w-3 h-3" />
-                        Add experience
-                      </button>
-                    </div>
-
-                    {intake.experience.length === 0 ? (
-                      <div className="p-3 rounded-lg border border-dashed border-[#e4e4e7] dark:border-[#27272a] text-xs text-[#71717a]">
-                        No experience added yet. Click &quot;Add experience&quot; if you have internships or part-time roles.
-                      </div>
-                    ) : (
-                      intake.experience.map((ex, idx) => (
-                        <div
-                          key={ex.id || idx}
-                          className="p-3 rounded-lg border border-[#e4e4e7] dark:border-[#27272a] space-y-2"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-[11px] font-medium text-[#71717a]">
-                              Experience {idx + 1}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => removeExperience(idx)}
-                              aria-label="Remove experience"
-                              className="text-[#71717a] hover:text-red-500 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            <input
-                              type="text"
-                              value={ex.company}
-                              onChange={(e) => updateExperience(idx, 'company', e.target.value)}
-                              placeholder="Company / Organization"
-                              className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                            />
-                            <input
-                              type="text"
-                              value={ex.role}
-                              onChange={(e) => updateExperience(idx, 'role', e.target.value)}
-                              placeholder="Role / Title"
-                              className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                            />
-                          </div>
-                          <input
-                            type="text"
-                            value={ex.duration}
-                            onChange={(e) => updateExperience(idx, 'duration', e.target.value)}
-                            placeholder="Duration"
-                            className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                          />
-                          <textarea
-                            rows={2}
-                            value={ex.description}
-                            onChange={(e) => updateExperience(idx, 'description', e.target.value)}
-                            placeholder="Describe what you built or delivered"
-                            className="w-full px-3 py-2 text-xs rounded-md border border-[#e4e4e7] dark:border-[#27272a] bg-white dark:bg-[#09090b]"
-                          />
-                        </div>
-                      ))
-                    )}
-                  </div>
-
-                  <ListField
-                    label="Certifications (optional)"
-                    items={intake.extras.certifications}
-                    onChange={(certifications) =>
-                      setIntake((prev) => ({ ...prev, extras: { ...prev.extras, certifications } }))
-                    }
-                    placeholder="Enter a certification name"
-                  />
-
-                  <ListField
-                    label="Achievements (optional)"
-                    items={intake.extras.achievements}
-                    onChange={(achievements) =>
-                      setIntake((prev) => ({ ...prev, extras: { ...prev.extras, achievements } }))
-                    }
-                    placeholder="Enter an achievement"
-                  />
-
-                  <ListField
-                    label="Extracurricular Activities (optional)"
-                    items={intake.extras.extracurricular}
-                    onChange={(extracurricular) =>
-                      setIntake((prev) => ({ ...prev, extras: { ...prev.extras, extracurricular } }))
-                    }
-                    placeholder="Enter an extracurricular activity"
-                  />
-                </div>
-              )}
-
-              {/* FOOTER */}
-              {isGenerating && (
-                <div className="p-3 rounded-lg border border-[#0A66C2]/30 bg-[#0A66C2]/[0.05] space-y-2">
-                  <div className="flex items-center justify-between text-xs font-semibold text-[#0A66C2]">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>
-                        {generateProgress < 40
-                          ? 'Analyzing your skills & projects...'
-                          : generateProgress < 72
-                            ? 'Tailoring ATS-ready resume...'
-                            : generateProgress < 92
-                              ? 'Calculating ATS score & optimizing...'
-                              : 'Saving resume to your profile...'}
-                      </span>
-                    </span>
-                    <span>{generateProgress}%</span>
-                  </div>
-                  <div className="h-1.5 w-full rounded-full bg-[#e4e4e7] dark:bg-[#27272a] overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-[#0A66C2] transition-all duration-300"
-                      style={{ width: `${generateProgress}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {error && (
-                <div className="p-2.5 rounded-md bg-red-500/10 border border-red-500/30 text-xs text-red-600 dark:text-red-400 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              <div className="pt-3 flex items-center justify-between gap-2 border-t border-[#e4e4e7] dark:border-[#27272a]">
+              <div className="flex items-center justify-between gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => {
-                    setError('');
-                    if (questionPage === 0) setStage('name');
-                    else setQuestionPage((p) => p - 1);
-                  }}
-                  className="px-3 py-2 rounded-md border border-[#e4e4e7] dark:border-[#27272a] text-xs font-medium cursor-pointer"
+                  onClick={() => setStep(sourceMode === 'form' ? 'form' : 'choose')}
+                  className="px-3.5 py-2 rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] text-xs font-semibold cursor-pointer"
                 >
                   Back
                 </button>
-
-                {questionPage < 2 ? (
-                  <ParticleButton
-                    type="button"
-                    variant="default"
-                    successDuration={500}
-                    onSuccess={handleNextQuestions}
-                    className="cursor-pointer"
-                  >
-                    Submit &amp; Next
-                  </ParticleButton>
-                ) : (
-                  <ParticleButton
-                    type="button"
-                    variant="default"
-                    successDuration={500}
-                    disabled={isGenerating}
-                    onSuccess={handleGenerateResume}
-                    className="cursor-pointer"
-                  >
-                    {isGenerating ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Generating Resume &amp; ATS Score...</span>
-                      </>
-                    ) : (
-                      <span>Generate Resume &amp; ATS Score</span>
-                    )}
-                  </ParticleButton>
-                )}
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-[8px] bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>Build My AI Gap Report</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
               </div>
-            </div>
-          )}
-        </div>
-      </div>
+            </form>
+          </div>
+        )}
 
-      <ResumeAnalysisModal
-        open={analysisModal.open}
-        analysis={analysisModal.data}
-        defaultCity={intake.personal?.city || ''}
-        onClose={() => setAnalysisModal((prev) => ({ ...prev, open: false }))}
-        onFixDetails={() => {
-          setAnalysisModal((prev) => ({ ...prev, open: false }));
-          setStage('questions');
-          setQuestionPage(0);
-        }}
-        onPreferencesSaved={async (_res, navigateToJobs) => {
-          await refreshStudentData();
-          setAnalysisModal((prev) => ({ ...prev, open: false }));
-          if (navigateToJobs) {
-            completeOnboarding();
-          }
-        }}
-      />
+        {/* STEP 3: ANIMATED AI ANALYSIS SCREEN */}
+        {step === 'analyzing' && (
+          <div className="w-full max-w-md bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[16px] p-8 text-center space-y-5 shadow-md animate-fade-slide">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-[#0A66C2]/10 text-[#0A66C2] flex items-center justify-center">
+              <Loader2 className="w-7 h-7 animate-spin" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-base font-bold">{ANALYSIS_MESSAGES[analysisMsgIdx]}</h2>
+              <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
+                Evaluating your readiness for <strong>{aimRole}</strong> using only your real skills and experience.
+              </p>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-[#E2E8F0] dark:bg-[#2D3238] overflow-hidden">
+              <div className="h-full w-2/3 rounded-full bg-[#0A66C2] animate-pulse" />
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

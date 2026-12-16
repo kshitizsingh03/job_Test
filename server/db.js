@@ -218,6 +218,31 @@ export async function seedMissingData() {
     ]);
   }
 
+  // Ensure configured co-admin email has admin role unless explicitly removed via audit log
+  const coAdminEmail = 'vedantt457@gmail.com';
+  const removedRow = await queryOne(
+    "SELECT id FROM audit_logs WHERE action = 'ADMIN_REMOVED' AND LOWER(target) = $1 LIMIT 1",
+    [coAdminEmail]
+  );
+  if (!removedRow) {
+    const existingCoAdmin = await queryOne('SELECT * FROM users WHERE LOWER(email) = $1', [
+      coAdminEmail,
+    ]);
+    const now = new Date().toISOString();
+    if (!existingCoAdmin) {
+      await query(
+        `INSERT INTO users (id, email, name, role, batch, added_by, active, last_active_at, created_at)
+         VALUES ($1, $2, $3, 'admin', 'Admin', 'system', true, $4, $5)`,
+        [newId(), coAdminEmail, 'Vedant (Admin)', now, now]
+      );
+    } else if (existingCoAdmin.role === 'student') {
+      await query(
+        `UPDATE users SET role = 'admin', active = true, added_by = 'system', last_active_at = $1 WHERE id = $2`,
+        [now, existingCoAdmin.id]
+      );
+    }
+  }
+
   seededOnce = true;
 }
 

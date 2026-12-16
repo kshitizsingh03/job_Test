@@ -120,6 +120,8 @@ export default function AdminStudentsPage() {
                 <th className="px-4 py-2.5">Resume</th>
                 <th className="px-4 py-2.5">ATS</th>
                 <th className="px-4 py-2.5">Aim / Role</th>
+                <th className="px-4 py-2.5">Readiness</th>
+                <th className="px-4 py-2.5">Weekly %</th>
                 <th className="px-4 py-2.5">Test Score</th>
                 <th className="px-4 py-2.5">Applied</th>
                 <th className="px-4 py-2.5">Last Active</th>
@@ -129,14 +131,14 @@ export default function AdminStudentsPage() {
             <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#2D3238]">
               {loading ? (
                 <tr>
-                  <td colSpan={10} className="px-4 py-8 text-center text-[#65676B]">
+                  <td colSpan={12} className="px-4 py-8 text-center text-[#65676B]">
                     <Loader2 className="w-4 h-4 animate-spin inline mr-2" />
                     Loading students...
                   </td>
                 </tr>
               ) : students.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="px-4 py-8 text-center text-[#65676B]">
+                  <td colSpan={12} className="px-4 py-8 text-center text-[#65676B]">
                     No students match the current filter.
                   </td>
                 </tr>
@@ -155,6 +157,12 @@ export default function AdminStudentsPage() {
                       {typeof st.atsScore === 'number' ? `${st.atsScore}/100` : '—'}
                     </td>
                     <td className="px-4 py-2.5">{st.careerAim || '—'}</td>
+                    <td className="px-4 py-2.5 font-semibold text-[#0A66C2]">
+                      {typeof st.readinessScore === 'number' ? `${st.readinessScore}/100` : '—'}
+                    </td>
+                    <td className="px-4 py-2.5 font-semibold text-[#057642]">
+                      {typeof st.weeklyProgressPct === 'number' ? `${st.weeklyProgressPct}%` : '0%'}
+                    </td>
                     <td className="px-4 py-2.5">
                       {typeof st.testScore === 'number' ? `${st.testScore}%` : '—'}
                     </td>
@@ -215,7 +223,7 @@ export default function AdminStudentsPage() {
 
             {selectedStudent && (
               <div className="space-y-4 text-xs">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   <div className="p-2.5 rounded-[8px] border border-[#E2E8F0] dark:border-[#2D3238]">
                     <div className="text-[#65676B]">ATS Score</div>
                     <div className="text-sm font-bold">{selectedStudent.atsScore ?? '—'}</div>
@@ -223,6 +231,20 @@ export default function AdminStudentsPage() {
                   <div className="p-2.5 rounded-[8px] border border-[#E2E8F0] dark:border-[#2D3238]">
                     <div className="text-[#65676B]">Career Aim</div>
                     <div className="text-sm font-bold">{selectedStudent.careerAim || '—'}</div>
+                  </div>
+                  <div className="p-2.5 rounded-[8px] border border-[#E2E8F0] dark:border-[#2D3238]">
+                    <div className="text-[#65676B]">Readiness (AI)</div>
+                    <div className="text-sm font-bold text-[#0A66C2]">
+                      {typeof selectedStudent.readinessScore === 'number'
+                        ? `${selectedStudent.readinessScore}/100`
+                        : '—'}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-[8px] border border-[#E2E8F0] dark:border-[#2D3238]">
+                    <div className="text-[#65676B]">Weekly Progress</div>
+                    <div className="text-sm font-bold text-[#057642]">
+                      {selectedStudent.weeklyProgressPct ?? 0}%
+                    </div>
                   </div>
                   <div className="p-2.5 rounded-[8px] border border-[#E2E8F0] dark:border-[#2D3238]">
                     <div className="text-[#65676B]">Applications</div>

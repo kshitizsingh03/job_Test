@@ -36,6 +36,16 @@ import {
   saveStudentProfile,
   saveJobPreferences,
   analyzeResumeAndSuggest,
+  askAiMentor,
+  suggestAimRoles,
+  generateAimGapReport,
+  markWelcomePopupSeen,
+  getWeeklyProgressState,
+  toggleWeeklyGoalTask,
+  generateWeeklyReport,
+  listNotifications,
+  markNotificationReadForUser,
+  markAllNotificationsReadForUser,
   evaluateCareerAim,
   confirmCareerAim,
   startQuickTest,
@@ -60,6 +70,7 @@ import {
   createPoster,
   updatePoster,
   deletePoster,
+  sendAdminAnnouncement,
   listAdmins,
   addAdminByEmail,
   removeAdminById,
@@ -707,6 +718,145 @@ export async function handleApiRequest(req, res, deps = {}) {
     return true;
   }
 
+  if (req.method === 'POST' && url === '/api/student/mentor') {
+    try {
+      const session = await requireAuth(req);
+      const body = await readJsonBody(req);
+      const result = await askAiMentor(session.user.id, body);
+      sendJson(res, 200, { ok: true, ...result });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/student/aim-suggestions') {
+    try {
+      const session = await requireAuth(req);
+      const body = await readJsonBody(req);
+      const result = await suggestAimRoles(session.user.id, body);
+      sendJson(res, 200, { ok: true, ...result });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/student/onboarding/complete') {
+    try {
+      const session = await requireAuth(req);
+      const body = await readJsonBody(req);
+      const state = await generateAimGapReport(session.user.id, {
+        ...body,
+        isRefresh: false,
+      });
+      sendJson(res, 200, { ok: true, ...state });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/student/gap-report/refresh') {
+    try {
+      const session = await requireAuth(req);
+      const body = await readJsonBody(req);
+      const state = await generateAimGapReport(session.user.id, {
+        ...body,
+        bypassCache: Boolean(body?.bypassCache),
+        isRefresh: true,
+      });
+      sendJson(res, 200, { ok: true, ...state });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/student/welcome-seen') {
+    try {
+      const session = await requireAuth(req);
+      const result = await markWelcomePopupSeen(session.user.id);
+      sendJson(res, 200, result);
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'GET' && url === '/api/student/weekly') {
+    try {
+      const session = await requireAuth(req);
+      const weekly = await getWeeklyProgressState(session.user.id);
+      sendJson(res, 200, { ok: true, ...weekly });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/student/weekly/toggle') {
+    try {
+      const session = await requireAuth(req);
+      const body = await readJsonBody(req);
+      const weekly = await toggleWeeklyGoalTask(session.user.id, body);
+      sendJson(res, 200, { ok: true, ...weekly });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/student/weekly/report') {
+    try {
+      const session = await requireAuth(req);
+      const body = await readJsonBody(req);
+      const weekly = await generateWeeklyReport(session.user.id, body);
+      sendJson(res, 200, { ok: true, ...weekly });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'GET' && url === '/api/student/notifications') {
+    try {
+      const session = await requireAuth(req);
+      const notifications = await listNotifications(session.user.id);
+      sendJson(res, 200, {
+        ok: true,
+        notifications,
+        unreadNotificationCount: notifications.filter((n) => !n.readAt).length,
+      });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/student/notifications/read') {
+    try {
+      const session = await requireAuth(req);
+      const body = await readJsonBody(req);
+      const result = await markNotificationReadForUser(session.user.id, body?.id);
+      sendJson(res, 200, { ok: true, ...result });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/student/notifications/read-all') {
+    try {
+      const session = await requireAuth(req);
+      const result = await markAllNotificationsReadForUser(session.user.id);
+      sendJson(res, 200, { ok: true, ...result });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
   if (req.method === 'GET' && url === '/api/posters') {
     try {
       await requireAuth(req);
@@ -808,6 +958,18 @@ export async function handleApiRequest(req, res, deps = {}) {
     try {
       await requireRole(req, ['admin', 'super_admin']);
       sendJson(res, 200, { ok: true, ...(await getAdminDashboardSummary()) });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/admin/announcements') {
+    try {
+      const session = await requireRole(req, ['admin', 'super_admin']);
+      const body = await readJsonBody(req);
+      const result = await sendAdminAnnouncement(session.user, body);
+      sendJson(res, 201, result);
     } catch (err) {
       handleRouteError(res, err);
     }

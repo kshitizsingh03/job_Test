@@ -1,16 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Search,
   MapPin,
   Briefcase,
   ExternalLink,
   CheckCircle2,
-  Loader2,
   Sparkles,
   AlertCircle,
   X,
   Calendar,
   Building2,
+  RefreshCw,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.jsx';
 import { apiFetch } from '../services/apiClient.js';
@@ -58,52 +57,51 @@ export default function JobsPage() {
   const prefRoles = studentDashboard?.profile?.preferredRoles || [];
   const prefLocations = studentDashboard?.profile?.preferredLocations || [];
 
-  const [activeTab, setActiveTab] = useState('search'); // 'search' | 'batch1' | 'batch2' | 'applied'
-  const [roleQuery, setRoleQuery] = useState(prefRoles[0] || student.targetRole || 'Software Developer');
-  const [locationQuery, setLocationQuery] = useState(prefLocations[0] || student.location || 'India');
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [realJobs, setRealJobs] = useState([]);
-  const [searchMessage, setSearchMessage] = useState('');
-  const [searchMeta, setSearchMeta] = useState({ cached: false, tokensUsed: 0 });
-  const [hasSearched, setHasSearched] = useState(false);
+  const [activeTab, setActiveTab] = useState('ai'); // 'ai' | 'batch1' | 'batch2' | 'applied'
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiCuratedJobs, setAiCuratedJobs] = useState([]);
+  const [curationMessage, setCurationMessage] = useState('');
+  const [curationMeta, setCurationMeta] = useState({ cached: false, tokensUsed: 0 });
 
   const [applyModalJob, setApplyModalJob] = useState(null);
   const [applyNote, setApplyNote] = useState('');
   const [applying, setApplying] = useState(false);
 
-  const runLiveSearch = async (e, override = null) => {
-    e?.preventDefault();
-    const qRole = override?.role || roleQuery;
-    const qLocation = override?.location || locationQuery;
-    if (override?.role) setRoleQuery(override.role);
-    if (override?.location) setLocationQuery(override.location);
-    setActiveTab('search');
-    setSearchLoading(true);
-    setSearchMessage('');
-    setHasSearched(true);
-    try {
-      const data = await apiFetch('/api/jobs/search', {
-        method: 'POST',
-        body: JSON.stringify({
-          role: qRole,
-          skills: student.skills || [],
-          location: qLocation,
-        }),
-      });
-      setRealJobs(Array.isArray(data.jobs) ? data.jobs : []);
-      setSearchMessage(data.statusMessage || '');
-      setSearchMeta({ cached: Boolean(data.cached), tokensUsed: data.tokensUsed || 0 });
-    } catch (err) {
-      setRealJobs([]);
-      setSearchMessage(err?.message || 'Could not reach live job search. Showing sample job only.');
-    } finally {
-      setSearchLoading(false);
-    }
-  };
+  const loadAiCuratedJobs = useCallback(
+    async (override = null) => {
+      const qRole = override?.role || prefRoles[0] || student.targetRole || 'Software Developer';
+      const qLocation = override?.location || prefLocations[0] || student.location || 'India';
+      setAiLoading(true);
+      setCurationMessage('');
+      try {
+        const data = await apiFetch('/api/jobs/search', {
+          method: 'POST',
+          body: JSON.stringify({
+            role: qRole,
+            skills: student.skills || [],
+            location: qLocation,
+          }),
+        });
+        setAiCuratedJobs(Array.isArray(data.jobs) ? data.jobs : []);
+        setCurationMessage(data.statusMessage || '');
+        setCurationMeta({ cached: Boolean(data.cached), tokensUsed: data.tokensUsed || 0 });
+      } catch (err) {
+        setAiCuratedJobs([]);
+        setCurationMessage(err?.message || 'Showing curated admin & sample openings for your profile.');
+      } finally {
+        setAiLoading(false);
+      }
+    },
+    [prefRoles, prefLocations, student.targetRole, student.location, student.skills]
+  );
 
   useEffect(() => {
     refreshStudentData();
   }, [refreshStudentData]);
+
+  useEffect(() => {
+    loadAiCuratedJobs();
+  }, [prefRoles[0], prefLocations[0], student.targetRole]);
 
   const handleConfirmApply = async (e) => {
     e.preventDefault();
@@ -237,23 +235,23 @@ export default function JobsPage() {
       {/* Header & Batch Tabs */}
       <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[10px] p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-base font-bold">Jobs &amp; Placement Drives</h1>
+          <h1 className="text-base font-bold">AI &amp; Admin Curated Jobs</h1>
           <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
-            Real Adzuna India listings ranked against your resume + batch placement posts
+            Jobs matched by AI to your resume &amp; dream roles + Admin placement batch drives
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 bg-[#F3F5F8] dark:bg-[#252A30] p-1 rounded-[8px]">
           <button
             type="button"
-            onClick={() => setActiveTab('search')}
+            onClick={() => setActiveTab('ai')}
             className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold cursor-pointer ${
-              activeTab === 'search'
+              activeTab === 'ai'
                 ? 'bg-white dark:bg-[#1B1F23] text-[#0A66C2] dark:text-[#378FE9] shadow-xs'
                 : 'text-[#65676B] dark:text-[#9AA0A6]'
             }`}
           >
-            Job Search ({realJobs.length})
+            AI Matched ({aiCuratedJobs.length})
           </button>
           <button
             type="button"
@@ -299,81 +297,31 @@ export default function JobsPage() {
         defaultRole={student.targetRole}
         defaultCity={student.location}
         onSaved={refreshStudentData}
-        onSearchNow={(opts) => runLiveSearch(null, opts)}
+        onSearchNow={(opts) => {
+          setActiveTab('ai');
+          loadAiCuratedJobs(opts);
+        }}
       />
 
-      {/* LIVE JOB SEARCH TAB */}
-      {activeTab === 'search' && (
+      {/* AI + ADMIN CURATED JOBS TAB (No manual job search bar) */}
+      {activeTab === 'ai' && (
         <div className="space-y-4">
-          {/* Quick switch pills for saved Role 1 / Role 2 & Location 1 / Location 2 */}
-          {(prefRoles.length > 0 || prefLocations.length > 0) && (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-[#65676B] dark:text-[#9AA0A6]">Quick search:</span>
-              {prefRoles.map((r) => (
-                <button
-                  key={`r-${r}`}
-                  type="button"
-                  onClick={() => runLiveSearch(null, { role: r, location: locationQuery })}
-                  className="px-2.5 py-1 rounded-full border border-[#0A66C2]/30 bg-[#0A66C2]/5 text-[#0A66C2] font-medium cursor-pointer"
-                >
-                  Role: {r}
-                </button>
-              ))}
-              {prefLocations.map((loc) => (
-                <button
-                  key={`l-${loc}`}
-                  type="button"
-                  onClick={() => runLiveSearch(null, { role: roleQuery, location: loc })}
-                  className="px-2.5 py-1 rounded-full border border-[#E0DFDC] dark:border-[#2D3238] font-medium cursor-pointer"
-                >
-                  Location: {loc}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-[#65676B] dark:text-[#9AA0A6]">
+              Curated automatically from your Dream Roles, Preferred Locations, and Admin Batch Drives.
+            </span>
+            <button
+              type="button"
+              disabled={aiLoading}
+              onClick={() => loadAiCuratedJobs()}
+              className="px-3 py-1.5 rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-white dark:bg-[#1B1F23] text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[#0A66C2] cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${aiLoading ? 'animate-spin' : ''}`} />
+              <span>{aiLoading ? 'Refreshing...' : 'Refresh AI Matches'}</span>
+            </button>
+          </div>
 
-          {/* Live Adzuna Search Form */}
-          <form
-            onSubmit={runLiveSearch}
-            className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[10px] p-4 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
-          >
-            <div className="sm:col-span-5">
-              <label className="block text-[11px] font-medium text-[#65676B] dark:text-[#9AA0A6] mb-1">
-                Target Role / Keywords
-              </label>
-              <input
-                type="text"
-                value={roleQuery}
-                onChange={(e) => setRoleQuery(e.target.value)}
-                placeholder="e.g. Software Engineer, React Developer"
-                className="w-full px-3 py-2 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
-              />
-            </div>
-            <div className="sm:col-span-4">
-              <label className="block text-[11px] font-medium text-[#65676B] dark:text-[#9AA0A6] mb-1">
-                Location (India)
-              </label>
-              <input
-                type="text"
-                value={locationQuery}
-                onChange={(e) => setLocationQuery(e.target.value)}
-                placeholder="e.g. Bengaluru, Pune, India"
-                className="w-full px-3 py-2 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
-              />
-            </div>
-            <div className="sm:col-span-3">
-              <button
-                type="submit"
-                disabled={searchLoading}
-                className="w-full py-2 px-4 rounded-[6px] bg-[#0A66C2] hover:bg-[#004182] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                {searchLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-                <span>Search Real Jobs</span>
-              </button>
-            </div>
-          </form>
-
-          {searchLoading && (
+          {aiLoading && (
             <div className="space-y-3">
               {renderJobCard(sampleDemoJob)}
               {[1, 2].map((n) => (
@@ -389,33 +337,33 @@ export default function JobsPage() {
             </div>
           )}
 
-          {!searchLoading && searchMessage && (
-            <div className="p-3.5 rounded-[8px] border border-amber-500/30 bg-amber-500/[0.06] text-xs text-amber-800 dark:text-amber-300 flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{searchMessage}</span>
+          {!aiLoading && curationMessage && (
+            <div className="p-3.5 rounded-[8px] border border-[#0A66C2]/25 bg-[#0A66C2]/[0.04] text-xs text-[#191919] dark:text-[#E9ECEF] flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#0A66C2] shrink-0" />
+              <span>{curationMessage}</span>
             </div>
           )}
 
-          {!searchLoading && realJobs.length > 0 && (
+          {!aiLoading && aiCuratedJobs.length > 0 && (
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs text-[#65676B] dark:text-[#9AA0A6]">
                 <span className="font-semibold text-[#191919] dark:text-[#E9ECEF]">
-                  Live Adzuna Results ({realJobs.length})
+                  AI Matched Listings ({aiCuratedJobs.length})
                 </span>
                 <span>
-                  {searchMeta.cached ? 'Cached search' : `Ranked with ${searchMeta.tokensUsed} tokens`}
+                  {curationMeta.cached ? 'Cached AI matches' : `Ranked with ${curationMeta.tokensUsed} tokens`}
                 </span>
               </div>
-              {realJobs.map(renderJobCard)}
+              {aiCuratedJobs.map(renderJobCard)}
             </div>
           )}
 
-          {!searchLoading && (!hasSearched || realJobs.length === 0) && (
+          {!aiLoading && aiCuratedJobs.length === 0 && (
             <div className="space-y-3">
               <div className="text-xs font-semibold text-[#65676B] dark:text-[#9AA0A6]">
-                Sample Job (try Apply while live jobs load)
+                Admin &amp; AI Sample Openings for Your Batch
               </div>
-              {renderJobCard(sampleDemoJob)}
+              {batch1Posts.map(renderJobCard)}
             </div>
           )}
         </div>

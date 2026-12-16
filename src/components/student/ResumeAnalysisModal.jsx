@@ -30,6 +30,7 @@ export default function ResumeAnalysisModal({
     atsScore = 0,
     hasGaps = false,
     personalizedFit = '',
+    projectReview = null,
     suggestedRoles = [],
     skillsHave = [],
     missingSkills = [],
@@ -108,6 +109,65 @@ export default function ResumeAnalysisModal({
                   ))}
                 </ul>
               )}
+            </div>
+          )}
+
+          {/* Project Quality & Real-World Project Audit */}
+          {projectReview && (
+            <div
+              className={`p-3.5 rounded-[8px] border space-y-2 ${
+                projectReview.status === 'strong'
+                  ? 'border-[#057642]/30 bg-[#057642]/[0.05]'
+                  : 'border-amber-500/35 bg-amber-500/[0.06]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`text-xs font-bold ${
+                    projectReview.status === 'strong'
+                      ? 'text-[#057642]'
+                      : 'text-amber-800 dark:text-amber-300'
+                  }`}
+                >
+                  {projectReview.headline}
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/70 dark:bg-black/20">
+                  {projectReview.status === 'strong'
+                    ? 'Strong Projects'
+                    : projectReview.status === 'missing'
+                      ? 'No Projects Yet'
+                      : 'Upgrade Suggested'}
+                </span>
+              </div>
+              <p className="text-xs text-[#191919] dark:text-[#E9ECEF] leading-relaxed">
+                {projectReview.feedback}
+              </p>
+              {Array.isArray(projectReview.suggestedRealWorldProjects) &&
+                projectReview.suggestedRealWorldProjects.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="text-[11px] font-semibold text-[#65676B] dark:text-[#9AA0A6]">
+                      AI Mentor Recommended Real-World Projects for You:
+                    </div>
+                    {projectReview.suggestedRealWorldProjects.map((proj, idx) => (
+                      <div
+                        key={idx}
+                        className="p-2.5 rounded-[6px] bg-white/80 dark:bg-[#111315]/70 border border-[#E2E8F0] dark:border-[#2D3238] text-xs space-y-0.5"
+                      >
+                        <div className="font-semibold text-[#191919] dark:text-[#E9ECEF]">
+                          {proj.title}
+                        </div>
+                        <div className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
+                          {proj.problemStatement}
+                        </div>
+                        {proj.stack && (
+                          <div className="text-[10px] font-medium text-[#0A66C2]">
+                            Stack: {proj.stack}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
             </div>
           )}
 
@@ -199,7 +259,7 @@ export default function ResumeAnalysisModal({
                 defaultRole={suggestedRoles[0] || ''}
                 defaultCity={defaultCity}
                 onSaved={async (res) => {
-                  await onPreferencesSaved?.(res);
+                  await onPreferencesSaved?.(res, true);
                 }}
                 onSearchNow={async (opts) => {
                   await onPreferencesSaved?.(opts, true);

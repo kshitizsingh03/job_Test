@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import { STORIES } from '../../data/mock.js';
 import { useApp } from '../context/AppContext.jsx';
+import GapReportCard from '../components/student/GapReportCard.jsx';
+import WeeklyProgressCard from '../components/student/WeeklyProgressCard.jsx';
 
 const FEED_CATEGORIES = ['All', 'Hiring', 'Resume', 'Interview', 'Skills'];
 
@@ -27,6 +29,7 @@ export default function HomePage() {
   const {
     student,
     studentDashboard,
+    refreshStudentData,
     toggleTask,
     posts,
     togglePostLike,
@@ -297,6 +300,19 @@ export default function HomePage() {
           ))}
         </div>
       </section>
+
+      {/* AI GAP REPORT & 4-WEEK ACTION PLAN */}
+      <div className="space-y-4">
+        <GapReportCard
+          aimProfile={studentDashboard?.aimProfile}
+          gapReport={studentDashboard?.gapReport}
+          onUpdated={refreshStudentData}
+        />
+        <WeeklyProgressCard
+          weeklyProgress={studentDashboard?.weeklyProgress}
+          onUpdated={refreshStudentData}
+        />
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left/Center Feed Column */}
@@ -842,6 +858,31 @@ export default function HomePage() {
 
         {/* Right Column on Desktop */}
         <aside className="lg:col-span-4 space-y-4">
+          {/* 1-on-1 Personal AI Mentor Card */}
+          <div className="bg-gradient-to-br from-[#0A66C2] to-[#004182] text-white rounded-[10px] p-4 space-y-2.5 shadow-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-white/80">
+                1-on-1 Personal Coaching
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-semibold">
+                AI Mentor
+              </span>
+            </div>
+            <h2 className="text-sm font-bold leading-snug">
+              Get Personalized Project Feedback &amp; Career Roadmap
+            </h2>
+            <p className="text-xs text-white/85 leading-relaxed">
+              Ask your AI Mentor how to upgrade projects into real-world builds, boost ATS score, and prep for your dream role.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/mentor')}
+              className="w-full py-2 px-3 rounded-[6px] bg-white text-[#0A66C2] text-xs font-bold hover:bg-white/95 cursor-pointer"
+            >
+              Talk to Your AI Mentor
+            </button>
+          </div>
+
           {/* Performance Card */}
           <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[10px] saas-card p-4">
             <div className="flex items-center justify-between">

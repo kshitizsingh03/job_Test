@@ -796,12 +796,12 @@ export default function IntakeForm({
           </div>
         )}
 
-        {/* STEP 5: PROJECTS */}
+        {/* STEP 5: PROJECTS (OPTIONAL) */}
         {currentStep.id === 'projects' && (
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
-                Title, Tech Stack, and Description are required. AI expands brief notes into MNC-grade bullets.
+                Optional — add projects if you have done any. If not, you can skip this step and ask your AI Mentor for real-world project ideas.
                 <ImportedBadge show={isImported('projects')} />
               </p>
               <button
@@ -814,16 +814,20 @@ export default function IntakeForm({
               </button>
             </div>
 
-            {intake.projects.map((proj, idx) => (
-              <div
-                key={proj.id || idx}
-                className="p-3.5 rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] space-y-2.5"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[#0A66C2]">
-                    Project {idx + 1}
-                  </span>
-                  {intake.projects.length > 1 && (
+            {intake.projects.length === 0 ? (
+              <div className="p-4 rounded-[8px] border border-dashed border-[#E0DFDC] dark:border-[#2D3238] text-xs text-[#65676B] dark:text-[#9AA0A6] text-center">
+                No projects added (optional). Click &quot;Add project&quot; above if you want to include one.
+              </div>
+            ) : (
+              intake.projects.map((proj, idx) => (
+                <div
+                  key={proj.id || idx}
+                  className="p-3.5 rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] space-y-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-[#0A66C2]">
+                      Project {idx + 1}
+                    </span>
                     <button
                       type="button"
                       onClick={() => removeProject(idx)}
@@ -832,40 +836,40 @@ export default function IntakeForm({
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
-                  )}
-                </div>
-                <input
-                  type="text"
-                  value={proj.title}
-                  onChange={(e) => updateProject(idx, 'title', e.target.value)}
-                  placeholder="Project title *"
-                  className="w-full px-3 py-2 text-xs font-semibold rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F4F2EE]/40 dark:bg-[#111315]"
-                />
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  </div>
                   <input
                     type="text"
-                    value={proj.techStack}
-                    onChange={(e) => updateProject(idx, 'techStack', e.target.value)}
-                    placeholder="Tech stack * (e.g. React, Node.js, SQL)"
-                    className="w-full px-3 py-2 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F4F2EE]/40 dark:bg-[#111315]"
+                    value={proj.title}
+                    onChange={(e) => updateProject(idx, 'title', e.target.value)}
+                    placeholder="Project title (optional)"
+                    className="w-full px-3 py-2 text-xs font-semibold rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F4F2EE]/40 dark:bg-[#111315]"
                   />
-                  <input
-                    type="url"
-                    value={proj.link}
-                    onChange={(e) => updateProject(idx, 'link', e.target.value)}
-                    placeholder="GitHub or Live link (optional)"
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={proj.techStack}
+                      onChange={(e) => updateProject(idx, 'techStack', e.target.value)}
+                      placeholder="Tech stack (e.g. React, Node.js, SQL)"
+                      className="w-full px-3 py-2 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F4F2EE]/40 dark:bg-[#111315]"
+                    />
+                    <input
+                      type="url"
+                      value={proj.link}
+                      onChange={(e) => updateProject(idx, 'link', e.target.value)}
+                      placeholder="GitHub or Live link (optional)"
+                      className="w-full px-3 py-2 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F4F2EE]/40 dark:bg-[#111315]"
+                    />
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={proj.description}
+                    onChange={(e) => updateProject(idx, 'description', e.target.value)}
+                    placeholder="Explain what your project does & any real metrics (optional)..."
                     className="w-full px-3 py-2 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F4F2EE]/40 dark:bg-[#111315]"
                   />
                 </div>
-                <textarea
-                  rows={3}
-                  value={proj.description}
-                  onChange={(e) => updateProject(idx, 'description', e.target.value)}
-                  placeholder="Explain what your project does & any real metrics *. Even 1-2 brief lines will be polished by AI into MNC-ready engineering bullets..."
-                  className="w-full px-3 py-2 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F4F2EE]/40 dark:bg-[#111315]"
-                />
-              </div>
-            ))}
+              ))
+            )}
           </div>
         )}
 

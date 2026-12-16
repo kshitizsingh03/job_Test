@@ -742,7 +742,40 @@ button:not(:disabled):active {
   .floo-signin .mark .h2,
   .floo-signin .rise,
   .floo-signin .field .caret,
-  .floo-signin .primary::after {
+  .floo-signin .primary::after,
+  .jr-confetti-piece,
+  .jr-mentor-float {
     animation: none !important;
   }
+}
+
+@keyframes jrConfettiFall {
+  0% {
+    transform: translateY(-12px) rotate(0deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(150px) rotate(220deg);
+    opacity: 0;
+  }
+}
+
+@keyframes jrMentorFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.jr-confetti-piece {
+  animation: jrConfettiFall 2.6s ease-out infinite;
+}
+
+.jr-mentor-float {
+  animation: jrMentorFloat 3s ease-in-out infinite;
 }

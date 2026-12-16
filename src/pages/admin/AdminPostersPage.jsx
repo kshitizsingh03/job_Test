@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Trash2, Pencil, Loader2, AlertCircle, X, Image as ImageIcon } from 'lucide-react';
+import { Plus, Trash2, Pencil, Loader2, AlertCircle, X, Image as ImageIcon, Bell, CheckCircle2 } from 'lucide-react';
 import { apiFetch } from '../../services/apiClient.js';
 
 const EMPTY_POSTER = {
@@ -24,6 +24,12 @@ export default function AdminPostersPage() {
   const [form, setForm] = useState(EMPTY_POSTER);
   const [editingId, setEditingId] = useState(null);
 
+  const [annBatch, setAnnBatch] = useState('all');
+  const [annTitle, setAnnTitle] = useState('');
+  const [annBody, setAnnBody] = useState('');
+  const [annSending, setAnnSending] = useState(false);
+  const [annStatus, setAnnStatus] = useState('');
+
   const loadPosters = async () => {
     setLoading(true);
     try {
@@ -39,6 +45,32 @@ export default function AdminPostersPage() {
   useEffect(() => {
     loadPosters();
   }, []);
+
+  const handleSendAnnouncement = async (e) => {
+    e.preventDefault();
+    if (!annTitle.trim()) return;
+    setAnnSending(true);
+    setAnnStatus('');
+    setError('');
+    try {
+      const res = await apiFetch('/api/admin/announcements', {
+        method: 'POST',
+        body: JSON.stringify({
+          batch: annBatch,
+          title: annTitle.trim(),
+          body: annBody.trim(),
+          route: '/jobs',
+        }),
+      });
+      setAnnStatus(`Notification sent to ${res.recipientCount} student(s).`);
+      setAnnTitle('');
+      setAnnBody('');
+    } catch (err) {
+      setError(err?.message || 'Failed to send announcement.');
+    } finally {
+      setAnnSending(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -108,6 +140,60 @@ export default function AdminPostersPage() {
           <span>{error}</span>
         </div>
       )}
+
+      {/* Send Bell Notification Announcement to Students */}
+      <form
+        onSubmit={handleSendAnnouncement}
+        className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[10px] p-4 space-y-3"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold flex items-center gap-1.5">
+            <Bell className="w-4 h-4 text-[#0A66C2]" />
+            <span>Send Bell Announcement to Students</span>
+          </h2>
+          {annStatus && (
+            <span className="text-xs font-semibold text-[#057642] inline-flex items-center gap-1">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              {annStatus}
+            </span>
+          )}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+          <select
+            value={annBatch}
+            onChange={(e) => setAnnBatch(e.target.value)}
+            className="px-3 py-2 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
+          >
+            <option value="all">All Students</option>
+            <option value="Batch 1 - Nov">Batch 1 - Nov only</option>
+            <option value="Batch 2 - Dec">Batch 2 - Dec only</option>
+          </select>
+          <input
+            type="text"
+            required
+            value={annTitle}
+            onChange={(e) => setAnnTitle(e.target.value)}
+            placeholder="Notification title (e.g. Mock Interview Drive Friday)"
+            className="sm:col-span-3 px-3 py-2 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
+          />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <input
+            type="text"
+            value={annBody}
+            onChange={(e) => setAnnBody(e.target.value)}
+            placeholder="Short message details..."
+            className="flex-1 min-w-[220px] px-3 py-2 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
+          />
+          <button
+            type="submit"
+            disabled={annSending}
+            className="px-4 py-2 rounded-[6px] bg-[#0A66C2] text-white text-xs font-semibold cursor-pointer"
+          >
+            {annSending ? 'Sending...' : 'Send Notification'}
+          </button>
+        </div>
+      </form>
 
       <form
         onSubmit={handleSubmit}
