@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Sparkles, Bot, ArrowRight } from 'lucide-react';
+import { Sparkles, Bot } from 'lucide-react';
+import RocketLaunchButton from '../ui/RocketLaunchButton.jsx';
 
 const FULL_MESSAGE =
   "Are you all okay, beta? I'm your AI mentor. I'll give my 100% to help you reach your dream job.";
@@ -62,9 +63,9 @@ export default function WelcomeMentorModal({ open, studentName = '', aimRole = '
       aria-label="Welcome from your AI Mentor"
       className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4"
     >
-      <div className="relative bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[16px] w-full max-w-md shadow-2xl overflow-hidden animate-modal-in">
+      <div className="relative bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[16px] w-full max-w-md shadow-2xl overflow-visible animate-modal-in">
         {/* Subtle Confetti Ribbon */}
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-32 overflow-hidden">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-32 overflow-hidden rounded-t-[16px]">
           {CONFETTI_DOTS.map((dot, idx) => (
             <span
               key={idx}
@@ -115,15 +116,13 @@ export default function WelcomeMentorModal({ open, studentName = '', aimRole = '
             Every week we&apos;ll track your real progress step by step with honest guidance tailored to your profile.
           </p>
 
-          <button
-            type="button"
+          <RocketLaunchButton
+            label="Go Ready for Job"
+            launchingLabel="Opening your dashboard..."
             disabled={submitting}
             onClick={handleStart}
-            className="w-full py-3 px-5 rounded-[10px] bg-[#0A66C2] hover:bg-[#004182] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
-          >
-            <span>{submitting ? 'Opening dashboard...' : "Let's start"}</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
+            className="w-full pt-1"
+          />
         </div>
       </div>
     </div>

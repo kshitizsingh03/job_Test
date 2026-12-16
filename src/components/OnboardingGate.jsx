@@ -11,12 +11,14 @@ import {
   LogOut,
   ArrowRight,
   Target,
+  Rocket,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.jsx';
 import { createEmptyIntakeData } from '../types/resumeSchema.js';
 import { importResumePdf, MAX_UPLOAD_PDF_BYTES } from '../services/resumeApi.js';
 import { apiFetch } from '../services/apiClient.js';
+import RocketLaunchButton from './ui/RocketLaunchButton.jsx';
 
 const ANALYSIS_MESSAGES = [
   'Reading your profile...',
@@ -820,21 +822,28 @@ export default function OnboardingGate() {
                 />
               </div>
 
-              <div className="flex items-center justify-between gap-2 pt-1">
+              <div className="flex items-center justify-between gap-3 pt-1">
                 <button
                   type="button"
                   onClick={() => setStep(sourceMode === 'form' ? 'form' : 'choose')}
-                  className="px-3.5 py-2 rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] text-xs font-semibold cursor-pointer"
+                  className="px-3.5 py-2.5 rounded-[10px] border border-[#E0DFDC] dark:border-[#2D3238] text-xs font-semibold cursor-pointer shrink-0"
                 >
                   Back
                 </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 rounded-[8px] bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <span>Build My AI Gap Report</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+                <RocketLaunchButton
+                  type="button"
+                  label="Go Ready for Job"
+                  launchingLabel="Igniting AI..."
+                  onBeforeLaunch={() => {
+                    if (!aimRole.trim()) {
+                      setError('Please pick a role chip or type your aim job.');
+                      return false;
+                    }
+                    return true;
+                  }}
+                  onClick={() => handleCompleteWithAim()}
+                  className="flex-1"
+                />
               </div>
             </form>
           </div>
@@ -843,8 +852,8 @@ export default function OnboardingGate() {
         {/* STEP 3: ANIMATED AI ANALYSIS SCREEN */}
         {step === 'analyzing' && (
           <div className="w-full max-w-md bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[16px] p-8 text-center space-y-5 shadow-md animate-fade-slide">
-            <div className="mx-auto w-14 h-14 rounded-2xl bg-[#0A66C2]/10 text-[#0A66C2] flex items-center justify-center">
-              <Loader2 className="w-7 h-7 animate-spin" />
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-gradient-to-br from-[#0A66C2] to-[#004182] text-white flex items-center justify-center shadow-lg jr-mentor-float">
+              <Rocket className="w-7 h-7" />
             </div>
             <div className="space-y-1.5">
               <h2 className="text-base font-bold">{ANALYSIS_MESSAGES[analysisMsgIdx]}</h2>
