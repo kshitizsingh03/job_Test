@@ -52,6 +52,93 @@ async function getOrCreateProfileRow(userId) {
   return row;
 }
 
+/**
+ * Computes role-based & paid-onboarding resume generation quota cleanly on the server.
+ * - admin / super_admin: unlimited
+ * - paid onboarded student: PAID_RESUME_MONTHLY_LIMIT (default 15/month)
+ * - free student: 2 total
+ */
+export async function getResumeQuotaForUser(user) {
+  if (!user) {
+    return { unlimited: false, limit: 2, used: 0, remaining: 2, tier: 'free', paidSlot: '' };
+  }
+  if (user.role === 'admin' || user.role === 'super_admin') {
+    return {
+      unlimited: true,
+      limit: null,
+      used: 0,
+      remaining: null,
+      tier: 'admin',
+      paidSlot: '',
+    };
+  }
+
+  const profile = await getOrCreateProfileRow(user.id);
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  const isPaid = Boolean(user.linked_onboarding_id);
+  const monthlyCap = Math.max(1, Number(process.env.PAID_RESUME_MONTHLY_LIMIT || 15));
+
+  if (isPaid) {
+    const used =
+      profile?.resume_gen_month === currentMonth ? Number(profile?.resume_gen_count || 0) : 0;
+    return {
+      unlimited: false,
+      limit: monthlyCap,
+      used,
+      remaining: Math.max(0, monthlyCap - used),
+      tier: 'paid',
+      paidSlot: user.paid_onboarding_slot || '',
+    };
+  }
+
+  const freeLimit = 2;
+  const used = Number(profile?.resume_gen_count || 0);
+  return {
+    unlimited: false,
+    limit: freeLimit,
+    used,
+    remaining: Math.max(0, freeLimit - used),
+    tier: 'free',
+    paidSlot: '',
+  };
+}
+
+export async function assertResumeQuotaAvailable(user) {
+  const quota = await getResumeQuotaForUser(user);
+  if (quota.unlimited) return quota;
+  if (quota.remaining <= 0) {
+    throw new ApiError(
+      403,
+      "You've reached your resume limit. Please contact your program coordinator.",
+      { limitReached: true, quota }
+    );
+  }
+  return quota;
+}
+
+export async function consumeResumeQuota(user) {
+  const quota = await assertResumeQuotaAvailable(user);
+  if (quota.unlimited) return quota;
+
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  const nextUsed = quota.used + 1;
+  const nowIso = new Date().toISOString();
+  await query(
+    `INSERT INTO student_profiles (user_id, resume_gen_count, resume_gen_month, updated_at)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (user_id) DO UPDATE
+       SET resume_gen_count = EXCLUDED.resume_gen_count,
+           resume_gen_month = EXCLUDED.resume_gen_month,
+           updated_at = EXCLUDED.updated_at`,
+    [user.id, nextUsed, currentMonth, nowIso]
+  );
+  return {
+    ...quota,
+    used: nextUsed,
+    remaining: Math.max(0, quota.limit - nextUsed),
+  };
+}
+
 export async function getStudentDashboardState(userId) {
   const user = await queryOne('SELECT * FROM users WHERE id = $1', [userId]);
   if (!user) throw new ApiError(404, 'Student account not found.');
@@ -88,21 +175,13 @@ export async function getStudentDashboardState(userId) {
   );
   const weeklyProgress = await getWeeklyProgressState(userId);
   const notifications = await listNotifications(userId);
-
-  const batch1Row = await queryOne(
-    "SELECT COUNT(*)::int AS cnt FROM job_posts WHERE batch = 'batch1'"
-  );
-  const batch2Row = await queryOne(
-    "SELECT COUNT(*)::int AS cnt FROM job_posts WHERE batch = 'batch2'"
-  );
-  const batch1Count = batch1Row?.cnt || 0;
-  const batch2Count = batch2Row?.cnt || 0;
+  const resumeQuota = await getResumeQuotaForUser(user);
 
   const hasProfile = Boolean(intake?.personal?.name?.trim() && intake?.personal?.email?.trim());
   const hasResume = Boolean(resume?.summary?.trim());
   const atsScore = typeof profile?.ats_score === 'number' ? profile.ats_score : atsReport?.score ?? null;
   const hasAts = typeof atsScore === 'number';
-  const hasAim = Boolean(profile?.career_aim && profile?.aim_confirmed === true);
+  const hasAim = Boolean(aimProfileRow?.aim_role || (profile?.career_aim && profile?.aim_confirmed === true));
   const hasTest = Boolean(latestAttempt);
   const realAppsCount = applications.length;
 
@@ -136,7 +215,7 @@ export async function getStudentDashboardState(userId) {
       label: 'Career Aim',
       done: hasAim,
       isSample: !hasAim,
-      value: hasAim ? profile.career_aim : 'Sample: Software Developer',
+      value: hasAim ? (aimProfileRow?.aim_role || profile.career_aim) : 'Sample: Software Developer',
       route: '/practice',
     },
     {
@@ -157,26 +236,6 @@ export async function getStudentDashboardState(userId) {
     },
   ];
 
-  const batchNotices = [
-    {
-      id: 'notice-batch1',
-      batch: 'batch1',
-      title: 'Batch 1 - Nov Job Drives Open',
-      detail: `${batch1Count} curated listing${batch1Count === 1 ? '' : 's'} available in Jobs > Admin Batch 1.`,
-      active: true,
-    },
-    {
-      id: 'notice-batch2',
-      batch: 'batch2',
-      title: 'Batch 2 - Dec Placement Wave',
-      detail:
-        batch2Count > 0
-          ? `${batch2Count} Batch 2 post${batch2Count === 1 ? '' : 's'} published by placement admins.`
-          : 'Jobs will be posted in Dec.',
-      active: batch2Count > 0,
-    },
-  ];
-
   return {
     user: {
       id: user.id,
@@ -184,8 +243,9 @@ export async function getStudentDashboardState(userId) {
       name: user.name,
       role: user.role,
       photoUrl: user.photo_url || '',
-      batch: user.batch,
+      paidOnboardingSlot: user.paid_onboarding_slot || '',
     },
+    resumeQuota,
     profile: {
       intake,
       resume,
@@ -213,7 +273,6 @@ export async function getStudentDashboardState(userId) {
       : null,
     applications,
     tracker,
-    batchNotices,
     aimProfile: aimProfileRow
       ? {
           aimRole: aimProfileRow.aim_role,

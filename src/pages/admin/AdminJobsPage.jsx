@@ -94,7 +94,7 @@ export default function AdminJobsPage() {
       <div>
         <h1 className="text-lg font-bold">Job Posts Manager</h1>
         <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
-          Publish drives to Batch 1 (Nov) or Batch 2 (Dec) — updates appear live in Students &gt; Jobs
+          Publish job openings visible to all students under Jobs &gt; Admin picks
         </p>
       </div>
 
@@ -128,18 +128,7 @@ export default function AdminJobsPage() {
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
-            <label className="block text-[11px] font-medium mb-1">Batch *</label>
-            <select
-              value={form.batch}
-              onChange={(e) => setForm({ ...form, batch: e.target.value })}
-              className="w-full px-3 py-2 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
-            >
-              <option value="batch1">Batch 1 - Nov</option>
-              <option value="batch2">Batch 2 - Dec</option>
-            </select>
-          </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           <div>
             <label className="block text-[11px] font-medium mb-1">Role Title *</label>
             <input
@@ -245,7 +234,7 @@ export default function AdminJobsPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-bold">{job.title}</span>
                   <span className="px-2 py-0.5 rounded-full bg-[#0A66C2]/10 text-[#0A66C2] text-[10px] font-semibold">
-                    {job.batch === 'batch2' ? 'Batch 2 - Dec' : 'Batch 1 - Nov'}
+                    Admin pick
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-[#F3F5F8] dark:bg-[#252A30] text-[10px] font-medium">
                     {job.source}

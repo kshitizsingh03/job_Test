@@ -6,11 +6,13 @@ import {
   BarChart3,
   History,
   PenLine,
-  Crown,
   Loader2,
   AlertCircle,
   X,
   RefreshCw,
+  Sparkles,
+  ArrowLeft,
+  Eye,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.jsx';
 import {
@@ -86,11 +88,14 @@ export default function ResumePage() {
     studentDashboard,
     refreshStudentData,
     freeResumesLeft,
+    resumeQuota,
     incrementResumesGenerated,
     isSubscribed,
-    openPaywall,
     addToast,
   } = useApp();
+
+  const [viewMode, setViewMode] = useState('landing'); // 'landing' | 'view' | 'build' | 'edit'
+  const [showAiChanges, setShowAiChanges] = useState(false);
 
   const [intake, setIntake] = useState(loadSavedIntake);
   const [versions, setVersions] = useState(loadSavedVersions);
@@ -262,9 +267,8 @@ export default function ResumePage() {
   const handleGenerate = async () => {
     setErrorBanner('');
 
-    // Free-tier gate: 2 free generations (+ bonus), paywall on next attempt
     if (!isSubscribed && freeResumesLeft <= 0) {
-      openPaywall('resume_limit');
+      setErrorBanner("You've reached your resume limit. Please contact your program coordinator.");
       return;
     }
 
@@ -282,10 +286,38 @@ export default function ResumePage() {
       return;
     }
 
+    // Reject gibberish / junk project inputs inline before calling AI
+    const nonEmptyProjects = (intake.projects || []).filter(
+      (p) => p?.title?.trim() || p?.description?.trim()
+    );
+    for (let i = 0; i < nonEmptyProjects.length; i++) {
+      const p = nonEmptyProjects[i];
+      const title = String(p.title || '').trim();
+      const desc = String(p.description || '').trim();
+      const looksJunk = (s) =>
+        s.length < 3 || /^(.)\1{3,}$/i.test(s) || (/^[a-zA-Z]{5,}$/.test(s) && !/[aeiouy]/i.test(s));
+      if (!title || looksJunk(title)) {
+        setStepIndex(INTAKE_STEPS.findIndex((s) => s.id === 'projects'));
+        setLeftTab('intake');
+        setErrorBanner(
+          `Project ${i + 1} title "${title}" looks too short or unclear. Enter a real title or remove the empty project.`
+        );
+        return;
+      }
+      if (desc.length < 10 || looksJunk(desc)) {
+        setStepIndex(INTAKE_STEPS.findIndex((s) => s.id === 'projects'));
+        setLeftTab('intake');
+        setErrorBanner(
+          `Project "${title}" description is too short. Write at least 1 clear sentence describing what you built.`
+        );
+        return;
+      }
+    }
+
     setIsGenerating(true);
     try {
       const userId = intake.personal.email?.trim() || 'student-local';
-      const { resume, atsReport, meta } = await generateResumeWithAI(intake, userId);
+      const { resume, atsReport, changesSummary, meta } = await generateResumeWithAI(intake, userId);
 
       const newVersion = {
         id: `ver-${Date.now()}`,
@@ -294,6 +326,7 @@ export default function ResumePage() {
         personal: { ...intake.personal },
         intakeSnapshot: JSON.parse(JSON.stringify(intake)),
         resume,
+        changesSummary: changesSummary || [],
         atsReport,
         model: meta?.model || '',
         fixCount: 0,
@@ -311,12 +344,14 @@ export default function ResumePage() {
       setLastFixDelta(null);
       setAtsScore(atsReport.score);
       setCooldownSec(10);
+      setShowAiChanges(true);
 
       if (!isSubscribed) {
         incrementResumesGenerated();
       }
 
       setLeftTab('ats');
+      await refreshStudentData();
       addToast(`ATS Resume generated! Score: ${atsReport.score}/100`, { type: 'success' });
 
       try {
@@ -617,21 +652,123 @@ export default function ResumePage() {
     setErrorBanner('');
   };
 
-  const freeLabel =
-    freeResumesLeft <= 0
-      ? '0 left'
-      : freeResumesLeft === 1
-        ? '1 left'
-        : `${freeResumesLeft} free resumes left`;
+  const quotaLabel = isSubscribed
+    ? 'Unlimited (Admin)'
+    : resumeQuota?.tier === 'paid'
+      ? `${freeResumesLeft}/${resumeQuota.limit} left this month`
+      : freeResumesLeft <= 0
+        ? 'Resume limit reached'
+        : `${freeResumesLeft} free left`;
+
+  if (viewMode === 'landing') {
+    return (
+      <div className="max-w-5xl mx-auto px-4 lg:px-6 py-8 space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-bold tracking-tight">Resume Studio</h1>
+            <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
+              Choose what you want to do — view your ATS resume, rewrite with AI, or edit details.
+            </p>
+          </div>
+          <span className="px-3 py-1 rounded-full bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] text-xs font-semibold text-[#191919] dark:text-[#E9ECEF]">
+            {quotaLabel}
+          </span>
+        </div>
+
+        {!isSubscribed && freeResumesLeft <= 0 && (
+          <div className="p-3.5 rounded-[10px] border border-[#E2E8F0] dark:border-[#2D3238] bg-white dark:bg-[#1B1F23] text-xs text-[#65676B] dark:text-[#9AA0A6]">
+            You&apos;ve reached your resume limit. Please contact your program coordinator.
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <button
+            type="button"
+            onClick={() => {
+              setLeftTab('ats');
+              setViewMode('view');
+            }}
+            className="text-left p-6 rounded-[14px] bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] hover:border-[#0A66C2] shadow-xs transition-all space-y-3 cursor-pointer"
+          >
+            <div className="w-11 h-11 rounded-[10px] bg-[#0A66C2]/10 text-[#0A66C2] flex items-center justify-center">
+              <Eye className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-base font-bold">View my resume</h2>
+              <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
+                Inspect your A4 preview, ATS audit score, version history, and export PDF.
+              </p>
+            </div>
+            <div className="text-xs font-semibold text-[#0A66C2]">
+              {activeVersion ? `Latest ATS: ${activeVersion.atsReport?.score ?? '—'}/100` : 'View live draft →'}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setLeftTab('intake');
+              setViewMode('build');
+            }}
+            className="text-left p-6 rounded-[14px] bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] hover:border-[#0A66C2] shadow-xs transition-all space-y-3 cursor-pointer"
+          >
+            <div className="w-11 h-11 rounded-[10px] bg-[#057642]/10 text-[#057642] flex items-center justify-center">
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-base font-bold">Generate resume with AI</h2>
+              <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
+                Guided builder that rewrites your bullets, groups skills, and fixes grammar cleanly.
+              </p>
+            </div>
+            <div className="text-xs font-semibold text-[#057642]">Open AI builder →</div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setLeftTab(activeVersion ? 'edit' : 'intake');
+              setViewMode('edit');
+            }}
+            className="text-left p-6 rounded-[14px] bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] hover:border-[#0A66C2] shadow-xs transition-all space-y-3 cursor-pointer"
+          >
+            <div className="w-11 h-11 rounded-[10px] bg-[#F3F5F8] dark:bg-[#252A30] text-[#191919] dark:text-[#E9ECEF] flex items-center justify-center">
+              <PenLine className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-base font-bold">Edit my resume</h2>
+              <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
+                Directly tweak any line, summary, skill group, or section on your latest resume.
+              </p>
+            </div>
+            <div className="text-xs font-semibold text-[#65676B] dark:text-[#9AA0A6]">
+              {activeVersion ? 'Edit latest version →' : 'Edit draft details →'}
+            </div>
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col h-[calc(100vh-3.5rem-3.5rem)] md:h-[calc(100vh-3.5rem)]">
       {/* Top Bar */}
       <div className="h-12 bg-white dark:bg-[#1B1F23] border-b border-[#E0DFDC] dark:border-[#2D3238] px-4 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setViewMode('landing')}
+            className="px-2.5 py-1 rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] text-xs font-semibold inline-flex items-center gap-1 hover:border-[#0A66C2] shrink-0 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to options</span>
+          </button>
+
           <div className="flex items-center gap-2">
             <FileText className="w-4 h-4 text-[#0A66C2] shrink-0" />
-            <span className="text-sm font-bold tracking-tight truncate">Resume Studio</span>
+            <span className="text-sm font-bold tracking-tight truncate hidden sm:inline">
+              Resume Studio
+            </span>
           </div>
 
           {displayedAtsReport && (
@@ -646,47 +783,55 @@ export default function ResumePage() {
             </span>
           )}
 
-          {isSubscribed ? (
-            <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#057642]/10 text-[#057642] text-[11px] font-semibold shrink-0">
-              <Crown className="w-3 h-3" />
-              Unlimited Plan
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={() => freeResumesLeft === 0 && openPaywall('resume_limit')}
-              className={`px-2 py-0.5 rounded-[4px] text-[11px] font-semibold shrink-0 border ${
-                freeResumesLeft === 0
-                  ? 'bg-[#B24020]/10 text-[#B24020] border-[#B24020]/25 hover:bg-[#B24020]/15 cursor-pointer'
-                  : 'bg-[#F8FAFC] dark:bg-[#252A30] text-[#65676B] dark:text-[#9AA0A6] border-[#E0DFDC] dark:border-[#2D3238]'
-              }`}
-            >
-              {freeLabel}
-            </button>
-          )}
+          <span className="hidden md:inline-block px-2 py-0.5 rounded-[4px] bg-[#F8FAFC] dark:bg-[#252A30] text-[#65676B] dark:text-[#9AA0A6] border border-[#E0DFDC] dark:border-[#2D3238] text-[11px] font-semibold shrink-0">
+            {quotaLabel}
+          </span>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {!isSubscribed && (
+          {activeVersion?.changesSummary?.length > 0 && (
             <button
               type="button"
-              onClick={() => openPaywall('resume_limit')}
-              className="hidden md:inline-flex items-center gap-1 px-3 py-1.5 rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] text-[#191919] dark:text-[#E9ECEF] text-xs font-semibold hover:border-[#0A66C2]"
+              onClick={() => setShowAiChanges((s) => !s)}
+              className="px-2.5 py-1.5 rounded-[6px] border border-[#0A66C2]/35 text-[#0A66C2] dark:text-[#378FE9] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
             >
-              <Crown className="w-3.5 h-3.5 text-[#0A66C2]" />
-              Upgrade
+              <Sparkles className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">What AI improved</span>
             </button>
           )}
           <button
             type="button"
             onClick={() => window.print()}
-            className="px-3.5 py-1.5 rounded-[6px] bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-semibold flex items-center gap-1.5"
+            className="px-3.5 py-1.5 rounded-[6px] bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export PDF</span>
           </button>
         </div>
       </div>
+
+      {showAiChanges && activeVersion?.changesSummary?.length > 0 && (
+        <div className="px-4 py-2.5 bg-[#0A66C2]/[0.05] border-b border-[#0A66C2]/20 flex items-start justify-between gap-3 text-xs shrink-0">
+          <div className="space-y-1">
+            <div className="font-bold text-[#0A66C2] flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>What AI improved vs your original draft</span>
+            </div>
+            <ul className="space-y-0.5 text-[#191919] dark:text-[#E9ECEF]">
+              {activeVersion.changesSummary.map((c, idx) => (
+                <li key={idx}>• {c}</li>
+              ))}
+            </ul>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAiChanges(false)}
+            className="text-[#65676B] hover:text-[#191919] p-1 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Mobile View Switcher */}
       <div className="md:hidden flex border-b border-[#E0DFDC] dark:border-[#2D3238] bg-white dark:bg-[#1B1F23] shrink-0">

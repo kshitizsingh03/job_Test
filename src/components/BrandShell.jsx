@@ -14,20 +14,16 @@ import {
   X,
   CheckCheck,
   ArrowRight,
-  Crown,
   LogOut,
-  Sparkles,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.jsx';
 import { apiFetch } from '../services/apiClient.js';
-import PaywallModal from './resume/PaywallModal.jsx';
 import WelcomeMentorModal from './student/WelcomeMentorModal.jsx';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', icon: Home },
   { to: '/jobs', label: 'Jobs', icon: Briefcase },
   { to: '/resume', label: 'Resume', icon: FileText },
-  { to: '/mentor', label: 'AI Mentor', icon: Sparkles },
   { to: '/messages', label: 'Messages', icon: MessageSquare },
   { to: '/practice', label: 'Practice', icon: Code2 },
   { to: '/profile', label: 'Profile', icon: User },
@@ -47,11 +43,6 @@ export default function BrandShell({ children }) {
     conversations,
     toasts,
     dismissToast,
-    isSubscribed,
-    paywallOpen,
-    paywallReason,
-    openPaywall,
-    closePaywall,
     logoutDummy,
     authUser,
     studentDashboard,
@@ -203,21 +194,6 @@ export default function BrandShell({ children }) {
 
           {/* Top-right Controls */}
           <div className="flex items-center gap-2 sm:gap-3">
-            {isSubscribed ? (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#057642]/10 text-[#057642] text-[11px] font-semibold">
-                <Crown className="w-3 h-3" />
-                Premium
-              </span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => openPaywall('resume_limit')}
-                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] bg-[#0A66C2]/10 text-[#0A66C2] dark:text-[#378FE9] text-[11px] font-semibold hover:bg-[#0A66C2]/15"
-              >
-                <Crown className="w-3 h-3" />
-                Upgrade
-              </button>
-            )}
             {/* Mobile Presenter mode quick pill */}
             <button
               type="button"
@@ -339,7 +315,7 @@ export default function BrandShell({ children }) {
       {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white dark:bg-[#1B1F23] border-t border-[#E0DFDC] dark:border-[#2D3238] grid grid-cols-7 h-14"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white dark:bg-[#1B1F23] border-t border-[#E0DFDC] dark:border-[#2D3238] grid grid-cols-6 h-14"
       >
         {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
           <NavLink
@@ -399,9 +375,6 @@ export default function BrandShell({ children }) {
           </div>
         ))}
       </div>
-
-      {/* Global Subscription Paywall Modal */}
-      <PaywallModal open={paywallOpen} reason={paywallReason} onClose={closePaywall} />
 
       {/* One-time AI Mentor Welcome Popup on first dashboard visit */}
       <WelcomeMentorModal

@@ -2,11 +2,46 @@ import { newId, query, queryAll, queryOne } from '../db.js';
 import { ApiError, callLlm } from '../lib/llm.js';
 
 const ADZUNA_TIMEOUT_MS = 15_000;
-const SEARCH_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const SEARCH_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours for real results
+const EMPTY_CACHE_TTL_MS = 3 * 60 * 1000; // Max 3 minutes for empty results
 
 const ENTRY_TERMS = ['intern', 'fresher', 'trainee', 'junior', 'graduate'];
 const SENIOR_TITLE_OR_EXP_REGEX =
   /\b(senior|sr\.?|lead|principal|staff|manager|director|head of|vp|chief|architect)\b|\b([5-9]|1\d)\+?\s*(years?|yrs?)\b/i;
+
+function normalizeCityForAdzuna(rawLocation = '') {
+  const clean = String(rawLocation || '')
+    .split(',')[0]
+    .replace(/\b(india|karnataka|maharashtra|tamil nadu|telangana|delhi ncr)\b/gi, '')
+    .trim();
+  if (!clean || clean.toLowerCase() === 'india' || clean.toLowerCase() === 'remote') {
+    return '';
+  }
+  return clean;
+}
+
+function getRoleSynonyms(role = '') {
+  const lower = String(role || '').toLowerCase();
+  if (/software developer|software engineer|sde/.test(lower)) {
+    return ['Software Engineer', 'Software Developer', 'Full Stack Developer', 'Developer'];
+  }
+  if (/full stack|fullstack/.test(lower)) {
+    return ['Full Stack Developer', 'Software Developer', 'Web Developer', 'React Developer'];
+  }
+  if (/frontend|front-end|react/.test(lower)) {
+    return ['Frontend Developer', 'React Developer', 'UI Developer', 'Web Developer'];
+  }
+  if (/backend|back-end|node|java|python/.test(lower)) {
+    return ['Backend Developer', 'Software Engineer', 'API Developer', 'Software Developer'];
+  }
+  if (/data analyst|business analyst/.test(lower)) {
+    return ['Data Analyst', 'Business Analyst', 'Junior Data Analyst', 'Analytics Associate'];
+  }
+  if (/embedded|firmware|ece/.test(lower)) {
+    return ['Embedded Engineer', 'Firmware Engineer', 'Electronics Engineer'];
+  }
+  return [role, 'Software Developer'];
+}
 
 function asJson(val, fallback = null) {
   if (val === null || val === undefined) return fallback;
@@ -89,13 +124,11 @@ export async function listBatchJobsForStudent(userId) {
     createdAt: r.created_at,
   });
 
-  const batch1 = rows.filter((r) => r.batch === 'batch1').map(mapPost);
-  const batch2 = rows.filter((r) => r.batch === 'batch2').map(mapPost);
-  const sampleJob = batch1.find((j) => j.source === 'demo') || null;
+  const adminPicks = rows.map(mapPost);
+  const sampleJob = adminPicks.find((j) => j.source === 'demo') || null;
 
   return {
-    batch1,
-    batch2,
+    adminPicks,
     sampleJob,
     applications: apps,
   };
@@ -136,30 +169,39 @@ export async function searchRealJobs(
     preferredLocations[0] ||
     intake?.personal?.city?.trim() ||
     'India';
+  const normalizedCity = normalizeCityForAdzuna(resolvedLocation);
 
   const appId = (process.env.ADZUNA_APP_ID || '').trim();
   const appKey = (process.env.ADZUNA_APP_KEY || '').trim();
+  console.info('[Jobs] Adzuna env presence check:', {
+    hasAdzunaAppId: Boolean(appId),
+    hasAdzunaAppKey: Boolean(appKey),
+    role: resolvedRole,
+    rawLocation: resolvedLocation,
+    normalizedCity: normalizedCity || '(country-wide)',
+  });
 
   if (!appId || !appKey) {
     console.info(
-      '[Jobs] ADZUNA_APP_ID or ADZUNA_APP_KEY not set — falling back to sample jobs only.'
+      '[Jobs] ADZUNA_APP_ID or ADZUNA_APP_KEY not set — returning unconfigured reason.'
     );
     return {
       ok: true,
       configured: false,
+      reasonCode: 'not_configured',
       jobs: [],
       sampleJob: batchData.sampleJob,
-      statusMessage:
-        'Live job search is not configured (ADZUNA_APP_ID / ADZUNA_APP_KEY optional). Showing sample job only.',
+      statusMessage: "Job search isn't configured on this server yet (ADZUNA_APP_ID / ADZUNA_APP_KEY not set).",
       tokensUsed: 0,
       cached: false,
     };
   }
 
   const cacheKey = [
+    'v2',
     resolvedRole.toLowerCase(),
-    resolvedSkills.slice(0, 5).map((s) => s.toLowerCase()).sort().join(','),
-    resolvedLocation.toLowerCase(),
+    resolvedSkills.slice(0, 4).map((s) => s.toLowerCase()).sort().join(','),
+    normalizedCity.toLowerCase() || 'india',
     experienced ? 'exp' : 'entry',
   ].join('|');
 
@@ -167,107 +209,196 @@ export async function searchRealJobs(
     cacheKey,
   ]);
   if (cachedRow && new Date(cachedRow.expires_at).getTime() > Date.now()) {
-    return {
-      ok: true,
-      configured: true,
-      jobs: asJson(cachedRow.results_json, []),
-      sampleJob: batchData.sampleJob,
-      statusMessage: '',
-      tokensUsed: 0,
-      cached: true,
-    };
-  }
-
-  const whatQuery = [resolvedRole, ...resolvedSkills.slice(0, 2)].filter(Boolean).join(' ');
-  const params = new URLSearchParams({
-    app_id: appId,
-    app_key: appKey,
-    results_per_page: '12',
-    what: whatQuery,
-  });
-  if (!experienced) {
-    params.set('what_or', ENTRY_TERMS.join(' '));
-  }
-  if (resolvedLocation && resolvedLocation.toLowerCase() !== 'india') {
-    params.set('where', resolvedLocation);
-  }
-
-  const adzunaUrl = `https://api.adzuna.com/v1/api/jobs/in/search/1?${params.toString()}`;
-  const fetcher = customFetch || fetch;
-
-  let adzunaData;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ADZUNA_TIMEOUT_MS);
-
-  try {
-    const res = await fetcher(adzunaUrl, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      console.error('[Adzuna] Non-200 response:', {
-        status: res.status,
-        body: errText.slice(0, 500),
-      });
+    const cachedJobs = asJson(cachedRow.results_json, []);
+    const ageMs = Date.now() - new Date(cachedRow.created_at || 0).getTime();
+    // Never serve a stale empty cache beyond EMPTY_CACHE_TTL_MS (3 minutes)
+    if (cachedJobs.length > 0 || ageMs <= EMPTY_CACHE_TTL_MS) {
       return {
         ok: true,
         configured: true,
-        jobs: [],
+        reasonCode: cachedJobs.length > 0 ? 'ok' : 'no_matches',
+        jobs: cachedJobs,
         sampleJob: batchData.sampleJob,
-        statusMessage: 'Live job feed is temporarily unavailable right now. Showing sample job only.',
+        statusMessage:
+          cachedJobs.length > 0
+            ? ''
+            : 'No matches yet for your role and city. Try a broader role or retry.',
         tokensUsed: 0,
-        cached: false,
+        cached: true,
       };
     }
-    adzunaData = await res.json();
-  } catch (err) {
-    console.error('[Adzuna] Request failed:', {
-      message: err?.message,
-      causeCode: err?.cause?.code,
+  }
+
+  const fetcher = customFetch || fetch;
+  const synonyms = getRoleSynonyms(resolvedRole);
+  const relaxationSteps = [
+    {
+      name: 'strict_city_entry',
+      what: [resolvedRole, ...resolvedSkills.slice(0, 1)].filter(Boolean).join(' '),
+      whatOr: experienced ? '' : ENTRY_TERMS.join(' '),
+      where: normalizedCity,
+    },
+    ...(normalizedCity
+      ? [
+          {
+            name: 'city_role_only_entry',
+            what: resolvedRole,
+            whatOr: experienced ? '' : ENTRY_TERMS.join(' '),
+            where: normalizedCity,
+          },
+          {
+            name: 'city_drop_entry_terms',
+            what: resolvedRole,
+            whatOr: '',
+            where: normalizedCity,
+          },
+          {
+            name: 'city_role_synonym',
+            what: synonyms.find((s) => s.toLowerCase() !== resolvedRole.toLowerCase()) || synonyms[0],
+            whatOr: '',
+            where: normalizedCity,
+          },
+        ]
+      : []),
+    {
+      name: 'country_wide_role',
+      what: resolvedRole,
+      whatOr: '',
+      where: '',
+    },
+    {
+      name: 'country_wide_synonym',
+      what: synonyms.find((s) => s.toLowerCase() !== resolvedRole.toLowerCase()) || synonyms[0],
+      whatOr: '',
+      where: '',
+    },
+  ];
+
+  let realJobs = [];
+  let lastHttpError = false;
+
+  for (const step of relaxationSteps) {
+    const params = new URLSearchParams({
+      app_id: appId,
+      app_key: appKey,
+      results_per_page: '12',
+      what: step.what,
     });
+    if (step.whatOr) params.set('what_or', step.whatOr);
+    if (step.where) params.set('where', step.where);
+
+    const adzunaUrl = `https://api.adzuna.com/v1/api/jobs/in/search/1?${params.toString()}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ADZUNA_TIMEOUT_MS);
+
+    try {
+      const res = await fetcher(adzunaUrl, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        console.error('[Adzuna] Non-200 response:', {
+          step: step.name,
+          what: step.what,
+          whatOr: step.whatOr || null,
+          where: step.where || 'country-wide',
+          status: res.status,
+          body: errText.slice(0, 300),
+        });
+        lastHttpError = true;
+        break;
+      }
+
+      const adzunaData = await res.json();
+      const rawResults = Array.isArray(adzunaData?.results) ? adzunaData.results : [];
+      const mapped = rawResults
+        .filter((item) => item?.title && item?.redirect_url)
+        .map((item, idx) => ({
+          id: `adzuna-${String(item.id || idx)}`,
+          title: String(item.title).replace(/<[^>]+>/g, '').trim(),
+          company: String(item.company?.display_name || 'Company listed on Adzuna').trim(),
+          location: String(item.location?.display_name || step.where || 'India').trim(),
+          salary: formatAdzunaSalary(item),
+          jobType: item.contract_time === 'part_time' ? 'Part-time' : 'Full-time',
+          description: String(item.description || '').replace(/<[^>]+>/g, '').trim().slice(0, 600),
+          applyUrl: String(item.redirect_url),
+          createdAt: item.created || new Date().toISOString(),
+          source: 'real',
+          whyMatches: '',
+          missingSkills: [],
+          matchScore: null,
+        }));
+
+      const filtered = filterSeniorJobsIfEarlyCareer(mapped, experienced);
+      console.info('[Adzuna] Search step result:', {
+        step: step.name,
+        what: step.what,
+        whatOr: step.whatOr || null,
+        where: step.where || 'country-wide',
+        status: res.status,
+        rawCount: rawResults.length,
+        afterFilterCount: filtered.length,
+      });
+
+      if (filtered.length > 0) {
+        realJobs = filtered.slice(0, 8);
+        break;
+      }
+      // If Adzuna returned results but ALL were filtered by senior regex on final step, keep non-executive ones
+      if (mapped.length > 0 && step.name === relaxationSteps[relaxationSteps.length - 1].name) {
+        realJobs = mapped.slice(0, 8);
+        break;
+      }
+    } catch (err) {
+      console.error('[Adzuna] Request failed:', {
+        step: step.name,
+        what: step.what,
+        where: step.where || 'country-wide',
+        message: err?.message,
+        causeCode: err?.cause?.code,
+      });
+      lastHttpError = true;
+      break;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  if (lastHttpError && realJobs.length === 0) {
     return {
       ok: true,
       configured: true,
+      reasonCode: 'network_error',
       jobs: [],
       sampleJob: batchData.sampleJob,
-      statusMessage: 'Could not reach Adzuna live jobs right now. Showing sample job only.',
+      statusMessage: 'Could not reach live job feed right now. Click Retry in a moment.',
       tokensUsed: 0,
       cached: false,
     };
-  } finally {
-    clearTimeout(timer);
   }
 
-  const rawResults = Array.isArray(adzunaData?.results) ? adzunaData.results : [];
-  const mappedJobs = rawResults
-    .filter((item) => item?.title && item?.redirect_url)
-    .map((item, idx) => ({
-      id: `adzuna-${String(item.id || idx)}`,
-      title: String(item.title).replace(/<[^>]+>/g, '').trim(),
-      company: String(item.company?.display_name || 'Company listed on Adzuna').trim(),
-      location: String(item.location?.display_name || resolvedLocation || 'India').trim(),
-      salary: formatAdzunaSalary(item),
-      jobType: item.contract_time === 'part_time' ? 'Part-time' : 'Full-time',
-      description: String(item.description || '').replace(/<[^>]+>/g, '').trim().slice(0, 600),
-      applyUrl: String(item.redirect_url),
-      createdAt: item.created || new Date().toISOString(),
-      source: 'real',
-      whyMatches: '',
-      missingSkills: [],
-      matchScore: null,
-    }));
-
-  const realJobs = filterSeniorJobsIfEarlyCareer(mappedJobs, experienced).slice(0, 8);
-
   if (realJobs.length === 0) {
+    const shortExpiry = new Date(Date.now() + EMPTY_CACHE_TTL_MS).toISOString();
+    await query(
+      `INSERT INTO job_search_cache (cache_key, results_json, tokens_used, expires_at, created_at)
+       VALUES ($1, '[]'::jsonb, 0, $2, $3)
+       ON CONFLICT (cache_key) DO UPDATE SET
+         results_json = '[]'::jsonb,
+         tokens_used = 0,
+         expires_at = excluded.expires_at,
+         created_at = excluded.created_at`,
+      [cacheKey, shortExpiry, new Date().toISOString()]
+    );
     return {
       ok: true,
       configured: true,
+      reasonCode: 'no_matches',
       jobs: [],
       sampleJob: batchData.sampleJob,
-      statusMessage: `No entry-level Adzuna listings matched "${resolvedRole}" right now. Showing sample job only.`,
+      statusMessage: 'No matches yet for this role and city. Try a broader role or click Retry.',
       tokensUsed: 0,
       cached: false,
     };

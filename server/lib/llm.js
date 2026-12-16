@@ -1,5 +1,62 @@
+import { newId, query } from '../db.js';
+
 const REQUEST_TIMEOUT_MS = 30_000;
 const NETWORK_RETRIES = 1; // 1 retry on network errors (2 attempts total)
+const USD_TO_INR = 85;
+
+function estimateCostInr(model = '', inputTokens = 0, outputTokens = 0) {
+  const lower = String(model || '').toLowerCase();
+  const isSonnetOrPro = /sonnet|opus|pro|gpt-4o(?!-mini)/.test(lower);
+  const inPerMillion = isSonnetOrPro ? 3.0 : 0.8;
+  const outPerMillion = isSonnetOrPro ? 15.0 : 4.0;
+  const usd = (inputTokens * inPerMillion + outputTokens * outPerMillion) / 1_000_000;
+  return Number((usd * USD_TO_INR).toFixed(4));
+}
+
+/**
+ * Logs every LLM call (or cache hit) to Postgres `llm_usage_logs`. Never throws on failure.
+ */
+export async function recordLlmUsageLog({
+  route = '',
+  model = '',
+  tier = 'cheap',
+  inputTokens = 0,
+  outputTokens = 0,
+  cached = false,
+  success = true,
+  errorMessage = '',
+  userId = null,
+}) {
+  try {
+    const inTok = Math.max(0, Number(inputTokens || 0));
+    const outTok = Math.max(0, Number(outputTokens || 0));
+    const totalTok = inTok + outTok;
+    const costInr = cached ? 0 : estimateCostInr(model, inTok, outTok);
+    await query(
+      `INSERT INTO llm_usage_logs (
+        id, route, model, tier, input_tokens, output_tokens, total_tokens,
+        cached, estimated_cost_inr, success, error_message, user_id, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      [
+        newId(),
+        String(route || 'internal').slice(0, 120),
+        String(model || '').slice(0, 120),
+        String(tier || 'cheap').slice(0, 20),
+        inTok,
+        outTok,
+        totalTok,
+        Boolean(cached),
+        costInr,
+        Boolean(success),
+        String(errorMessage || '').slice(0, 300),
+        userId || null,
+        new Date().toISOString(),
+      ]
+    );
+  } catch {
+    // Telemetry logging is strictly non-blocking (e.g. during isolated unit tests before migration)
+  }
+}
 
 export class ApiError extends Error {
   constructor(status, message, details = {}) {
@@ -321,6 +378,8 @@ export async function callLlm({
   temperature = 0.15,
   jsonMode = true,
   tier = 'cheap',
+  route = '',
+  userId = null,
 }) {
   const cfg = getLlmConfig({ tier });
   const { url, headers, body } = buildRequest({
@@ -381,13 +440,23 @@ export async function callLlm({
   }
 
   if (lastFetchError) {
+    const errMsg =
+      lastFetchError?.name === 'AbortError'
+        ? 'AI request timed out after 30 seconds. Please try again.'
+        : 'Could not reach the AI service. Please check your internet connection or server logs.';
+    await recordLlmUsageLog({
+      route: route || 'callLlm',
+      model: cfg.model,
+      tier,
+      cached: false,
+      success: false,
+      errorMessage: errMsg,
+      userId,
+    });
     if (lastFetchError?.name === 'AbortError') {
-      throw new ApiError(504, 'AI request timed out after 30 seconds. Please try again.');
+      throw new ApiError(504, errMsg);
     }
-    throw new ApiError(
-      502,
-      'Could not reach the AI service. Please check your internet connection or server logs.'
-    );
+    throw new ApiError(502, errMsg);
   }
 
   const rawText = await res.text().catch(() => '');
@@ -410,7 +479,17 @@ export async function callLlm({
 
     const providerMsg = payload?.error?.message || payload?.message || '';
     const clientStatus = res.status >= 500 ? 502 : res.status;
-    throw new ApiError(clientStatus, friendlyHttpErrorMessage(res.status, providerMsg));
+    const friendlyMsg = friendlyHttpErrorMessage(res.status, providerMsg);
+    await recordLlmUsageLog({
+      route: route || 'callLlm',
+      model: cfg.model,
+      tier,
+      cached: false,
+      success: false,
+      errorMessage: `HTTP ${res.status}: ${friendlyMsg}`,
+      userId,
+    });
+    throw new ApiError(clientStatus, friendlyMsg);
   }
 
   const { text, usage } = parseProviderResponse(cfg, payload, systemPrompt, userPrompt);
@@ -422,6 +501,17 @@ export async function callLlm({
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
     totalTokens: usage.totalTokens,
+  });
+
+  await recordLlmUsageLog({
+    route: route || 'callLlm',
+    model: cfg.model,
+    tier,
+    inputTokens: usage.inputTokens,
+    outputTokens: usage.outputTokens,
+    cached: false,
+    success: true,
+    userId,
   });
 
   return {

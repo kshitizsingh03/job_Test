@@ -5,33 +5,39 @@ import {
   MAX_FALLBACK_PAGES,
   MAX_PDF_BYTES,
 } from './pdfExtractor.js';
-import { ApiError, callLlm, emptyUsage, getLlmConfig } from './lib/llm.js';
+import { ApiError, callLlm, emptyUsage, getLlmConfig, recordLlmUsageLog } from './lib/llm.js';
 import { query, queryOne } from './db.js';
 
 export { ApiError };
 
-const SYSTEM_PROMPT = `You are a strict, honest resume writer and ATS specialist.
-CRITICAL GROUNDING RULES:
-- Use ONLY facts explicitly present in the user's input. NEVER invent companies, degrees, skills, tools, achievements, or numbers/metrics.
-- If a section or detail is missing or unclear, omit it or use "not enough information" — never guess or extrapolate.
-- Standard section headings only (Summary, Education, Skills, Projects, Experience, Certifications). No tables, no icons, no columns.
-- Write a crisp 2-3 sentence Summary strictly grounded in the user's real degree, skills, and projects.
-- Expand project/experience notes into 2-3 clear bullets using strong action verbs and ONLY the technologies/outcomes the user provided.
+const SYSTEM_PROMPT = `You are a senior MNC technical resume writer and ATS specialist.
+CRITICAL REWRITE & GROUNDING RULES:
+- Use ONLY facts explicitly present in the candidate's input. NEVER invent companies, degrees, skills, tools, achievements, dates, or numbers/metrics.
+- DO NOT copy-paste raw input sentences verbatim: REWRITE the Summary and EVERY project/experience bullet with strong action verbs (Engineered, Built, Architected, Automated, Implemented, Optimized), clear impact framing, and role-relevant keywords while fixing all spelling and grammar mistakes.
+- SKILLS GROUPING: Group skills cleanly into standard categories ("Languages", "Frameworks", "Tools", "Concepts"), keeping ONLY skills relevant to the target role (max ~18 skills total), deduplicated, with crisp standard casing (e.g., "JavaScript", "React", "Node.js", "PostgreSQL", "Docker"). Never dump an ungrouped comma list.
+- Standard section headings only (Summary, Education, Skills, Projects, Experience, Certifications). Fit cleanly on 1 A4 page.
+- Include "changesSummary": 3-5 short bullet points explaining exactly what sections/bullets were improved vs the candidate's draft.
 
 Return ONLY valid JSON matching this exact schema (no markdown fences, no commentary):
 {
   "sectionOrder": ["Summary", "Education", "Skills", "Projects", "Experience", "Certifications"],
-  "summary": "2-3 sentence grounded summary",
-  "skillsGrouped": [{ "category": "Languages", "items": ["..."] }],
+  "summary": "2-3 sentence professionally rewritten summary",
+  "skillsGrouped": [
+    { "category": "Languages", "items": ["..."] },
+    { "category": "Frameworks", "items": ["..."] },
+    { "category": "Tools", "items": ["..."] },
+    { "category": "Concepts", "items": ["..."] }
+  ],
   "education": [{ "degree": "...", "college": "...", "year": "...", "cgpa": "..." }],
   "projects": [{ "title": "...", "techStack": "...", "link": "...", "bullets": ["..."] }],
   "experience": [{ "company": "...", "role": "...", "duration": "...", "bullets": ["..."] }],
   "certifications": ["..."],
   "achievements": ["..."],
-  "extracurricular": ["..."]
+  "extracurricular": ["..."],
+  "changesSummary": ["Rewrote Summary with ...", "Grouped skills into Languages/Frameworks/Tools/Concepts"]
 }`;
 
-const RATE_LIMIT_WINDOW_MS = 10_000;
+const RATE_LIMIT_WINDOW_MS = Number(process.env.RESUME_RATE_LIMIT_MS ?? 10_000);
 const FIX_RATE_LIMIT_MS = 2_500;
 const lastRequestByUser = new Map();
 const lastFixByUser = new Map();
@@ -43,7 +49,7 @@ export function checkRateLimit(userKey) {
   const now = Date.now();
   const prev = lastRequestByUser.get(userKey) || 0;
   const elapsed = now - prev;
-  if (elapsed < RATE_LIMIT_WINDOW_MS) {
+  if (RATE_LIMIT_WINDOW_MS > 0 && elapsed < RATE_LIMIT_WINDOW_MS) {
     const retryAfterSec = Math.ceil((RATE_LIMIT_WINDOW_MS - elapsed) / 1000);
     throw new ApiError(
       429,
@@ -154,6 +160,10 @@ function validateAndNormalizeResume(parsed, intake) {
     ? parsed.extracurricular.map((e) => String(e).trim()).filter(Boolean)
     : [];
 
+  const changesSummary = Array.isArray(parsed.changesSummary)
+    ? parsed.changesSummary.map((c) => String(c).trim()).filter(Boolean).slice(0, 6)
+    : [];
+
   // Enforce standard headings only
   const rawOrder = Array.isArray(parsed.sectionOrder) ? parsed.sectionOrder : [];
   const filteredOrder = rawOrder
@@ -171,13 +181,17 @@ function validateAndNormalizeResume(parsed, intake) {
       return true;
     }),
     summary: parsed.summary.trim(),
-    skillsGrouped,
+    skillsGrouped: skillsGrouped.map((g) => ({
+      category: g.category,
+      items: g.items.slice(0, 8),
+    })),
     education,
     projects,
     experience,
     certifications,
     achievements,
     extracurricular,
+    changesSummary,
   };
 }
 
@@ -270,7 +284,29 @@ function buildCompactIntakePayload(intake) {
 }
 
 /**
- * Validates required intake fields before calling LLM.
+ * Rejects obvious gibberish, keyboard-smash, or too-short inputs before spending LLM tokens.
+ */
+function looksLikeGibberish(raw = '', { minLength = 2, requireMultipleChars = false } = {}) {
+  const clean = String(raw || '').trim();
+  if (clean.length < minLength) return true;
+  if (requireMultipleChars && clean.length < 10) return true;
+  if (/^(.)\1{3,}$/i.test(clean)) return true; // e.g. "aaaaa"
+  if (/^(?:as+|df+|qw+|zx+|hj+|kl+|dj+){2,}$/i.test(clean.replace(/\s+/g, ''))) return true;
+  const words = clean.split(/\s+/).filter(Boolean);
+  for (const w of words) {
+    const alpha = w.replace(/[^a-zA-Z]/g, '');
+    if (alpha.length >= 5 && !/[aeiouyAEIOUY]/.test(alpha)) {
+      return true; // e.g. "djdjd" or "bcdfg"
+    }
+    if (/(.{2,3})\1{2,}/i.test(alpha)) {
+      return true; // repeated bigram gibberish like "djdjd"
+    }
+  }
+  return false;
+}
+
+/**
+ * Validates required intake fields & rejects junk/gibberish before calling LLM.
  */
 export function validateIntakePayload(intake) {
   if (!intake || typeof intake !== 'object') {
@@ -281,21 +317,57 @@ export function validateIntakePayload(intake) {
   const phone = intake?.personal?.phone?.trim();
   const city = intake?.personal?.city?.trim();
   const role = intake?.target?.role?.trim();
-  if (!name) throw new ApiError(400, 'Full name is required.');
-  if (!email) throw new ApiError(400, 'Email address is required.');
-  if (!phone) throw new ApiError(400, 'Phone number is required.');
-  if (!city) throw new ApiError(400, 'City is required.');
-  if (!role) throw new ApiError(400, 'Target role is required.');
+  if (!name || looksLikeGibberish(name, { minLength: 2 })) {
+    throw new ApiError(400, 'Please enter your real full name before generating.');
+  }
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new ApiError(400, 'Please enter a valid email address.');
+  }
+  if (!phone || phone.replace(/\D/g, '').length < 7) {
+    throw new ApiError(400, 'Please enter a valid phone number.');
+  }
+  if (!city || looksLikeGibberish(city, { minLength: 2 })) {
+    throw new ApiError(400, 'Please enter a valid city name.');
+  }
+  if (!role || looksLikeGibberish(role, { minLength: 3 })) {
+    throw new ApiError(400, 'Please enter a clear Target Role (e.g. Backend Developer, Data Analyst).');
+  }
 
-  const hasEducation = Array.isArray(intake.education) && intake.education.some((e) => e.degree?.trim() && e.college?.trim() && e.year?.trim());
-  if (!hasEducation) throw new ApiError(400, 'Please fill Degree, College, and Year in Education.');
+  const validEdu = (intake.education || []).find(
+    (e) =>
+      e.degree?.trim() &&
+      e.college?.trim() &&
+      e.year?.trim() &&
+      !looksLikeGibberish(e.degree, { minLength: 2 }) &&
+      !looksLikeGibberish(e.college, { minLength: 2 })
+  );
+  if (!validEdu) {
+    throw new ApiError(400, 'Please fill a valid Degree, College, and Year in Education.');
+  }
 
-  const hasSkills = (intake.skills?.technical?.length || 0) > 0;
-  if (!hasSkills) throw new ApiError(400, 'Please add at least one technical skill.');
+  const techSkills = (intake.skills?.technical || []).filter((s) => !looksLikeGibberish(s, { minLength: 2 }));
+  if (techSkills.length === 0) {
+    throw new ApiError(400, 'Please add valid technical skills (e.g. React, Python, SQL).');
+  }
 
-  const hasValidProject = Array.isArray(intake.projects) && intake.projects.some((p) => p.title?.trim() && p.techStack?.trim() && p.description?.trim());
-  if (!hasValidProject) {
-    throw new ApiError(400, 'Please add at least one Project with Title, Tech Stack, and Description.');
+  // Projects are optional, EXCEPT if the student started filling a project, reject gibberish/too-short notes
+  const nonEmptyProjects = (intake.projects || []).filter(
+    (p) => p?.title?.trim() || p?.techStack?.trim() || p?.description?.trim()
+  );
+  for (let i = 0; i < nonEmptyProjects.length; i++) {
+    const p = nonEmptyProjects[i];
+    if (!p.title?.trim() || looksLikeGibberish(p.title, { minLength: 3 })) {
+      throw new ApiError(
+        400,
+        `Project ${i + 1} title "${p.title || ''}" looks too short or unclear. Give it a real title or remove the empty project.`
+      );
+    }
+    if (!p.description?.trim() || looksLikeGibberish(p.description, { minLength: 10, requireMultipleChars: true })) {
+      throw new ApiError(
+        400,
+        `Project "${p.title}" description is too short or unclear. Explain what you built in at least 1 clear sentence.`
+      );
+    }
   }
 }
 
@@ -325,6 +397,13 @@ export async function generateAndOptimizeResume(intake, userKey, { bypassCache =
           typeof cached.response_json === 'string'
             ? JSON.parse(cached.response_json)
             : cached.response_json;
+        await recordLlmUsageLog({
+          route: '/api/resume/generate',
+          model: cached.model || smartModel,
+          tier: 'smart',
+          cached: true,
+          success: true,
+        });
         return {
           ...cachedData,
           meta: {
@@ -411,6 +490,16 @@ ${JSON.stringify(draft1)}`;
 
   const output = {
     resume: finalResume,
+    changesSummary:
+      finalResume.changesSummary?.length > 0
+        ? finalResume.changesSummary
+        : [
+            'Rewrote professional summary with target-role keywords and clear degree/project positioning.',
+            'Categorized skills cleanly into structured groups and standardized casing.',
+            ...(finalResume.projects?.length > 0
+              ? ['Upgraded project descriptions into action-verb bullets aligned with ATS checks.']
+              : []),
+          ],
     atsReport: {
       ...finalReport,
       initialScore: report1.score,

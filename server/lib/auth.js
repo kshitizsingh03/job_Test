@@ -231,7 +231,7 @@ export async function authenticateWithVerifiedGoogleUser(googleUser, portal = 's
         existing.id,
       ]
     );
-    return queryOne('SELECT * FROM users WHERE id = $1', [existing.id]);
+    return linkPaidOnboardingOnSignIn(await queryOne('SELECT * FROM users WHERE id = $1', [existing.id]));
   }
 
   const userId = newId();
@@ -241,7 +241,41 @@ export async function authenticateWithVerifiedGoogleUser(googleUser, portal = 's
     [userId, googleUser.email, googleUser.name, googleUser.sub, googleUser.photoUrl, now, now]
   );
 
-  return queryOne('SELECT * FROM users WHERE id = $1', [userId]);
+  return linkPaidOnboardingOnSignIn(await queryOne('SELECT * FROM users WHERE id = $1', [userId]));
+}
+
+/**
+ * Automatically links a signing-in student whose verified email matches a PAID onboarding record.
+ */
+export async function linkPaidOnboardingOnSignIn(user) {
+  if (!user || user.role !== 'student') return user;
+  try {
+    const paidOnboarding = await queryOne(
+      `SELECT * FROM onboarding_payments
+       WHERE LOWER(student_email) = LOWER($1) AND status = 'paid'
+       ORDER BY paid_at DESC NULLS LAST, created_at DESC LIMIT 1`,
+      [user.email]
+    );
+    if (!paidOnboarding) return user;
+
+    if (
+      user.linked_onboarding_id !== paidOnboarding.id ||
+      user.paid_onboarding_slot !== paidOnboarding.program_slot
+    ) {
+      await query(
+        'UPDATE users SET linked_onboarding_id = $1, paid_onboarding_slot = $2 WHERE id = $3',
+        [paidOnboarding.id, paidOnboarding.program_slot, user.id]
+      );
+      await query('UPDATE onboarding_payments SET linked_user_id = $1 WHERE id = $2', [
+        user.id,
+        paidOnboarding.id,
+      ]);
+      return queryOne('SELECT * FROM users WHERE id = $1', [user.id]);
+    }
+  } catch {
+    // non-blocking if onboarding_payments table is absent during minimal isolated test
+  }
+  return user;
 }
 
 export async function registerStudentWithPassword({ email, password, name }) {
@@ -271,7 +305,7 @@ export async function registerStudentWithPassword({ email, password, name }) {
     [userId, cleanEmail, cleanName, hash, now, now]
   );
 
-  return queryOne('SELECT * FROM users WHERE id = $1', [userId]);
+  return linkPaidOnboardingOnSignIn(await queryOne('SELECT * FROM users WHERE id = $1', [userId]));
 }
 
 export async function loginStudentWithPassword({ email, password }) {
@@ -296,7 +330,7 @@ export async function loginStudentWithPassword({ email, password }) {
 
   const now = new Date().toISOString();
   await query('UPDATE users SET last_active_at = $1 WHERE id = $2', [now, user.id]);
-  return queryOne('SELECT * FROM users WHERE id = $1', [user.id]);
+  return linkPaidOnboardingOnSignIn(await queryOne('SELECT * FROM users WHERE id = $1', [user.id]));
 }
 
 /**
@@ -321,7 +355,7 @@ export async function loginSuperAdminWithPassword({ email, password }) {
 
   const now = new Date().toISOString();
   await query('UPDATE users SET last_active_at = $1 WHERE id = $2', [now, user.id]);
-  return queryOne('SELECT * FROM users WHERE id = $1', [user.id]);
+  return linkPaidOnboardingOnSignIn(await queryOne('SELECT * FROM users WHERE id = $1', [user.id]));
 }
 
 export async function createSession(userId) {
@@ -403,7 +437,8 @@ export async function getSessionFromRequest(req) {
   const tokenHash = hashSessionToken(rawToken);
   const row = await queryOne(
     `SELECT s.token_hash, s.csrf_token, s.expires_at,
-            u.id, u.email, u.name, u.role, u.photo_url, u.batch, u.active, u.last_active_at, u.created_at
+            u.id, u.email, u.name, u.role, u.photo_url, u.batch, u.active,
+            u.linked_onboarding_id, u.paid_onboarding_slot, u.last_active_at, u.created_at
      FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = $1`,
@@ -428,6 +463,8 @@ export async function getSessionFromRequest(req) {
       role: row.role,
       photoUrl: row.photo_url || '',
       batch: row.batch,
+      linked_onboarding_id: row.linked_onboarding_id || null,
+      paid_onboarding_slot: row.paid_onboarding_slot || '',
       lastActiveAt: row.last_active_at,
       createdAt: row.created_at,
     },
@@ -482,6 +519,7 @@ export function serializeUserForClient(user) {
     name: user.name,
     role: user.role,
     photoUrl: user.photo_url || user.photoUrl || '',
-    batch: user.batch || 'Batch 1 - Nov',
+    linkedOnboardingId: user.linked_onboarding_id || null,
+    paidOnboardingSlot: user.paid_onboarding_slot || '',
   };
 }

@@ -7,7 +7,6 @@ import {
   Sparkles,
   AlertCircle,
   X,
-  Calendar,
   Building2,
   RefreshCw,
 } from 'lucide-react';
@@ -33,13 +32,13 @@ function JobBadge({ source }) {
   if (source === 'admin') {
     return (
       <span className="px-2 py-0.5 rounded-full bg-[#0A66C2]/10 text-[#0A66C2] dark:text-[#378FE9] border border-[#0A66C2]/25 text-[10px] font-semibold">
-        Admin curated
+        Admin pick
       </span>
     );
   }
   return (
     <span className="px-2 py-0.5 rounded-full bg-[#057642]/10 text-[#057642] border border-[#057642]/25 text-[10px] font-semibold">
-      Live Adzuna
+      Recommended match
     </span>
   );
 }
@@ -56,23 +55,24 @@ export default function JobsPage() {
 
   const prefRoles = studentDashboard?.profile?.preferredRoles || [];
   const prefLocations = studentDashboard?.profile?.preferredLocations || [];
+  const aimRole = studentDashboard?.aimProfile?.aimRole || prefRoles[0] || student.targetRole || '';
 
-  const [activeTab, setActiveTab] = useState('ai'); // 'ai' | 'batch1' | 'batch2' | 'applied'
+  const [activeTab, setActiveTab] = useState('recommended'); // 'recommended' | 'admin' | 'applied'
   const [aiLoading, setAiLoading] = useState(false);
-  const [aiCuratedJobs, setAiCuratedJobs] = useState([]);
-  const [curationMessage, setCurationMessage] = useState('');
+  const [recommendedJobs, setRecommendedJobs] = useState([]);
+  const [statusReason, setStatusReason] = useState('');
   const [curationMeta, setCurationMeta] = useState({ cached: false, tokensUsed: 0 });
 
   const [applyModalJob, setApplyModalJob] = useState(null);
   const [applyNote, setApplyNote] = useState('');
   const [applying, setApplying] = useState(false);
 
-  const loadAiCuratedJobs = useCallback(
+  const loadRecommendedJobs = useCallback(
     async (override = null) => {
-      const qRole = override?.role || prefRoles[0] || student.targetRole || 'Software Developer';
+      const qRole = override?.role || aimRole || 'Software Developer';
       const qLocation = override?.location || prefLocations[0] || student.location || 'India';
       setAiLoading(true);
-      setCurationMessage('');
+      setStatusReason('');
       try {
         const data = await apiFetch('/api/jobs/search', {
           method: 'POST',
@@ -82,17 +82,25 @@ export default function JobsPage() {
             location: qLocation,
           }),
         });
-        setAiCuratedJobs(Array.isArray(data.jobs) ? data.jobs : []);
-        setCurationMessage(data.statusMessage || '');
+        setRecommendedJobs(Array.isArray(data.jobs) ? data.jobs : []);
+        if (data.reasonCode === 'not_configured' || data.configured === false) {
+          setStatusReason("Job search isn't configured on this server yet.");
+        } else if ((data.jobs || []).length === 0) {
+          setStatusReason(
+            data.statusMessage || 'No matches yet — try a broader role or city.'
+          );
+        } else {
+          setStatusReason('');
+        }
         setCurationMeta({ cached: Boolean(data.cached), tokensUsed: data.tokensUsed || 0 });
       } catch (err) {
-        setAiCuratedJobs([]);
-        setCurationMessage(err?.message || 'Showing curated admin & sample openings for your profile.');
+        setRecommendedJobs([]);
+        setStatusReason(err?.message || 'Could not load job recommendations right now.');
       } finally {
         setAiLoading(false);
       }
     },
-    [prefRoles, prefLocations, student.targetRole, student.location, student.skills]
+    [aimRole, prefLocations, student.location, student.skills]
   );
 
   useEffect(() => {
@@ -100,8 +108,8 @@ export default function JobsPage() {
   }, [refreshStudentData]);
 
   useEffect(() => {
-    loadAiCuratedJobs();
-  }, [prefRoles[0], prefLocations[0], student.targetRole]);
+    loadRecommendedJobs();
+  }, [aimRole, prefLocations[0], student.location]);
 
   const handleConfirmApply = async (e) => {
     e.preventDefault();
@@ -116,27 +124,18 @@ export default function JobsPage() {
     }
   };
 
-  const batch1Posts = batchJobsData?.batch1 || [];
-  const batch2Posts = batchJobsData?.batch2 || [];
-  const sampleDemoJob = batchJobsData?.sampleJob || batch1Posts.find((j) => j.source === 'demo') || {
-    id: 'job-batch1-demo',
-    title: 'Junior Software Engineer (Demo Drive)',
-    company: 'SkillFlow Partner Labs',
-    location: 'Bengaluru, India',
-    salary: 'INR 6.0 - 8.0 LPA',
-    description: 'Sample job (demo) card while live listings load or when Adzuna is unavailable.',
-    requiredSkills: ['JavaScript', 'React', 'Node.js', 'SQL'],
-    source: 'demo',
-  };
+  const adminPicks = batchJobsData?.adminPicks || [];
+  const sampleDemoJob = batchJobsData?.sampleJob || adminPicks.find((j) => j.source === 'demo') || null;
 
   const renderJobCard = (job) => {
+    if (!job) return null;
     const existingApp = appliedJobs[job.id];
     const isApplied = Boolean(existingApp);
 
     return (
       <div
         key={job.id}
-        className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[10px] p-4 space-y-3"
+        className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[12px] p-4 space-y-3"
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="space-y-1">
@@ -168,7 +167,7 @@ export default function JobsPage() {
                 href={job.applyUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="px-3 py-1.5 rounded-[6px] border border-[#0A66C2] text-[#0A66C2] dark:text-[#378FE9] text-xs font-semibold inline-flex items-center gap-1 hover:bg-[#0A66C2]/5"
+                className="px-3 py-1.5 rounded-[8px] border border-[#0A66C2] text-[#0A66C2] dark:text-[#378FE9] text-xs font-semibold inline-flex items-center gap-1 hover:bg-[#0A66C2]/5"
               >
                 <span>Open Listing</span>
                 <ExternalLink className="w-3 h-3" />
@@ -177,7 +176,7 @@ export default function JobsPage() {
             <button
               type="button"
               onClick={() => setApplyModalJob(job)}
-              className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+              className={`px-3 py-1.5 rounded-[8px] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
                 isApplied
                   ? 'bg-[#057642]/10 text-[#057642] border border-[#057642]/30'
                   : 'bg-[#0A66C2] hover:bg-[#004182] text-white'
@@ -200,9 +199,9 @@ export default function JobsPage() {
         </p>
 
         {job.whyMatches && (
-          <div className="p-2.5 rounded-[6px] bg-[#057642]/[0.06] border border-[#057642]/20 text-xs text-[#057642]">
+          <div className="p-2.5 rounded-[8px] bg-[#057642]/[0.06] border border-[#057642]/20 text-xs text-[#057642]">
             <Sparkles className="w-3.5 h-3.5 inline mr-1.5" />
-            <strong>Why this matches you:</strong> {job.whyMatches}
+            <strong>Why it matches you:</strong> {job.whyMatches}
           </div>
         )}
 
@@ -232,48 +231,37 @@ export default function JobsPage() {
 
   return (
     <div className="max-w-5xl mx-auto px-4 lg:px-6 py-5 space-y-4">
-      {/* Header & Batch Tabs */}
-      <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[10px] p-4 flex flex-wrap items-center justify-between gap-3">
+      {/* Header & Tabs */}
+      <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[12px] p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-base font-bold">AI &amp; Admin Curated Jobs</h1>
+          <h1 className="text-base font-bold">Jobs</h1>
           <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
-            Jobs matched by AI to your resume &amp; dream roles + Admin placement batch drives
+            Live AI-ranked openings matched to your aim role + curated admin picks
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 bg-[#F3F5F8] dark:bg-[#252A30] p-1 rounded-[8px]">
           <button
             type="button"
-            onClick={() => setActiveTab('ai')}
+            onClick={() => setActiveTab('recommended')}
             className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold cursor-pointer ${
-              activeTab === 'ai'
+              activeTab === 'recommended'
                 ? 'bg-white dark:bg-[#1B1F23] text-[#0A66C2] dark:text-[#378FE9] shadow-xs'
                 : 'text-[#65676B] dark:text-[#9AA0A6]'
             }`}
           >
-            AI Matched ({aiCuratedJobs.length})
+            Recommended for you ({recommendedJobs.length})
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('batch1')}
+            onClick={() => setActiveTab('admin')}
             className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold cursor-pointer ${
-              activeTab === 'batch1'
+              activeTab === 'admin'
                 ? 'bg-white dark:bg-[#1B1F23] text-[#0A66C2] dark:text-[#378FE9] shadow-xs'
                 : 'text-[#65676B] dark:text-[#9AA0A6]'
             }`}
           >
-            Admin Batch 1 ({batch1Posts.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('batch2')}
-            className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold cursor-pointer ${
-              activeTab === 'batch2'
-                ? 'bg-white dark:bg-[#1B1F23] text-[#0A66C2] dark:text-[#378FE9] shadow-xs'
-                : 'text-[#65676B] dark:text-[#9AA0A6]'
-            }`}
-          >
-            Admin Batch 2 ({batch2Posts.length})
+            Admin picks ({adminPicks.length})
           </button>
           <button
             type="button"
@@ -289,45 +277,29 @@ export default function JobsPage() {
         </div>
       </div>
 
-      {/* Job Preferences (Role 1, Role 2, Location 1, Location 2 + 12h curation) */}
+      {/* Compact Preferences (asked once, inline edit) */}
       <JobPreferencesCard
         initialRoles={prefRoles}
         initialLocations={prefLocations}
-        requestedAt={studentDashboard?.profile?.jobSearchRequestedAt}
-        defaultRole={student.targetRole}
+        defaultRole={aimRole}
         defaultCity={student.location}
         onSaved={refreshStudentData}
         onSearchNow={(opts) => {
-          setActiveTab('ai');
-          loadAiCuratedJobs(opts);
+          setActiveTab('recommended');
+          loadRecommendedJobs(opts);
         }}
       />
 
-      {/* AI + ADMIN CURATED JOBS TAB (No manual job search bar) */}
-      {activeTab === 'ai' && (
+      {/* RECOMMENDED FOR YOU TAB */}
+      {activeTab === 'recommended' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="text-[#65676B] dark:text-[#9AA0A6]">
-              Curated automatically from your Dream Roles, Preferred Locations, and Admin Batch Drives.
-            </span>
-            <button
-              type="button"
-              disabled={aiLoading}
-              onClick={() => loadAiCuratedJobs()}
-              className="px-3 py-1.5 rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-white dark:bg-[#1B1F23] text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[#0A66C2] cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${aiLoading ? 'animate-spin' : ''}`} />
-              <span>{aiLoading ? 'Refreshing...' : 'Refresh AI Matches'}</span>
-            </button>
-          </div>
-
           {aiLoading && (
             <div className="space-y-3">
-              {renderJobCard(sampleDemoJob)}
+              {sampleDemoJob && renderJobCard(sampleDemoJob)}
               {[1, 2].map((n) => (
                 <div
                   key={n}
-                  className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[10px] p-4 space-y-2.5 animate-pulse"
+                  className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[12px] p-4 space-y-2.5 animate-pulse"
                 >
                   <div className="h-4 w-1/3 bg-[#E2E8F0] dark:bg-[#2D3238] rounded" />
                   <div className="h-3 w-1/2 bg-[#E2E8F0] dark:bg-[#2D3238] rounded" />
@@ -337,61 +309,78 @@ export default function JobsPage() {
             </div>
           )}
 
-          {!aiLoading && curationMessage && (
-            <div className="p-3.5 rounded-[8px] border border-[#0A66C2]/25 bg-[#0A66C2]/[0.04] text-xs text-[#191919] dark:text-[#E9ECEF] flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[#0A66C2] shrink-0" />
-              <span>{curationMessage}</span>
+          {!aiLoading && statusReason && (
+            <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[12px] p-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 text-xs">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <div className="font-semibold text-[#191919] dark:text-[#E9ECEF]">
+                    {statusReason}
+                  </div>
+                  <div className="text-[#65676B] dark:text-[#9AA0A6]">
+                    Check the <strong>Admin picks</strong> tab for curated drives in the meantime.
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => loadRecommendedJobs()}
+                className="px-3.5 py-2 rounded-[8px] bg-[#0A66C2] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Retry</span>
+              </button>
             </div>
           )}
 
-          {!aiLoading && aiCuratedJobs.length > 0 && (
+          {!aiLoading && recommendedJobs.length > 0 && (
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs text-[#65676B] dark:text-[#9AA0A6]">
                 <span className="font-semibold text-[#191919] dark:text-[#E9ECEF]">
-                  AI Matched Listings ({aiCuratedJobs.length})
+                  Live Matches ({recommendedJobs.length})
                 </span>
-                <span>
-                  {curationMeta.cached ? 'Cached AI matches' : `Ranked with ${curationMeta.tokensUsed} tokens`}
-                </span>
+                <div className="flex items-center gap-3">
+                  <span>
+                    {curationMeta.cached ? 'Cached matches' : `Ranked with ${curationMeta.tokensUsed} tokens`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => loadRecommendedJobs()}
+                    className="text-[#0A66C2] font-semibold inline-flex items-center gap-1 cursor-pointer hover:underline"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    Refresh
+                  </button>
+                </div>
               </div>
-              {aiCuratedJobs.map(renderJobCard)}
+              {recommendedJobs.map(renderJobCard)}
             </div>
           )}
 
-          {!aiLoading && aiCuratedJobs.length === 0 && (
-            <div className="space-y-3">
+          {!aiLoading && recommendedJobs.length === 0 && sampleDemoJob && (
+            <div className="space-y-2">
               <div className="text-xs font-semibold text-[#65676B] dark:text-[#9AA0A6]">
-                Admin &amp; AI Sample Openings for Your Batch
+                Sample Job (try Apply)
               </div>
-              {batch1Posts.map(renderJobCard)}
+              {renderJobCard(sampleDemoJob)}
             </div>
           )}
         </div>
       )}
 
-      {/* ADMIN BATCH 1 TAB */}
-      {activeTab === 'batch1' && (
+      {/* ADMIN PICKS TAB */}
+      {activeTab === 'admin' && (
         <div className="space-y-3">
-          <div className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
-            Admin-managed Batch 1 (Nov) placement drives
-          </div>
-          {batch1Posts.map(renderJobCard)}
-        </div>
-      )}
-
-      {/* BATCH 2 TAB */}
-      {activeTab === 'batch2' && (
-        <div className="space-y-3">
-          {batch2Posts.length === 0 ? (
-            <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[10px] p-10 text-center space-y-2">
-              <Calendar className="w-8 h-8 text-[#0A66C2] mx-auto" />
-              <div className="text-sm font-semibold">Jobs will be posted in Dec</div>
+          {adminPicks.length === 0 ? (
+            <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[12px] p-10 text-center space-y-2">
+              <Briefcase className="w-8 h-8 text-[#65676B] mx-auto" />
+              <div className="text-sm font-semibold">No admin picks posted yet</div>
               <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
-                Placement admins will publish Batch 2 drives here once open. Check Batch 1 in the meantime.
+                Curated drives published by your placement team will appear here.
               </p>
             </div>
           ) : (
-            batch2Posts.map(renderJobCard)
+            adminPicks.map(renderJobCard)
           )}
         </div>
       )}
@@ -400,18 +389,18 @@ export default function JobsPage() {
       {activeTab === 'applied' && (
         <div className="space-y-3">
           {Object.keys(appliedJobs).length === 0 ? (
-            <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[10px] p-10 text-center space-y-2">
+            <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[12px] p-10 text-center space-y-2">
               <Briefcase className="w-8 h-8 text-[#65676B] mx-auto" />
               <div className="text-sm font-semibold">No applications saved yet</div>
               <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
-                Apply to a live Adzuna job, an admin drive, or the sample demo job to track it here.
+                Apply to a recommended job or an admin pick to track it here.
               </p>
             </div>
           ) : (
             Object.entries(appliedJobs).map(([jobId, app]) => (
               <div
                 key={jobId}
-                className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[10px] p-4 flex flex-wrap items-center justify-between gap-2"
+                className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[12px] p-4 flex flex-wrap items-center justify-between gap-2"
               >
                 <div>
                   <div className="text-sm font-bold">{app.jobTitle || jobId}</div>
@@ -439,7 +428,7 @@ export default function JobsPage() {
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <form
             onSubmit={handleConfirmApply}
-            className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[10px] w-full max-w-md p-5 space-y-4 shadow-2xl"
+            className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[12px] w-full max-w-md p-5 space-y-4 shadow-2xl animate-modal-in"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -458,7 +447,7 @@ export default function JobsPage() {
             </div>
 
             {applyModalJob.source === 'demo' && (
-              <div className="p-2.5 rounded-[6px] bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300">
+              <div className="p-2.5 rounded-[8px] bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300">
                 This is a sample demo job. Submitting saves an application with status{' '}
                 <strong>demo</strong>.
               </div>
@@ -471,7 +460,7 @@ export default function JobsPage() {
                 value={applyNote}
                 onChange={(e) => setApplyNote(e.target.value)}
                 placeholder="Share a quick note about your fit..."
-                className="w-full px-3 py-2 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
+                className="w-full px-3 py-2 text-xs rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
               />
             </div>
 
@@ -479,14 +468,14 @@ export default function JobsPage() {
               <button
                 type="button"
                 onClick={() => setApplyModalJob(null)}
-                className="px-3.5 py-2 rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] text-xs font-medium cursor-pointer"
+                className="px-3.5 py-2 rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] text-xs font-medium cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={applying}
-                className="px-4 py-2 rounded-[6px] bg-[#0A66C2] text-white text-xs font-semibold cursor-pointer"
+                className="px-4 py-2 rounded-[8px] bg-[#0A66C2] text-white text-xs font-semibold cursor-pointer"
               >
                 {applying ? 'Saving...' : 'Confirm Application'}
               </button>

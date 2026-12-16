@@ -108,6 +108,7 @@ export async function generateResumeWithAI(intake, userId = 'student-default') {
   return {
     resume: data.resume,
     atsReport: data.atsReport,
+    changesSummary: data.changesSummary || data.resume?.changesSummary || [],
     meta: data.meta,
   };
 }

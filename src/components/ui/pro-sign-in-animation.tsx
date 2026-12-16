@@ -394,8 +394,8 @@ export const Component: React.FC<ProSignInProps> = ({
             <GoogleSignInButton
               portal="student"
               googleClientId={googleClientId}
-              onSuccess={(data) => onGoogleSuccess?.(data)}
-              onError={(msg) => setStatusMessage(msg)}
+              onSuccess={(data: any) => onGoogleSuccess?.(data)}
+              onError={(msg: string) => setStatusMessage(msg)}
               label="Continue with Google"
             />
           </div>

@@ -136,7 +136,7 @@ export default function ResumeAnalysisModal({
                     ? 'Strong Projects'
                     : projectReview.status === 'missing'
                       ? 'No Projects Yet'
-                      : 'Upgrade Suggested'}
+                      : 'Improvements Recommended'}
                 </span>
               </div>
               <p className="text-xs text-[#191919] dark:text-[#E9ECEF] leading-relaxed">

@@ -158,23 +158,14 @@ export default function AdminPostersPage() {
             </span>
           )}
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-          <select
-            value={annBatch}
-            onChange={(e) => setAnnBatch(e.target.value)}
-            className="px-3 py-2 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
-          >
-            <option value="all">All Students</option>
-            <option value="Batch 1 - Nov">Batch 1 - Nov only</option>
-            <option value="Batch 2 - Dec">Batch 2 - Dec only</option>
-          </select>
+        <div>
           <input
             type="text"
             required
             value={annTitle}
             onChange={(e) => setAnnTitle(e.target.value)}
             placeholder="Notification title (e.g. Mock Interview Drive Friday)"
-            className="sm:col-span-3 px-3 py-2 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
+            className="w-full px-3 py-2 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
           />
         </div>
         <div className="flex flex-wrap gap-2">
@@ -218,7 +209,7 @@ export default function AdminPostersPage() {
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-[11px] font-medium mb-1">Category</label>
             <select
@@ -230,18 +221,6 @@ export default function AdminPostersPage() {
               <option value="Resume">Resume</option>
               <option value="Interview">Interview</option>
               <option value="Skills">Skills</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-[11px] font-medium mb-1">Target Batch</label>
-            <select
-              value={form.batch}
-              onChange={(e) => setForm({ ...form, batch: e.target.value })}
-              className="w-full px-3 py-2 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
-            >
-              <option value="all">All Students</option>
-              <option value="batch1">Batch 1 - Nov</option>
-              <option value="batch2">Batch 2 - Dec</option>
             </select>
           </div>
           <div>
@@ -374,7 +353,7 @@ export default function AdminPostersPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-bold">{p.headline}</span>
                   <span className="px-2 py-0.5 rounded-full bg-[#0A66C2]/10 text-[#0A66C2] text-[10px] font-semibold">
-                    {p.category} • {p.batch}
+                    {p.category}
                   </span>
                 </div>
                 <p className="text-xs text-[#65676B]">{p.subhead}</p>

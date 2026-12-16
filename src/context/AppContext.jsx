@@ -116,8 +116,7 @@ export function AppProvider({ children }) {
   const [student, setStudent] = useState(EMPTY_STUDENT);
   const [studentDashboard, setStudentDashboard] = useState(null);
   const [batchJobsData, setBatchJobsData] = useState({
-    batch1: [],
-    batch2: [],
+    adminPicks: [],
     sampleJob: null,
     applications: [],
   });
@@ -131,10 +130,6 @@ export function AppProvider({ children }) {
   const [resumeFiles, setResumeFiles] = useState({});
   const [atsScore, setAtsScore] = useState(null);
   const [resumesGenerated, setResumesGenerated] = useState(readStoredCount);
-  const [bonusCredits] = useState(readStoredBonusCredits);
-  const [subscription, setSubscription] = useState(readStoredSubscription);
-  const [paywallOpen, setPaywallOpen] = useState(false);
-  const [paywallReason, setPaywallReason] = useState('resume_limit');
 
   const [conversations, setConversations] = useState(INITIAL_CONVERSATIONS);
   const [activeConversationId, setActiveConversationId] = useState('job-alerts');
@@ -207,47 +202,38 @@ export function AppProvider({ children }) {
 
       setStudentDashboard(dash);
       setBatchJobsData({
-        batch1: batches.batch1 || [],
-        batch2: batches.batch2 || [],
+        adminPicks: batches.adminPicks || [],
         sampleJob: batches.sampleJob || null,
         applications: batches.applications || [],
       });
 
-      const dbPosters = (postersRes?.posters || []).map((p) => {
-        const batchLabel =
-          p.batch === 'batch1'
-            ? 'Batch 1 (Nov)'
-            : p.batch === 'batch2'
-              ? 'Batch 2 (Dec)'
-              : 'All Batches';
-        return {
-          id: `poster-${p.id}`,
-          author: 'JobReady Admin',
-          authorRole: `Official Update • ${batchLabel}`,
-          avatarInitials: 'JR',
-          avatarBg: '#0A66C2',
-          badge: 'Verified',
-          category: p.category || 'Hiring',
-          timeAgo: p.createdAt ? new Date(p.createdAt).toLocaleDateString() : 'Just now',
-          jobId: null,
-          imageUrl: p.imageUrl || '',
-          ctaLabel: p.ctaLabel || '',
-          ctaRoute: p.ctaRoute || '/jobs',
-          visual: {
-            tag: p.tag || 'ANNOUNCEMENT',
-            headline: p.headline,
-            subhead: p.subhead || '',
-            stat: batchLabel,
-            bgFrom: p.bgFrom || '#0A66C2',
-            bgTo: p.bgTo || '#064584',
-          },
-          caption: p.caption || p.subhead || p.headline,
-          likes: 0,
-          liked: false,
-          saved: false,
-          comments: [],
-        };
-      });
+      const dbPosters = (postersRes?.posters || []).map((p) => ({
+        id: `poster-${p.id}`,
+        author: 'JobReady Admin',
+        authorRole: 'Placement Update',
+        avatarInitials: 'JR',
+        avatarBg: '#0A66C2',
+        badge: 'Verified',
+        category: p.category || 'Hiring',
+        timeAgo: p.createdAt ? new Date(p.createdAt).toLocaleDateString() : 'Just now',
+        jobId: null,
+        imageUrl: p.imageUrl || '',
+        ctaLabel: p.ctaLabel || '',
+        ctaRoute: p.ctaRoute || '/jobs',
+        visual: {
+          tag: p.tag || 'ANNOUNCEMENT',
+          headline: p.headline,
+          subhead: p.subhead || '',
+          stat: 'Announcement',
+          bgFrom: p.bgFrom || '#0A66C2',
+          bgTo: p.bgTo || '#064584',
+        },
+        caption: p.caption || p.subhead || p.headline,
+        likes: 0,
+        liked: false,
+        saved: false,
+        comments: [],
+      }));
 
       setPosts((prev) => {
         const localOnly = prev.filter(
@@ -642,38 +628,15 @@ export function AppProvider({ children }) {
     });
   }, []);
 
-  const openPaywall = useCallback((reason = 'resume_limit') => {
-    setPaywallReason(reason);
-    setPaywallOpen(true);
-  }, []);
-
-  const closePaywall = useCallback(() => {
-    setPaywallOpen(false);
-  }, []);
-
-  const activateSubscription = useCallback(
-    (receipt) => {
-      const nextSub = {
-        active: true,
-        planId: receipt.planId,
-        planName: receipt.planName,
-        paymentId: receipt.paymentId,
-        subscribedAt: receipt.subscribedAt,
-      };
-      setSubscription(nextSub);
-      try {
-        localStorage.setItem(STORAGE_KEYS.SUBSCRIPTION, JSON.stringify(nextSub));
-      } catch {
-        // ignore
-      }
-      setPaywallOpen(false);
-      addToast(`Subscribed to ${receipt.planName}!`, { type: 'success' });
-    },
-    [addToast]
+  const serverQuota = studentDashboard?.resumeQuota || null;
+  const isUnlimitedResumes = Boolean(
+    serverQuota?.unlimited || authUser?.role === 'admin' || authUser?.role === 'super_admin'
   );
-
-  const isSubscribed = Boolean(subscription?.active);
-  const freeResumesLeft = Math.max(0, FREE_RESUME_LIMIT + bonusCredits - resumesGenerated);
+  const freeResumesLeft = isUnlimitedResumes
+    ? 999
+    : typeof serverQuota?.remaining === 'number'
+      ? serverQuota.remaining
+      : Math.max(0, FREE_RESUME_LIMIT - resumesGenerated);
 
   const value = {
     darkMode,
@@ -720,14 +683,9 @@ export function AppProvider({ children }) {
     setAtsScore,
     resumesGenerated,
     freeResumesLeft,
+    resumeQuota: serverQuota,
+    isSubscribed: isUnlimitedResumes,
     incrementResumesGenerated,
-    subscription,
-    isSubscribed,
-    paywallOpen,
-    paywallReason,
-    openPaywall,
-    closePaywall,
-    activateSubscription,
     conversations,
     setConversations,
     activeConversationId,

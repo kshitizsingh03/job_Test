@@ -33,6 +33,8 @@ import {
 } from './lib/auth.js';
 import {
   getStudentDashboardState,
+  assertResumeQuotaAvailable,
+  consumeResumeQuota,
   saveStudentProfile,
   saveJobPreferences,
   analyzeResumeAndSuggest,
@@ -71,11 +73,23 @@ import {
   updatePoster,
   deletePoster,
   sendAdminAnnouncement,
+  createServiceInterestRequest,
+  listServiceInterestRequests,
+  getAiUsageSummary,
   listAdmins,
   addAdminByEmail,
   removeAdminById,
   listAuditLogs,
 } from './services/adminService.js';
+import {
+  getRazorpayConfigStatus,
+  listOnboardingPayments,
+  createOnboardingPayment,
+  regenerateOnboardingPaymentLink,
+  cancelOnboardingPayment,
+  markOnboardingPaidOffline,
+  handleRazorpayWebhook,
+} from './services/onboardingPaymentService.js';
 import { scoreResume } from './atsScorer.js';
 import { MAX_PDF_BYTES } from './pdfExtractor.js';
 
@@ -338,6 +352,7 @@ export async function handleApiRequest(req, res, deps = {}) {
       (process.env.ADZUNA_APP_ID || '').trim() &&
         (process.env.ADZUNA_APP_KEY || '').trim()
     );
+    const razorpayStatus = getRazorpayConfigStatus();
 
     const [dbReachable, llmReachable] = await Promise.all([
       checkDbReachable(),
@@ -352,6 +367,7 @@ export async function handleApiRequest(req, res, deps = {}) {
       llm: { configured: llmConfigured, reachable: llmReachable },
       google: { configured: googleConfigured },
       adzuna: { configured: adzunaConfigured },
+      razorpay: { configured: razorpayStatus.configured },
     });
     return true;
   }
@@ -597,12 +613,31 @@ export async function handleApiRequest(req, res, deps = {}) {
     return true;
   }
 
+  if (req.method === 'POST' && url === '/api/razorpay/webhook') {
+    try {
+      const rawBuf = Buffer.isBuffer(req.body)
+        ? req.body
+        : await readRawBody(req, 1024 * 1024);
+      const signature = req.headers['x-razorpay-signature'] || '';
+      const result = await handleRazorpayWebhook(rawBuf, signature);
+      sendJson(res, 200, result);
+    } catch (err) {
+      handleRouteError(res, err, 'Webhook verification failed.');
+    }
+    return true;
+  }
+
   if (req.method === 'POST' && url === '/api/resume/generate') {
     try {
       const session = await getSessionFromRequest(req);
       const body = await readJsonBody(req);
       const intake = body.intake || body;
       const userKey = session ? session.user.id : getClientUserKey(req, body.userId);
+
+      // Enforce role / paid / free limit BEFORE calling LLM; increment only on success
+      if (session) {
+        await assertResumeQuotaAvailable(session.user);
+      }
 
       const result = await generateAndOptimizeResume(intake, userKey);
       if (session) {
@@ -612,6 +647,7 @@ export async function handleApiRequest(req, res, deps = {}) {
           atsReport: result.atsReport,
           tokenDelta: result.meta?.tokenLog || null,
         });
+        await consumeResumeQuota(session.user);
       }
       sendJson(res, 200, { ok: true, ...result });
     } catch (err) {
@@ -970,6 +1006,110 @@ export async function handleApiRequest(req, res, deps = {}) {
       const body = await readJsonBody(req);
       const result = await sendAdminAnnouncement(session.user, body);
       sendJson(res, 201, result);
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  // Admin: Onboarding + Razorpay Links & Offline Mark-Paid
+  if (req.method === 'GET' && url === '/api/admin/onboardings') {
+    try {
+      await requireRole(req, ['admin', 'super_admin']);
+      const data = await listOnboardingPayments({
+        search: parsedUrl.searchParams.get('search') || '',
+        slot: parsedUrl.searchParams.get('slot') || 'all',
+        status: parsedUrl.searchParams.get('status') || 'all',
+      });
+      sendJson(res, 200, { ok: true, ...data });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/admin/onboardings') {
+    try {
+      const session = await requireRole(req, ['admin', 'super_admin']);
+      const body = await readJsonBody(req);
+      const onboarding = await createOnboardingPayment(session.user, body, deps.fetch);
+      sendJson(res, 201, { ok: true, onboarding });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url.startsWith('/api/admin/onboardings/') && url.endsWith('/regenerate')) {
+    try {
+      const session = await requireRole(req, ['admin', 'super_admin']);
+      const id = decodeURIComponent(
+        url.slice('/api/admin/onboardings/'.length, -'/regenerate'.length)
+      );
+      const onboarding = await regenerateOnboardingPaymentLink(session.user, id, deps.fetch);
+      sendJson(res, 200, { ok: true, onboarding });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url.startsWith('/api/admin/onboardings/') && url.endsWith('/cancel')) {
+    try {
+      const session = await requireRole(req, ['admin', 'super_admin']);
+      const id = decodeURIComponent(
+        url.slice('/api/admin/onboardings/'.length, -'/cancel'.length)
+      );
+      const onboarding = await cancelOnboardingPayment(session.user, id, deps.fetch);
+      sendJson(res, 200, { ok: true, onboarding });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url.startsWith('/api/admin/onboardings/') && url.endsWith('/mark-paid')) {
+    try {
+      const session = await requireRole(req, ['admin', 'super_admin']);
+      const id = decodeURIComponent(
+        url.slice('/api/admin/onboardings/'.length, -'/mark-paid'.length)
+      );
+      const body = await readJsonBody(req);
+      const onboarding = await markOnboardingPaidOffline(session.user, id, body?.note || '');
+      sendJson(res, 200, { ok: true, onboarding });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  // Admin: More Services Interest Requests & Super Admin AI Usage Panel
+  if (req.method === 'POST' && url === '/api/admin/services/interest') {
+    try {
+      const session = await requireRole(req, ['admin', 'super_admin']);
+      const body = await readJsonBody(req);
+      const result = await createServiceInterestRequest(session.user, body?.serviceName);
+      sendJson(res, 201, result);
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'GET' && url === '/api/admin/services/interest') {
+    try {
+      await requireRole(req, ['super_admin']);
+      sendJson(res, 200, { ok: true, requests: await listServiceInterestRequests() });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'GET' && url === '/api/admin/ai-usage') {
+    try {
+      await requireRole(req, ['super_admin']);
+      sendJson(res, 200, { ok: true, ...(await getAiUsageSummary()) });
     } catch (err) {
       handleRouteError(res, err);
     }

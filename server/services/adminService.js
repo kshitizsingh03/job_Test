@@ -398,20 +398,18 @@ export async function createAdminJob(actor, payload) {
     details: { jobId: id, batch },
   });
 
-  // Notify students belonging to the posted batch
-  const batchName = batch === 'batch2' ? 'Batch 2 - Dec' : 'Batch 1 - Nov';
-  const batchStudents = await queryAll(
-    "SELECT id FROM users WHERE role = 'student' AND active = true AND batch = $1",
-    [batchName]
+  // Notify all active students when admin creates a job post
+  const allStudents = await queryAll(
+    "SELECT id FROM users WHERE role = 'student' AND active = true"
   );
-  for (const st of batchStudents) {
+  for (const st of allStudents) {
     await query(
       `INSERT INTO notifications (id, user_id, kind, title, body, route, dedupe_key, created_at)
        VALUES ($1, $2, 'new_job', $3, $4, '/jobs', $5, $6)`,
       [
         newId(),
         st.id,
-        `New Job in ${batchName}: ${title}`,
+        `New Job Posted: ${title}`,
         `${company} • ${location}`,
         `job:${id}`,
         now,
@@ -816,4 +814,99 @@ export async function sendAdminAnnouncement(actor, { batch = 'all', title = '', 
   });
 
   return { ok: true, recipientCount: targets.length, title: cleanTitle, batch };
+}
+
+/**
+ * More Services ("AI LMS Portal", "CRM", "AI Email Blast", "AI Chatbot"):
+ * Logs admin interest cleanly in Postgres without pretending the add-on is live.
+ */
+export async function createServiceInterestRequest(actor, serviceName) {
+  const cleanName = String(serviceName || '').trim();
+  const allowed = new Set(['AI LMS Portal', 'CRM', 'AI Email Blast', 'AI Chatbot']);
+  if (!allowed.has(cleanName)) {
+    throw new ApiError(400, 'Unsupported service name.');
+  }
+
+  const id = newId();
+  const nowIso = new Date().toISOString();
+  await query(
+    `INSERT INTO service_interest_requests (id, admin_user_id, admin_email, service_name, created_at)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [id, actor.id, actor.email, cleanName, nowIso]
+  );
+
+  await recordAuditLog({
+    actorUserId: actor.id,
+    actorEmail: actor.email,
+    actorRole: actor.role,
+    action: 'SERVICE_INTEREST_REQUESTED',
+    target: cleanName,
+    details: { requestId: id },
+  });
+
+  return { ok: true, id, serviceName: cleanName, adminEmail: actor.email, createdAt: nowIso };
+}
+
+export async function listServiceInterestRequests() {
+  const rows = await queryAll(
+    'SELECT * FROM service_interest_requests ORDER BY created_at DESC LIMIT 50'
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    adminEmail: r.admin_email,
+    serviceName: r.service_name,
+    createdAt: r.created_at,
+  }));
+}
+
+/**
+ * Super-admin AI Usage telemetry summary: calls today, tokens, INR cost today & this month, last 20 calls.
+ */
+export async function getAiUsageSummary() {
+  const todayStats = await queryOne(
+    `SELECT
+       COUNT(*)::int AS calls_today,
+       COALESCE(SUM(total_tokens), 0)::int AS tokens_today,
+       COALESCE(SUM(estimated_cost_inr), 0)::float AS cost_today_inr,
+       COALESCE(SUM(CASE WHEN cached THEN 1 ELSE 0 END), 0)::int AS cached_today
+     FROM llm_usage_logs
+     WHERE created_at >= date_trunc('day', NOW())`
+  );
+
+  const monthStats = await queryOne(
+    `SELECT
+       COUNT(*)::int AS calls_month,
+       COALESCE(SUM(total_tokens), 0)::int AS tokens_month,
+       COALESCE(SUM(estimated_cost_inr), 0)::float AS cost_month_inr
+     FROM llm_usage_logs
+     WHERE created_at >= date_trunc('month', NOW())`
+  );
+
+  const recentRows = await queryAll(
+    'SELECT * FROM llm_usage_logs ORDER BY created_at DESC LIMIT 20'
+  );
+
+  return {
+    callsToday: Number(todayStats?.calls_today || 0),
+    tokensToday: Number(todayStats?.tokens_today || 0),
+    costTodayInr: Number((todayStats?.cost_today_inr || 0).toFixed(2)),
+    cachedTodayCount: Number(todayStats?.cached_today || 0),
+    callsMonth: Number(monthStats?.calls_month || 0),
+    tokensMonth: Number(monthStats?.tokens_month || 0),
+    costMonthInr: Number((monthStats?.cost_month_inr || 0).toFixed(2)),
+    recentCalls: recentRows.map((r) => ({
+      id: r.id,
+      route: r.route,
+      model: r.model,
+      tier: r.tier,
+      inputTokens: Number(r.input_tokens || 0),
+      outputTokens: Number(r.output_tokens || 0),
+      totalTokens: Number(r.total_tokens || 0),
+      cached: r.cached === true,
+      estimatedCostInr: Number(Number(r.estimated_cost_inr || 0).toFixed(4)),
+      success: r.success !== false,
+      errorMessage: r.error_message || '',
+      createdAt: r.created_at,
+    })),
+  };
 }

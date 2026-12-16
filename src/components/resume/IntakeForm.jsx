@@ -987,6 +987,11 @@ export default function IntakeForm({
         )}
 
         {/* Missing Required Fields Checklist */}
+        {outOfFreeCredits && (
+          <div className="p-3 rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#16191D] text-xs text-[#65676B] dark:text-[#9AA0A6]">
+            You&apos;ve reached your resume limit. Please contact your program coordinator.
+          </div>
+        )}
         {!allRequiredComplete && (
           <div className="p-3 rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F4F2EE]/50 dark:bg-[#16191D] space-y-1.5">
             <div className="text-[11px] font-semibold text-[#191919] dark:text-[#E9ECEF] flex items-center gap-1.5">
@@ -1044,8 +1049,8 @@ export default function IntakeForm({
             successDuration={450}
             onClick={onGenerate}
             showIcon={false}
-            disabled={isGenerating || cooldownSec > 0 || (!outOfFreeCredits && !allRequiredComplete)}
-            className="px-4 py-2 h-auto text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            disabled={isGenerating || cooldownSec > 0 || outOfFreeCredits || !allRequiredComplete}
+            className="px-4 py-2 h-auto text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             {isGenerating ? (
               <>
@@ -1058,7 +1063,7 @@ export default function IntakeForm({
                   {cooldownSec > 0
                     ? `Wait ${cooldownSec}s`
                     : outOfFreeCredits
-                      ? 'Unlock Unlimited Resumes'
+                      ? 'Resume limit reached'
                       : !allRequiredComplete
                         ? `Fill ${missingRequirements.length} more to generate`
                         : 'Generate ATS Resume'}

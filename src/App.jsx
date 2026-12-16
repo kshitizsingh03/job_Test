@@ -11,11 +11,11 @@ import ResumePage from './pages/ResumePage.jsx';
 import MessagesPage from './pages/MessagesPage.jsx';
 import PracticePage from './pages/PracticePage.jsx';
 import ProfilePage from './pages/ProfilePage.jsx';
-import MentorPage from './pages/MentorPage.jsx';
 import AdminLoginPage from './pages/admin/AdminLoginPage.jsx';
 import AdminShell from './components/admin/AdminShell.jsx';
 import AdminHomePage from './pages/admin/AdminHomePage.jsx';
 import AdminStudentsPage from './pages/admin/AdminStudentsPage.jsx';
+import AdminOnboardingPage from './pages/admin/AdminOnboardingPage.jsx';
 import AdminJobsPage from './pages/admin/AdminJobsPage.jsx';
 import AdminPostersPage from './pages/admin/AdminPostersPage.jsx';
 import AdminSettingsPage from './pages/admin/AdminSettingsPage.jsx';
@@ -70,10 +70,26 @@ function AppRoutes() {
         }
       />
       <Route
+        path="/admin/onboarding"
+        element={
+          <AdminGuard>
+            <AdminOnboardingPage />
+          </AdminGuard>
+        }
+      />
+      <Route
         path="/admin/jobs"
         element={
           <AdminGuard>
             <AdminJobsPage />
+          </AdminGuard>
+        }
+      />
+      <Route
+        path="/admin/announcements"
+        element={
+          <AdminGuard>
+            <AdminPostersPage />
           </AdminGuard>
         }
       />
@@ -109,7 +125,6 @@ function AppRoutes() {
                 <Route path="/" element={<HomePage />} />
                 <Route path="/jobs" element={<JobsPage />} />
                 <Route path="/resume" element={<ResumePage />} />
-                <Route path="/mentor" element={<MentorPage />} />
                 <Route path="/messages" element={<MessagesPage />} />
                 <Route path="/practice" element={<PracticePage />} />
                 <Route path="/profile" element={<ProfilePage />} />

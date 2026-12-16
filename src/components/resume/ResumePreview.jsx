@@ -49,7 +49,7 @@ export default function ResumePreview({
           <span className="font-medium">A4 ATS Document • Page 1 of 1</span>
           {isDraft && (
             <span className="px-2 py-0.5 rounded bg-white/10 text-[10px] text-amber-200 font-medium">
-              Live Draft — Click &quot;Generate ATS Resume&quot; to run audit
+              Draft preview (before AI rewrite)
             </span>
           )}
         </div>
