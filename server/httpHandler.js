@@ -2,6 +2,7 @@ import { loadServerEnv } from './env.js';
 import {
   checkDbReachable,
   getPool,
+  runMigrations,
   seedMissingData,
   validateDbEnv,
 } from './db.js';
@@ -45,6 +46,7 @@ import {
   getWeeklyProgressState,
   toggleWeeklyGoalTask,
   generateWeeklyReport,
+  generateStudyGuideFromTests,
   listNotifications,
   markNotificationReadForUser,
   markAllNotificationsReadForUser,
@@ -90,6 +92,11 @@ import {
   markOnboardingPaidOffline,
   handleRazorpayWebhook,
 } from './services/onboardingPaymentService.js';
+import {
+  getSubscriptionState,
+  checkoutSubscriptionPlan,
+  verifyRazorpaySubscriptionPayment,
+} from './services/subscriptionService.js';
 import { scoreResume } from './atsScorer.js';
 import { MAX_PDF_BYTES } from './pdfExtractor.js';
 
@@ -117,6 +124,7 @@ export async function ensureBootstrapReady() {
   if (!bootstrapPromise) {
     bootstrapPromise = (async () => {
       getPool();
+      await runMigrations();
       await seedMissingData();
       await ensureSuperAdmin();
     })().catch((err) => {
@@ -849,6 +857,52 @@ export async function handleApiRequest(req, res, deps = {}) {
       const body = await readJsonBody(req);
       const weekly = await generateWeeklyReport(session.user.id, body);
       sendJson(res, 200, { ok: true, ...weekly });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'GET' && url === '/api/student/subscription') {
+    try {
+      const session = await requireAuth(req);
+      sendJson(res, 200, { ok: true, ...(await getSubscriptionState(session.user.id)) });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/student/subscription/checkout') {
+    try {
+      const session = await requireAuth(req);
+      const body = await readJsonBody(req);
+      const result = await checkoutSubscriptionPlan(session.user.id, body, deps.fetch);
+      sendJson(res, 200, { ok: true, ...result });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/student/subscription/verify') {
+    try {
+      const session = await requireAuth(req);
+      const body = await readJsonBody(req);
+      const result = await verifyRazorpaySubscriptionPayment(session.user.id, body);
+      sendJson(res, 200, { ok: true, ...result });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/student/study-guide') {
+    try {
+      const session = await requireAuth(req);
+      const body = await readJsonBody(req);
+      const result = await generateStudyGuideFromTests(session.user.id, body);
+      sendJson(res, 200, { ok: true, ...result });
     } catch (err) {
       handleRouteError(res, err);
     }

@@ -9,6 +9,7 @@ import {
   X,
   Building2,
   RefreshCw,
+  Crown,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.jsx';
 import { apiFetch } from '../services/apiClient.js';
@@ -51,6 +52,9 @@ export default function JobsPage() {
     appliedJobs,
     applyToJob,
     refreshStudentData,
+    jobApplyQuota,
+    planId,
+    openUpgradeModal,
   } = useApp();
 
   const prefRoles = studentDashboard?.profile?.preferredRoles || [];
@@ -58,6 +62,7 @@ export default function JobsPage() {
   const aimRole = studentDashboard?.aimProfile?.aimRole || prefRoles[0] || student.targetRole || '';
 
   const [activeTab, setActiveTab] = useState('recommended'); // 'recommended' | 'admin' | 'applied'
+  const [roleTypeFilter, setRoleTypeFilter] = useState('all'); // 'all' | 'internship' | 'fulltime'
   const [aiLoading, setAiLoading] = useState(false);
   const [recommendedJobs, setRecommendedJobs] = useState([]);
   const [statusReason, setStatusReason] = useState('');
@@ -119,13 +124,26 @@ export default function JobsPage() {
       await applyToJob(applyModalJob, applyNote);
       setApplyModalJob(null);
       setApplyNote('');
+    } catch (err) {
+      if (err?.status === 403 || err?.data?.jobLimitReached) {
+        setApplyModalJob(null);
+        openUpgradeModal('jobs_locked', 'pro_400');
+      }
     } finally {
       setApplying(false);
     }
   };
 
-  const adminPicks = batchJobsData?.adminPicks || [];
-  const sampleDemoJob = batchJobsData?.sampleJob || adminPicks.find((j) => j.source === 'demo') || null;
+  const matchesRoleType = (job) => {
+    if (roleTypeFilter === 'all') return true;
+    const text = `${job?.title || ''} ${job?.jobType || ''} ${job?.description || ''}`.toLowerCase();
+    const isIntern = /\bintern\b|\binternship\b/.test(text);
+    return roleTypeFilter === 'internship' ? isIntern : !isIntern;
+  };
+
+  const filteredRecommendedJobs = recommendedJobs.filter(matchesRoleType);
+  const adminPicks = (batchJobsData?.adminPicks || []).filter(matchesRoleType);
+  const sampleDemoJob = batchJobsData?.sampleJob || (batchJobsData?.adminPicks || []).find((j) => j.source === 'demo') || null;
 
   const renderJobCard = (job) => {
     if (!job) return null;
@@ -232,48 +250,90 @@ export default function JobsPage() {
   return (
     <div className="max-w-5xl mx-auto px-4 lg:px-6 py-5 space-y-4">
       {/* Header & Tabs */}
-      <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[12px] p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-base font-bold">Jobs</h1>
-          <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
-            Live AI-ranked openings matched to your aim role + curated admin picks
-          </p>
+      <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[12px] p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-base font-bold">Jobs &amp; Internships</h1>
+            <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
+              Live AI-ranked openings &amp; internships matched to your aim role + curated admin picks
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 bg-[#F3F5F8] dark:bg-[#252A30] p-1 rounded-[8px]">
+            <button
+              type="button"
+              onClick={() => setActiveTab('recommended')}
+              className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold cursor-pointer ${
+                activeTab === 'recommended'
+                  ? 'bg-white dark:bg-[#1B1F23] text-[#0A66C2] dark:text-[#378FE9] shadow-xs'
+                  : 'text-[#65676B] dark:text-[#9AA0A6]'
+              }`}
+            >
+              Recommended ({filteredRecommendedJobs.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('admin')}
+              className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold cursor-pointer ${
+                activeTab === 'admin'
+                  ? 'bg-white dark:bg-[#1B1F23] text-[#0A66C2] dark:text-[#378FE9] shadow-xs'
+                  : 'text-[#65676B] dark:text-[#9AA0A6]'
+              }`}
+            >
+              Admin picks ({adminPicks.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('applied')}
+              className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold cursor-pointer ${
+                activeTab === 'applied'
+                  ? 'bg-white dark:bg-[#1B1F23] text-[#057642] shadow-xs'
+                  : 'text-[#65676B] dark:text-[#9AA0A6]'
+              }`}
+            >
+              Applied ({Object.keys(appliedJobs).length})
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 bg-[#F3F5F8] dark:bg-[#252A30] p-1 rounded-[8px]">
-          <button
-            type="button"
-            onClick={() => setActiveTab('recommended')}
-            className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold cursor-pointer ${
-              activeTab === 'recommended'
-                ? 'bg-white dark:bg-[#1B1F23] text-[#0A66C2] dark:text-[#378FE9] shadow-xs'
-                : 'text-[#65676B] dark:text-[#9AA0A6]'
-            }`}
-          >
-            Recommended for you ({recommendedJobs.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('admin')}
-            className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold cursor-pointer ${
-              activeTab === 'admin'
-                ? 'bg-white dark:bg-[#1B1F23] text-[#0A66C2] dark:text-[#378FE9] shadow-xs'
-                : 'text-[#65676B] dark:text-[#9AA0A6]'
-            }`}
-          >
-            Admin picks ({adminPicks.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('applied')}
-            className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold cursor-pointer ${
-              activeTab === 'applied'
-                ? 'bg-white dark:bg-[#1B1F23] text-[#057642] shadow-xs'
-                : 'text-[#65676B] dark:text-[#9AA0A6]'
-            }`}
-          >
-            Applied ({Object.keys(appliedJobs).length})
-          </button>
+        {/* Monthly Application Quota + Internship Filter */}
+        <div className="pt-2.5 border-t border-[#E2E8F0] dark:border-[#2D3238] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: 'all', label: 'All Types' },
+              { id: 'internship', label: 'Internships' },
+              { id: 'fulltime', label: 'Full-time Roles' },
+            ].map((pill) => (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setRoleTypeFilter(pill.id)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer ${
+                  roleTypeFilter === pill.id
+                    ? 'bg-[#191919] text-white border-[#191919] dark:bg-[#E9ECEF] dark:text-[#191919]'
+                    : 'border-[#E0DFDC] dark:border-[#2D3238] text-[#65676B] dark:text-[#9AA0A6]'
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2.5 py-1 rounded-full bg-[#F3F5F8] dark:bg-[#252A30] text-[11px] font-semibold text-[#191919] dark:text-[#E9ECEF]">
+              Applications left this month: {jobApplyQuota?.remaining ?? 2}/{jobApplyQuota?.limit ?? 2}
+            </span>
+            {planId !== 'pro_400' && (
+              <button
+                type="button"
+                onClick={() => openUpgradeModal('jobs_locked', 'pro_400')}
+                className="px-3 py-1 rounded-full bg-[#0A66C2] hover:bg-[#004182] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Crown className="w-3 h-3 text-amber-300" />
+                <span>Unlock 25 Jobs &amp; Internships (₹400/mo)</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -333,11 +393,11 @@ export default function JobsPage() {
             </div>
           )}
 
-          {!aiLoading && recommendedJobs.length > 0 && (
+          {!aiLoading && filteredRecommendedJobs.length > 0 && (
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs text-[#65676B] dark:text-[#9AA0A6]">
                 <span className="font-semibold text-[#191919] dark:text-[#E9ECEF]">
-                  Live Matches ({recommendedJobs.length})
+                  Live Matches ({filteredRecommendedJobs.length})
                 </span>
                 <div className="flex items-center gap-3">
                   <span>
@@ -353,11 +413,11 @@ export default function JobsPage() {
                   </button>
                 </div>
               </div>
-              {recommendedJobs.map(renderJobCard)}
+              {filteredRecommendedJobs.map(renderJobCard)}
             </div>
           )}
 
-          {!aiLoading && recommendedJobs.length === 0 && sampleDemoJob && (
+          {!aiLoading && filteredRecommendedJobs.length === 0 && sampleDemoJob && (
             <div className="space-y-2">
               <div className="text-xs font-semibold text-[#65676B] dark:text-[#9AA0A6]">
                 Sample Job (try Apply)

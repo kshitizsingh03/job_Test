@@ -8,10 +8,16 @@ import {
   Loader2,
   ChevronDown,
   ChevronUp,
+  Crown,
 } from 'lucide-react';
 import { apiFetch } from '../../services/apiClient.js';
 
-export default function WeeklyProgressCard({ weeklyProgress, onUpdated }) {
+export default function WeeklyProgressCard({
+  weeklyProgress,
+  weeklyReportUnlocked = true,
+  onUpdated,
+  onUpgrade,
+}) {
   const [selectedWeek, setSelectedWeek] = useState(1);
   const [togglingId, setTogglingId] = useState(null);
   const [reportLoading, setReportLoading] = useState(false);
@@ -44,6 +50,10 @@ export default function WeeklyProgressCard({ weeklyProgress, onUpdated }) {
   };
 
   const handleGenerateReport = async () => {
+    if (!weeklyReportUnlocked) {
+      onUpgrade?.('weekly_report', 'growth_300');
+      return;
+    }
     setReportLoading(true);
     setError('');
     try {
@@ -54,7 +64,11 @@ export default function WeeklyProgressCard({ weeklyProgress, onUpdated }) {
       setShowHistory(true);
       await onUpdated?.();
     } catch (err) {
-      setError(err?.message || 'Could not generate weekly report.');
+      if (err?.status === 403 || err?.data?.upgradeRequired) {
+        onUpgrade?.('weekly_report', 'growth_300');
+      } else {
+        setError(err?.message || 'Could not generate weekly report.');
+      }
     } finally {
       setReportLoading(false);
     }
@@ -133,10 +147,16 @@ export default function WeeklyProgressCard({ weeklyProgress, onUpdated }) {
             >
               {reportLoading ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : !weeklyReportUnlocked ? (
+                <Crown className="w-3.5 h-3.5 text-amber-500" />
               ) : (
                 <FileBarChart2 className="w-3.5 h-3.5" />
               )}
-              <span>Generate Week {selectedWeek} Report</span>
+              <span>
+                {weeklyReportUnlocked
+                  ? `Generate Week ${selectedWeek} Report`
+                  : `Unlock Weekly Report (₹300/mo)`}
+              </span>
             </button>
           </div>
 
@@ -204,6 +224,14 @@ export default function WeeklyProgressCard({ weeklyProgress, onUpdated }) {
             <p className="text-[#191919] dark:text-[#E9ECEF] leading-relaxed">
               {reports[0].summaryText}
             </p>
+            {reports[0].testIncluded && typeof reports[0].testScore === 'number' && (
+              <div className="text-[11px] text-[#057642] font-medium">
+                Test Insights: {reports[0].testScore}%
+                {Array.isArray(reports[0].testWeakTopics) && reports[0].testWeakTopics.length > 0
+                  ? ` • Focus weak topics: ${reports[0].testWeakTopics.join(', ')}`
+                  : ''}
+              </div>
+            )}
             {(reports[0].focusNext || []).length > 0 && (
               <div className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
                 <strong>Focus next:</strong> {reports[0].focusNext.join(' | ')}

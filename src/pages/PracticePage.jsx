@@ -19,6 +19,8 @@ import {
   Award,
   Check,
   ChevronRight,
+  Crown,
+  Lock,
 } from 'lucide-react';
 import {
   PRACTICE_TRACKS,
@@ -210,6 +212,8 @@ export default function PracticePage() {
     addPracticeAttempt,
     addPlanActions,
     addToast,
+    entitlements,
+    openUpgradeModal,
   } = useApp();
 
   const [topTab, setTopTab] = useState('practice'); // 'practice' | 'history'
@@ -626,6 +630,105 @@ export default function PracticePage() {
             latestTest={studentDashboard?.latestTest}
             onStateUpdated={refreshStudentData}
           />
+
+          {/* Targeted Practice for Your Weak Points (₹300+ Growth & Pro) */}
+          {(() => {
+            const gapWeak = (studentDashboard?.gapReport?.missingSkills || []).map((m) => ({
+              topic: m.skill || m,
+              hint: m.howToLearn || m.whyMatters || 'Core skill gap for your dream role',
+              track: /sql|db|os|network|system|api|cloud|docker/i.test(String(m.skill || m))
+                ? 'cs'
+                : /aptitude|math|prob|quant/i.test(String(m.skill || m))
+                  ? 'aptitude'
+                  : 'coding',
+            }));
+            const testWeak = (studentDashboard?.latestTest?.weakTopics || []).map((t) => ({
+              topic: t,
+              hint: 'Flagged in your latest 10-MCQ Quick Test',
+              track: /sql|os|db|network|oop|system/i.test(String(t)) ? 'cs' : 'coding',
+            }));
+            const combinedWeak = [...testWeak, ...gapWeak].slice(0, 4);
+            const weakUnlocked = Boolean(entitlements?.weakPointPractice);
+
+            return (
+              <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[12px] p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold flex items-center gap-1.5">
+                      <Target className="w-4 h-4 text-amber-600" />
+                      <span>Practice for Your Weak Points</span>
+                    </h2>
+                    <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
+                      Targeted drills built from your dream-role gaps and test weak topics
+                    </p>
+                  </div>
+                  {!weakUnlocked && (
+                    <button
+                      type="button"
+                      onClick={() => openUpgradeModal('weak_point_practice', 'growth_300')}
+                      className="px-3 py-1.5 rounded-full bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Crown className="w-3.5 h-3.5 text-amber-300" />
+                      <span>Unlock in ₹300/mo</span>
+                    </button>
+                  )}
+                </div>
+
+                {!weakUnlocked ? (
+                  <div className="p-3.5 rounded-[8px] border border-dashed border-[#CBD5E1] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#16191D] flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-2 text-[#65676B] dark:text-[#9AA0A6]">
+                      <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+                      <span>
+                        {combinedWeak.length > 0
+                          ? `Detected weak points: ${combinedWeak.map((w) => w.topic).join(', ')}. Upgrade to Growth Plan (₹300/mo) to practice them.`
+                          : 'Upgrade to Growth Plan (₹300/mo) or JobReady Pro (₹400/mo) for targeted weak-point practice drills.'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openUpgradeModal('weak_point_practice', 'growth_300')}
+                      className="px-3 py-1.5 rounded-[6px] bg-[#0A66C2] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Upgrade Plan
+                    </button>
+                  </div>
+                ) : combinedWeak.length === 0 ? (
+                  <div className="p-3 rounded-[8px] bg-[#F8FAFC] dark:bg-[#16191D] text-xs text-[#65676B] dark:text-[#9AA0A6]">
+                    Take the Quick Role Readiness Test above or set your dream role on Home to populate personalized weak-point drills.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {combinedWeak.map((item, idx) => (
+                      <div
+                        key={`${item.topic}-${idx}`}
+                        className="p-3 rounded-[8px] border border-[#E2E8F0] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#16191D] flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#191919] dark:text-[#E9ECEF] truncate">
+                            {item.topic}
+                          </div>
+                          <div className="text-[11px] text-[#65676B] dark:text-[#9AA0A6] truncate">
+                            {item.hint}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedTrack(item.track);
+                            addToast(`Loaded ${item.track.toUpperCase()} drill for ${item.topic}`);
+                            startPractice();
+                          }}
+                          className="px-3 py-1.5 rounded-[6px] bg-[#0A66C2] hover:bg-[#004182] text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                        >
+                          Practice Drill
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           {/* Performance Metrics Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[10px] saas-card saas-card-interactive px-4 py-3 animate-fade-slide">

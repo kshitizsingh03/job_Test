@@ -15,18 +15,32 @@ import {
   CheckCheck,
   ArrowRight,
   LogOut,
+  Crown,
+  Bot,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.jsx';
 import { apiFetch } from '../services/apiClient.js';
 import WelcomeMentorModal from './student/WelcomeMentorModal.jsx';
+import PaywallModal from './resume/PaywallModal.jsx';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', icon: Home },
   { to: '/jobs', label: 'Jobs', icon: Briefcase },
   { to: '/resume', label: 'Resume', icon: FileText },
-  { to: '/messages', label: 'Messages', icon: MessageSquare },
   { to: '/practice', label: 'Practice', icon: Code2 },
+  { to: '/assistant', label: 'AI Assistant', icon: Bot },
+  { to: '/messages', label: 'Messages', icon: MessageSquare },
+  { to: '/upgrade', label: 'Upgrade', icon: Crown },
   { to: '/profile', label: 'Profile', icon: User },
+];
+
+const MOBILE_NAV_ITEMS = [
+  { to: '/', label: 'Home', icon: Home },
+  { to: '/jobs', label: 'Jobs', icon: Briefcase },
+  { to: '/resume', label: 'Resume', icon: FileText },
+  { to: '/practice', label: 'Practice', icon: Code2 },
+  { to: '/assistant', label: 'Assistant', icon: Bot },
+  { to: '/upgrade', label: 'Upgrade', icon: Crown },
 ];
 
 export default function BrandShell({ children }) {
@@ -47,6 +61,11 @@ export default function BrandShell({ children }) {
     authUser,
     studentDashboard,
     refreshStudentData,
+    subscription,
+    planId,
+    paywallState,
+    openUpgradeModal,
+    closeUpgradeModal,
   } = useApp();
 
   const [notifOpen, setNotifOpen] = useState(false);
@@ -194,6 +213,24 @@ export default function BrandShell({ children }) {
 
           {/* Top-right Controls */}
           <div className="flex items-center gap-2 sm:gap-3">
+            {/* Plan / Upgrade quick pill */}
+            <button
+              type="button"
+              onClick={() => (planId === 'pro_400' ? navigate('/upgrade') : openUpgradeModal('upgrade'))}
+              className={`px-2.5 sm:px-3 py-1.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                planId === 'pro_400'
+                  ? 'bg-[#057642]/12 text-[#057642] border border-[#057642]/30'
+                  : 'bg-gradient-to-r from-[#0A66C2] to-[#004182] text-white shadow-xs hover:opacity-95'
+              }`}
+            >
+              <Crown className="w-3.5 h-3.5 text-amber-300" />
+              <span>
+                {planId === 'free'
+                  ? 'Upgrade Plan'
+                  : `${subscription?.planName || 'Plan'} (₹${subscription?.priceInr || 0})`}
+              </span>
+            </button>
+
             {/* Mobile Presenter mode quick pill */}
             <button
               type="button"
@@ -317,7 +354,7 @@ export default function BrandShell({ children }) {
         aria-label="Mobile Navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white dark:bg-[#1B1F23] border-t border-[#E0DFDC] dark:border-[#2D3238] grid grid-cols-6 h-14"
       >
-        {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+        {MOBILE_NAV_ITEMS.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
             to={to}
@@ -393,6 +430,14 @@ export default function BrandShell({ children }) {
             // non-blocking
           }
         }}
+      />
+
+      {/* Global 3-Plan Upgrade Modal */}
+      <PaywallModal
+        open={paywallState?.open}
+        reason={paywallState?.reason}
+        defaultPlanId={paywallState?.defaultPlanId}
+        onClose={closeUpgradeModal}
       />
     </div>
   );

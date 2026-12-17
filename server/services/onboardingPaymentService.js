@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { newId, query, queryAll, queryOne, recordAuditLog } from '../db.js';
 import { ApiError } from '../lib/llm.js';
+import { activateSubscriptionOrderFromWebhook } from './subscriptionService.js';
 
 const RAZORPAY_API_BASE = 'https://api.razorpay.com/v1';
 
@@ -399,11 +400,25 @@ export async function handleRazorpayWebhook(rawBodyBuffer, signatureHeader) {
     payEntity?.notes?.onboarding_id ||
     qrEntity?.notes?.onboarding_id ||
     '';
+  const subscriptionOrderId =
+    plEntity?.notes?.subscription_order_id ||
+    payEntity?.notes?.subscription_order_id ||
+    qrEntity?.notes?.subscription_order_id ||
+    '';
   const paymentLinkId = plEntity?.id || '';
   const paymentId = String(payEntity?.id || plEntity?.payments?.[0]?.payment_id || 'razorpay_paid');
   const paidPaise = Number(
     payEntity?.amount ?? plEntity?.amount_paid ?? plEntity?.amount ?? qrEntity?.payments_amount_received ?? 0
   );
+
+  if (subscriptionOrderId) {
+    const subRes = await activateSubscriptionOrderFromWebhook({
+      orderId: subscriptionOrderId,
+      paymentId,
+      paidPaise,
+    });
+    if (subRes) return subRes;
+  }
 
   let record = null;
   if (onboardingId) {

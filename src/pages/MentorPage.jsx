@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Sparkles, Send, Loader2, Bot, User as UserIcon, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { Sparkles, Send, Loader2, Bot, User as UserIcon, CheckCircle2, AlertTriangle, Crown, Lock } from 'lucide-react';
 import { useApp } from '../context/AppContext.jsx';
 import { apiFetch } from '../services/apiClient.js';
 
@@ -11,9 +11,10 @@ const QUICK_PROMPTS = [
 ];
 
 export default function MentorPage() {
-  const { student, atsScore, studentDashboard, refreshStudentData } = useApp();
+  const { student, atsScore, studentDashboard, refreshStudentData, entitlements, openUpgradeModal } = useApp();
   const profile = studentDashboard?.profile || {};
   const projectReview = profile?.skillRoadmap?.projectReview || null;
+  const aiUnlocked = Boolean(entitlements?.aiAssistant);
 
   const [messages, setMessages] = useState([
     {
@@ -32,6 +33,10 @@ export default function MentorPage() {
   }, [messages, loading]);
 
   const sendToMentor = async (textOverride = null) => {
+    if (!aiUnlocked) {
+      openUpgradeModal('ai_assistant', 'pro_400');
+      return;
+    }
     const clean = String(textOverride ?? input).trim();
     if (!clean || loading) return;
 
@@ -60,6 +65,9 @@ export default function MentorPage() {
       ]);
       refreshStudentData();
     } catch (err) {
+      if (err?.status === 403 || err?.data?.upgradeRequired) {
+        openUpgradeModal('ai_assistant', 'pro_400');
+      }
       setError(err?.message || 'AI Mentor could not respond right now. Please try again.');
     } finally {
       setLoading(false);
@@ -105,6 +113,29 @@ export default function MentorPage() {
           )}
         </div>
       </div>
+
+      {/* Upgrade Banner when not on ₹400 JobReady Pro */}
+      {!aiUnlocked && (
+        <div className="bg-gradient-to-r from-[#0F172A] to-[#0A66C2] text-white rounded-[12px] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1 max-w-xl">
+            <div className="text-xs font-bold flex items-center gap-1.5">
+              <Lock className="w-3.5 h-3.5 text-amber-300" />
+              <span>AI Job-Ready Assistant is part of JobReady Pro (₹400/month)</span>
+            </div>
+            <p className="text-[11px] text-white/80">
+              Upgrade to ₹400/month for 1-on-1 AI coaching, unlimited resumes, test-based study guide, and 25 job &amp; internship applications.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openUpgradeModal('ai_assistant', 'pro_400')}
+            className="px-4 py-2 rounded-full bg-white text-[#0F172A] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Crown className="w-3.5 h-3.5 text-amber-500" />
+            <span>Upgrade to ₹400/mo</span>
+          </button>
+        </div>
+      )}
 
       {/* Quick Mentor Prompts */}
       <div className="flex flex-wrap gap-2">

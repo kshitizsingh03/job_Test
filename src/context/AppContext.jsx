@@ -136,6 +136,7 @@ export function AppProvider({ children }) {
   const [notifications, setNotifications] = useState([]);
   const [toasts, setToasts] = useState([]);
   const [practiceHistory, setPracticeHistory] = useState(INITIAL_PRACTICE_HISTORY);
+  const [paywallState, setPaywallState] = useState({ open: false, reason: 'upgrade', defaultPlanId: 'pro_400' });
 
   useEffect(() => {
     const root = document.documentElement;
@@ -628,7 +629,59 @@ export function AppProvider({ children }) {
     });
   }, []);
 
+  const openUpgradeModal = useCallback((reason = 'upgrade', defaultPlanId = null) => {
+    setPaywallState({
+      open: true,
+      reason,
+      defaultPlanId:
+        defaultPlanId ||
+        (reason === 'weak_point_practice' || reason === 'weekly_report' || reason === 'new_demands'
+          ? 'growth_300'
+          : 'pro_400'),
+    });
+  }, []);
+
+  const closeUpgradeModal = useCallback(() => {
+    setPaywallState((prev) => ({ ...prev, open: false }));
+  }, []);
+
+  const activateSubscription = useCallback(
+    async (receipt) => {
+      await refreshStudentData();
+      addToast(
+        `${receipt?.planName || 'Plan'} activated (₹${receipt?.amountInr || ''}/mo)!`,
+        { type: 'success' }
+      );
+    },
+    [addToast, refreshStudentData]
+  );
+
   const serverQuota = studentDashboard?.resumeQuota || null;
+  const subscription = studentDashboard?.subscription || {
+    planId: 'free',
+    planName: 'Free Starter',
+    priceInr: 0,
+    status: 'free',
+    entitlements: {
+      atsScoreDetection: true,
+      resumeGuide: true,
+      dreamRoleWeakPoints: true,
+      weakPointPractice: false,
+      weeklyReport: false,
+      newDemandsAndRoles: false,
+      testBasedWeeklyReport: false,
+      studyGuide: false,
+      bestProgramSuggestion: false,
+      aiAssistant: false,
+    },
+  };
+  const jobApplyQuota = studentDashboard?.jobApplyQuota || {
+    limit: 2,
+    used: 0,
+    remaining: 2,
+    planId: subscription.planId,
+    planName: subscription.planName,
+  };
   const isUnlimitedResumes = Boolean(
     serverQuota?.unlimited || authUser?.role === 'admin' || authUser?.role === 'super_admin'
   );
@@ -684,6 +737,14 @@ export function AppProvider({ children }) {
     resumesGenerated,
     freeResumesLeft,
     resumeQuota: serverQuota,
+    jobApplyQuota,
+    subscription,
+    planId: subscription.planId,
+    entitlements: subscription.entitlements || {},
+    paywallState,
+    openUpgradeModal,
+    closeUpgradeModal,
+    activateSubscription,
     isSubscribed: isUnlimitedResumes,
     incrementResumesGenerated,
     conversations,

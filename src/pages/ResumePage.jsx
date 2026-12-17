@@ -13,6 +13,9 @@ import {
   Sparkles,
   ArrowLeft,
   Eye,
+  BookOpen,
+  AlertTriangle,
+  Crown,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.jsx';
 import {
@@ -89,10 +92,14 @@ export default function ResumePage() {
     refreshStudentData,
     freeResumesLeft,
     resumeQuota,
+    subscription,
+    openUpgradeModal,
     incrementResumesGenerated,
     isSubscribed,
     addToast,
   } = useApp();
+
+  const [showResumeGuide, setShowResumeGuide] = useState(false);
 
   const [viewMode, setViewMode] = useState('landing'); // 'landing' | 'view' | 'build' | 'edit'
   const [showAiChanges, setShowAiChanges] = useState(false);
@@ -268,7 +275,8 @@ export default function ResumePage() {
     setErrorBanner('');
 
     if (!isSubscribed && freeResumesLeft <= 0) {
-      setErrorBanner("You've reached your resume limit. Please contact your program coordinator.");
+      setErrorBanner('You have reached your resume limit. Upgrade your plan to continue.');
+      openUpgradeModal('resume_limit');
       return;
     }
 
@@ -653,12 +661,19 @@ export default function ResumePage() {
   };
 
   const quotaLabel = isSubscribed
-    ? 'Unlimited (Admin)'
+    ? `Unlimited (${subscription?.planName || 'Pro'})`
     : resumeQuota?.tier === 'paid'
-      ? `${freeResumesLeft}/${resumeQuota.limit} left this month`
+      ? `${freeResumesLeft}/${resumeQuota.limit} left (${subscription?.planName || 'Monthly'})`
       : freeResumesLeft <= 0
-        ? 'Resume limit reached'
+        ? 'Free limit reached'
         : `${freeResumesLeft} free left`;
+
+  const dreamRole =
+    studentDashboard?.aimProfile?.aimRole ||
+    studentDashboard?.profile?.careerAim ||
+    intake?.target?.role ||
+    '';
+  const dreamWeakPoints = studentDashboard?.gapReport?.missingSkills || [];
 
   if (viewMode === 'landing') {
     return (
@@ -667,17 +682,44 @@ export default function ResumePage() {
           <div>
             <h1 className="text-xl font-bold tracking-tight">Resume Studio</h1>
             <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
-              Choose what you want to do — view your ATS resume, rewrite with AI, or edit details.
+              Choose what you want to do — view your ATS resume, rewrite with AI, or check how to build a high-scoring resume.
             </p>
           </div>
-          <span className="px-3 py-1 rounded-full bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] text-xs font-semibold text-[#191919] dark:text-[#E9ECEF]">
-            {quotaLabel}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="px-3 py-1 rounded-full bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] text-xs font-semibold text-[#191919] dark:text-[#E9ECEF]">
+              {quotaLabel}
+            </span>
+            {!isSubscribed && (
+              <button
+                type="button"
+                onClick={() => openUpgradeModal('resume_limit')}
+                className="px-3 py-1 rounded-full bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Crown className="w-3.5 h-3.5 text-amber-300" />
+                <span>Upgrade</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {!isSubscribed && freeResumesLeft <= 0 && (
-          <div className="p-3.5 rounded-[10px] border border-[#E2E8F0] dark:border-[#2D3238] bg-white dark:bg-[#1B1F23] text-xs text-[#65676B] dark:text-[#9AA0A6]">
-            You&apos;ve reached your resume limit. Please contact your program coordinator.
+          <div className="p-4 rounded-[12px] border border-[#0A66C2]/30 bg-[#0A66C2]/[0.05] flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div>
+              <div className="font-bold text-[#191919] dark:text-[#E9ECEF]">
+                You&apos;ve reached your current resume limit
+              </div>
+              <p className="text-[#65676B] dark:text-[#9AA0A6] mt-0.5">
+                Upgrade to ₹150/mo (10 resumes), ₹300/mo (30 resumes + weak-point practice), or ₹400/mo (Unlimited resumes).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => openUpgradeModal('resume_limit')}
+              className="px-4 py-2 rounded-full bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Crown className="w-3.5 h-3.5 text-amber-300" />
+              <span>View Upgrade Plans</span>
+            </button>
           </div>
         )}
 
@@ -745,6 +787,81 @@ export default function ResumePage() {
               {activeVersion ? 'Edit latest version →' : 'Edit draft details →'}
             </div>
           </button>
+        </div>
+
+        {/* How to Make a High-ATS Resume Guide + Dream-Role Weak Points */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[14px] p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-[#0A66C2]" />
+                <span>How to Make a High-ATS Resume</span>
+              </h2>
+              <span className="px-2 py-0.5 rounded-full bg-[#0A66C2]/10 text-[#0A66C2] text-[10px] font-semibold">
+                Step-by-step Guide
+              </span>
+            </div>
+            <ol className="space-y-2 text-xs text-[#191919] dark:text-[#E9ECEF] list-decimal list-inside">
+              <li>
+                <strong>Paste your target JD:</strong> Add keywords from the job description in Step 2 so ATS keyword match crosses 80%.
+              </li>
+              <li>
+                <strong>Use Action + Tech + Impact bullets:</strong> Write &ldquo;Built REST API in Node.js cutting latency by 35%&rdquo; instead of &ldquo;Worked on backend&rdquo;.
+              </li>
+              <li>
+                <strong>Keep 1-page length (180–520 words):</strong> Clean single-column layout without tables, photos, or graphics.
+              </li>
+              <li>
+                <strong>Add 2 real projects + GitHub links:</strong> Recruiters verify stack depth via live links and metrics.
+              </li>
+            </ol>
+          </div>
+
+          <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[14px] p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600" />
+                <span>
+                  Dream-Role Weak Points{dreamRole ? ` (${dreamRole})` : ''}
+                </span>
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowResumeGuide((v) => !v)}
+                className="text-[11px] font-semibold text-[#0A66C2] hover:underline cursor-pointer"
+              >
+                {showResumeGuide ? 'Hide tips' : 'Fix tips'}
+              </button>
+            </div>
+            {dreamWeakPoints.length === 0 ? (
+              <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
+                Generate your resume or set your dream role on Home to detect missing skills and weak points automatically.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {dreamWeakPoints.slice(0, 4).map((wp, idx) => (
+                  <div
+                    key={idx}
+                    className="p-2.5 rounded-[8px] bg-[#F8FAFC] dark:bg-[#16191D] border border-[#E2E8F0] dark:border-[#2D3238] text-xs"
+                  >
+                    <div className="font-semibold text-[#191919] dark:text-[#E9ECEF]">
+                      {wp.skill || wp}
+                    </div>
+                    {(wp.howToLearn || wp.whyMatters) && (
+                      <div className="text-[11px] text-[#65676B] dark:text-[#9AA0A6] mt-0.5">
+                        {wp.howToLearn || wp.whyMatters}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            {showResumeGuide && (
+              <div className="p-2.5 rounded-[8px] bg-amber-500/10 text-[11px] text-amber-900 dark:text-amber-200">
+                Tip: Add any weak-point skill you learn into Step 4 (Skills) and build 1 mini-project using it before re-running ATS optimization.
+              </div>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -989,6 +1106,7 @@ export default function ResumePage() {
                 cooldownSec={cooldownSec}
                 freeResumesLeft={freeResumesLeft}
                 isSubscribed={isSubscribed}
+                onOpenUpgrade={() => openUpgradeModal('resume_limit')}
               />
             )}
 

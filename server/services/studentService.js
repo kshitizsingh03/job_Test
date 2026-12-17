@@ -2,6 +2,10 @@ import crypto from 'node:crypto';
 import { newId, query, queryAll, queryOne } from '../db.js';
 import { ApiError, callLlm, getLlmConfig, parseLlmJsonSafely } from '../lib/llm.js';
 import { scoreResume } from '../atsScorer.js';
+import { getPlanForUser, INDUSTRY_DEMAND_UPDATES, resolveEffectivePlanId } from '../lib/plans.js';
+import { getResumeQuotaForUser, getJobApplyQuotaForUser } from './subscriptionService.js';
+
+export { getResumeQuotaForUser };
 
 function asJson(val, fallback = null) {
   if (val === null || val === undefined) return fallback;
@@ -41,73 +45,39 @@ async function getOrCreateProfileRow(userId) {
   return row;
 }
 
-/**
- * Computes role-based & paid-onboarding resume generation quota cleanly on the server.
- * - admin / super_admin: unlimited
- * - paid onboarded student: PAID_RESUME_MONTHLY_LIMIT (default 15/month)
- * - free student: 2 total
- */
-export async function getResumeQuotaForUser(user) {
-  if (!user) {
-    return { unlimited: false, limit: 2, used: 0, remaining: 2, tier: 'free', paidSlot: '' };
-  }
-  if (user.role === 'admin' || user.role === 'super_admin') {
-    return {
-      unlimited: true,
-      limit: null,
-      used: 0,
-      remaining: null,
-      tier: 'admin',
-      paidSlot: '',
-    };
-  }
-
-  const profile = await getOrCreateProfileRow(user.id);
-  const currentMonth = new Date().toISOString().slice(0, 7);
-  const isPaid = Boolean(user.linked_onboarding_id);
-  const monthlyCap = Math.max(1, Number(process.env.PAID_RESUME_MONTHLY_LIMIT || 15));
-
-  if (isPaid) {
-    const used =
-      profile?.resume_gen_month === currentMonth ? Number(profile?.resume_gen_count || 0) : 0;
-    return {
-      unlimited: false,
-      limit: monthlyCap,
-      used,
-      remaining: Math.max(0, monthlyCap - used),
-      tier: 'paid',
-      paidSlot: user.paid_onboarding_slot || '',
-    };
-  }
-
-  const freeLimit = 2;
-  const used = Number(profile?.resume_gen_count || 0);
-  return {
-    unlimited: false,
-    limit: freeLimit,
-    used,
-    remaining: Math.max(0, freeLimit - used),
-    tier: 'free',
-    paidSlot: '',
-  };
-}
-
 export async function assertResumeQuotaAvailable(user) {
   const quota = await getResumeQuotaForUser(user);
   if (quota.unlimited) return quota;
   if (quota.remaining <= 0) {
-    throw new ApiError(
-      403,
-      "You've reached your resume limit. Please contact your program coordinator.",
-      { limitReached: true, quota }
-    );
+    const msg =
+      quota.tier === 'free'
+        ? "You've used your 2 free resumes. Upgrade to ₹150/mo (10 resumes), ₹300/mo (30 resumes), or ₹400/mo (Unlimited)."
+        : `You've reached your ${quota.limit} monthly resumes on the ${quota.planName}. Upgrade to unlock more resumes.`;
+    throw new ApiError(403, msg, { limitReached: true, upgradeRequired: true, quota });
   }
   return quota;
 }
 
 export async function consumeResumeQuota(user) {
   const quota = await assertResumeQuotaAvailable(user);
-  if (quota.unlimited) return quota;
+  if (quota.unlimited) {
+    // Still track usage count for analytics without blocking unlimited users
+    if (user?.id) {
+      const currentMonth = new Date().toISOString().slice(0, 7);
+      const nextUsed = (quota.used || 0) + 1;
+      const nowIso = new Date().toISOString();
+      await query(
+        `INSERT INTO student_profiles (user_id, resume_gen_count, resume_gen_month, updated_at)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (user_id) DO UPDATE
+           SET resume_gen_count = EXCLUDED.resume_gen_count,
+               resume_gen_month = EXCLUDED.resume_gen_month,
+               updated_at = EXCLUDED.updated_at`,
+        [user.id, nextUsed, currentMonth, nowIso]
+      );
+    }
+    return quota;
+  }
 
   const currentMonth = new Date().toISOString().slice(0, 7);
   const nextUsed = quota.used + 1;
@@ -165,6 +135,10 @@ export async function getStudentDashboardState(userId) {
   const weeklyProgress = await getWeeklyProgressState(userId);
   const notifications = await listNotifications(userId);
   const resumeQuota = await getResumeQuotaForUser(user);
+  const jobApplyQuota = await getJobApplyQuotaForUser(user);
+  const activePlan = getPlanForUser(user);
+  const effectivePlanId = resolveEffectivePlanId(user);
+  const studyGuide = asJson(profile?.study_guide_json, null);
 
   const hasProfile = Boolean(intake?.personal?.name?.trim() && intake?.personal?.email?.trim());
   const hasResume = Boolean(resume?.summary?.trim());
@@ -225,6 +199,46 @@ export async function getStudentDashboardState(userId) {
     },
   ];
 
+  const resolvedGapReport = latestGapRow
+    ? (() => {
+        const parsedReport = asJson(latestGapRow.report_json, {});
+        const enrichedSf =
+          parsedReport?.skillFlowSuggestion?.recommended && !parsedReport?.skillFlowSuggestion?.courseTitle
+            ? recommendSkillFlowCourse({
+                aimRole: latestGapRow.aim_role,
+                missingSkills: parsedReport.missingSkills || [],
+                projectIdeas: parsedReport.missingExperienceOrProjects?.projectIdeas || [],
+                missingCertifications:
+                  parsedReport.missingExperienceOrProjects?.missingCertifications || [],
+                existingReason: parsedReport.skillFlowSuggestion?.reason || '',
+              })
+            : parsedReport?.skillFlowSuggestion || null;
+        return {
+          id: latestGapRow.id,
+          aimRole: latestGapRow.aim_role,
+          readinessScore: latestGapRow.readiness_score,
+          readinessExplanation: latestGapRow.readiness_explanation,
+          ...parsedReport,
+          ...(enrichedSf ? { skillFlowSuggestion: enrichedSf } : {}),
+          model: latestGapRow.model,
+          tokensUsed: latestGapRow.tokens_used,
+          createdAt: latestGapRow.created_at,
+        };
+      })()
+    : null;
+
+  const bestProgramSuggestion = recommendSkillFlowCourse({
+    aimRole: aimProfileRow?.aim_role || profile?.career_aim || 'Software Developer',
+    missingSkills:
+      resolvedGapReport?.missingSkills?.length > 0
+        ? resolvedGapReport.missingSkills
+        : asJson(latestAttempt?.weak_topics_json, []),
+    projectIdeas: resolvedGapReport?.missingExperienceOrProjects?.projectIdeas || [],
+    missingCertifications:
+      resolvedGapReport?.missingExperienceOrProjects?.missingCertifications || [],
+    existingReason: resolvedGapReport?.skillFlowSuggestion?.reason || '',
+  });
+
   return {
     user: {
       id: user.id,
@@ -234,7 +248,20 @@ export async function getStudentDashboardState(userId) {
       photoUrl: user.photo_url || '',
       paidOnboardingSlot: user.paid_onboarding_slot || '',
     },
+    subscription: {
+      planId: effectivePlanId,
+      planName: activePlan.name,
+      priceInr: activePlan.priceInr,
+      status: effectivePlanId === 'free' ? 'free' : 'active',
+      startedAt: user.subscription_started_at || null,
+      expiresAt: user.subscription_expires_at || null,
+      entitlements: activePlan.entitlements,
+    },
     resumeQuota,
+    jobApplyQuota,
+    industryDemands: INDUSTRY_DEMAND_UPDATES,
+    studyGuide,
+    bestProgramSuggestion,
     profile: {
       intake,
       resume,
@@ -283,33 +310,7 @@ export async function getStudentDashboardState(userId) {
           dailyRegenDate: '',
           dailyRegenCount: 0,
         },
-    gapReport: latestGapRow
-      ? (() => {
-          const parsedReport = asJson(latestGapRow.report_json, {});
-          const enrichedSf =
-            parsedReport?.skillFlowSuggestion?.recommended && !parsedReport?.skillFlowSuggestion?.courseTitle
-              ? recommendSkillFlowCourse({
-                  aimRole: latestGapRow.aim_role,
-                  missingSkills: parsedReport.missingSkills || [],
-                  projectIdeas: parsedReport.missingExperienceOrProjects?.projectIdeas || [],
-                  missingCertifications:
-                    parsedReport.missingExperienceOrProjects?.missingCertifications || [],
-                  existingReason: parsedReport.skillFlowSuggestion?.reason || '',
-                })
-              : parsedReport?.skillFlowSuggestion || null;
-          return {
-            id: latestGapRow.id,
-            aimRole: latestGapRow.aim_role,
-            readinessScore: latestGapRow.readiness_score,
-            readinessExplanation: latestGapRow.readiness_explanation,
-            ...parsedReport,
-            ...(enrichedSf ? { skillFlowSuggestion: enrichedSf } : {}),
-            model: latestGapRow.model,
-            tokensUsed: latestGapRow.tokens_used,
-            createdAt: latestGapRow.created_at,
-          };
-        })()
-      : null,
+    gapReport: resolvedGapReport,
     weeklyProgress,
     notifications,
     unreadNotificationCount: notifications.filter((n) => !n.readAt).length,
@@ -1276,6 +1277,16 @@ export async function submitQuickTest(userId, { roleKey, answers = {} }) {
  * and job preferences.
  */
 export async function askAiMentor(userId, { message = '', history = [] } = {}) {
+  const user = await queryOne('SELECT * FROM users WHERE id = $1', [userId]);
+  const plan = getPlanForUser(user);
+  if (!plan.entitlements.aiAssistant) {
+    throw new ApiError(
+      403,
+      'Your 1-on-1 AI Job-Ready Assistant is included in JobReady Pro (₹400/month). Upgrade to unlock personalized mentoring.',
+      { upgradeRequired: true, requiredPlan: 'pro_400' }
+    );
+  }
+
   const cleanMsg = String(message || '').trim();
   if (!cleanMsg) {
     throw new ApiError(400, 'Please enter a question for your AI Mentor.');
@@ -2145,6 +2156,16 @@ export async function toggleWeeklyGoalTask(userId, { goalId, completed }) {
  * Generates an honest Weekly Report grounded strictly in ticked vs skipped tasks from Postgres.
  */
 export async function generateWeeklyReport(userId, { weekNumber = 1 } = {}) {
+  const user = await queryOne('SELECT * FROM users WHERE id = $1', [userId]);
+  const plan = getPlanForUser(user);
+  if (!plan.entitlements.weeklyReport) {
+    throw new ApiError(
+      403,
+      'Weekly progress reports are unlocked in the ₹300/month Growth Plan and ₹400/month JobReady Pro plan.',
+      { upgradeRequired: true, requiredPlan: 'growth_300' }
+    );
+  }
+
   const wkNum = Math.min(4, Math.max(1, Number(weekNumber || 1)));
   const state = await getWeeklyProgressState(userId);
   const weekGoals = state.goals.filter((g) => g.weekNumber === wkNum);
@@ -2163,15 +2184,29 @@ export async function generateWeeklyReport(userId, { weekNumber = 1 } = {}) {
   const profile = await getOrCreateProfileRow(userId);
   const aimRole = profile?.career_aim || 'their target role';
 
+  const latestTest = plan.entitlements.testBasedWeeklyReport
+    ? await queryOne(
+        'SELECT role_label, score, total, weak_topics_json, created_at FROM test_attempts WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1',
+        [userId]
+      )
+    : null;
+  const testWeakTopics = latestTest ? asJson(latestTest.weak_topics_json, []) : [];
+
   let summaryText = `Week ${wkNum}: ${tasksDone} of ${tasksTotal} tasks completed (${progressPct}%).`;
-  let focusNext = skippedTasks.slice(0, 2);
+  if (latestTest) {
+    summaryText += ` Latest ${latestTest.role_label} test score: ${latestTest.score}%${testWeakTopics.length > 0 ? ` (focus topics: ${testWeakTopics.join(', ')})` : ''}.`;
+  }
+  let focusNext = [
+    ...testWeakTopics.slice(0, 2).map((t) => `Study & drill: ${t}`),
+    ...skippedTasks.slice(0, 2),
+  ].slice(0, 3);
   let tokensUsed = 0;
   let modelUsed = 'deterministic';
 
   try {
     const llmOut = await callLlm({
       systemPrompt: `You write a short, encouraging, strictly factual weekly progress summary for a student aiming for "${aimRole}".
-Use ONLY the doneTasks, skippedTasks, and exact numbers provided. NEVER invent tasks or achievements. Return ONLY JSON: { "summaryText": "2-3 crisp sentences citing completed & remaining tasks", "focusNext": ["1-2 concrete next focus items from skippedTasks or next step"] }`,
+Use ONLY the doneTasks, skippedTasks, testScore/testWeakTopics (if present), and exact numbers provided. NEVER invent tasks or achievements. Return ONLY JSON: { "summaryText": "2-3 crisp sentences citing completed, remaining tasks, and test weak topics if present", "focusNext": ["1-3 concrete next focus items from skippedTasks or testWeakTopics"] }`,
       userPrompt: JSON.stringify({
         weekNumber: wkNum,
         tasksDone,
@@ -2180,8 +2215,11 @@ Use ONLY the doneTasks, skippedTasks, and exact numbers provided. NEVER invent t
         streakDays: state.streakDays,
         doneTasks,
         skippedTasks,
+        latestTest: latestTest
+          ? { role: latestTest.role_label, scorePct: latestTest.score, weakTopics: testWeakTopics }
+          : null,
       }),
-      maxTokens: 320,
+      maxTokens: 360,
       temperature: 0.1,
       tier: 'cheap',
     });
@@ -2220,7 +2258,14 @@ Use ONLY the doneTasks, skippedTasks, and exact numbers provided. NEVER invent t
       progressPct,
       state.streakDays,
       summaryText,
-      JSON.stringify({ doneTasks, skippedTasks, focusNext }),
+      JSON.stringify({
+        doneTasks,
+        skippedTasks,
+        focusNext,
+        testIncluded: Boolean(latestTest),
+        testScore: latestTest ? latestTest.score : null,
+        testWeakTopics,
+      }),
       modelUsed,
       tokensUsed,
       nowIso,
@@ -2235,6 +2280,127 @@ Use ONLY the doneTasks, skippedTasks, and exact numbers provided. NEVER invent t
   });
 
   return getWeeklyProgressState(userId);
+}
+
+/**
+ * Generates a test-driven Weekly Study Guide ("what you want to study") + Best Program suggestion
+ * for JobReady Pro (₹400/month) students.
+ */
+export async function generateStudyGuideFromTests(userId, { studyTopic = '' } = {}) {
+  const user = await queryOne('SELECT * FROM users WHERE id = $1', [userId]);
+  const plan = getPlanForUser(user);
+  if (!plan.entitlements.studyGuide) {
+    throw new ApiError(
+      403,
+      'Test-based Weekly Study Guide & Best Program Recommendations are part of JobReady Pro (₹400/month).',
+      { upgradeRequired: true, requiredPlan: 'pro_400' }
+    );
+  }
+
+  const profile = await getOrCreateProfileRow(userId);
+  const aimRole = profile?.career_aim || 'Software Developer';
+  const latestTest = await queryOne(
+    'SELECT role_label, score, total, weak_topics_json, created_at FROM test_attempts WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1',
+    [userId]
+  );
+  const latestGapRow = await queryOne(
+    'SELECT * FROM gap_reports WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1',
+    [userId]
+  );
+  const parsedGap = asJson(latestGapRow?.report_json, {});
+  const weakTopics = latestTest ? asJson(latestTest.weak_topics_json, []) : [];
+  const gapMissing = (parsedGap?.missingSkills || []).map((m) => m.skill || m).filter(Boolean);
+  const cleanTopic = String(studyTopic || '').trim() || weakTopics[0] || gapMissing[0] || aimRole;
+
+  const bestProgram = recommendSkillFlowCourse({
+    aimRole,
+    missingSkills: parsedGap?.missingSkills || weakTopics,
+    projectIdeas: parsedGap?.missingExperienceOrProjects?.projectIdeas || [],
+    missingCertifications: parsedGap?.missingExperienceOrProjects?.missingCertifications || [],
+  });
+
+  let modules = [
+    {
+      day: 'Days 1–2',
+      topic: cleanTopic,
+      action: `Review core fundamentals of ${cleanTopic} and write 15 concise flash notes.`,
+      practice: 'Solve 5 targeted MCQs and 2 hands-on mini-exercises.',
+    },
+    {
+      day: 'Days 3–4',
+      topic: weakTopics[1] || gapMissing[0] || `${aimRole} Architecture`,
+      action: `Build a small real-world feature applying ${weakTopics[1] || gapMissing[0] || aimRole} concepts.`,
+      practice: 'Document trade-offs and edge cases in your README.',
+    },
+    {
+      day: 'Days 5–7',
+      topic: 'Timed Mock & Revision',
+      action: 'Retake the 10-MCQ Quick Test and run 1 timed coding/interview drill.',
+      practice: 'Verify weak topic accuracy crosses 80% before applying to drives.',
+    },
+  ];
+  let summary = `Personalized 7-day study guide focused on "${cleanTopic}"${latestTest ? ` based on your ${latestTest.score}% (${latestTest.role_label}) test` : ''}.`;
+  let modelUsed = 'deterministic';
+
+  try {
+    const llmOut = await callLlm({
+      systemPrompt: `Create a crisp, realistic 7-day study guide for a student aiming for "${aimRole}" who wants to study "${cleanTopic}".
+Return ONLY JSON:
+{
+  "summary": "1-2 sentences tying their test score/weak topics and chosen study topic together",
+  "modules": [
+    { "day": "Days 1–2", "topic": "...", "action": "concrete study task", "practice": "concrete drill" }
+  ]
+}`,
+      userPrompt: JSON.stringify({
+        aimRole,
+        studyTopic: cleanTopic,
+        latestTest: latestTest
+          ? { role: latestTest.role_label, score: latestTest.score, weakTopics }
+          : null,
+        missingSkills: gapMissing.slice(0, 5),
+      }),
+      maxTokens: 520,
+      temperature: 0.2,
+      tier: 'cheap',
+    });
+    const parsed = parseLlmJson(llmOut.text);
+    if (typeof parsed?.summary === 'string' && parsed.summary.trim()) {
+      summary = parsed.summary.trim();
+    }
+    if (Array.isArray(parsed?.modules) && parsed.modules.length > 0) {
+      modules = parsed.modules.slice(0, 4).map((m, idx) => ({
+        day: String(m?.day || `Phase ${idx + 1}`).trim(),
+        topic: String(m?.topic || cleanTopic).trim(),
+        action: String(m?.action || '').trim(),
+        practice: String(m?.practice || '').trim(),
+      }));
+    }
+    modelUsed = llmOut.model;
+  } catch {
+    // deterministic fallback already ready
+  }
+
+  const nowIso = new Date().toISOString();
+  const studyGuide = {
+    studyTopic: cleanTopic,
+    aimRole,
+    testScore: latestTest ? latestTest.score : null,
+    testRole: latestTest ? latestTest.role_label : null,
+    weakTopics,
+    summary,
+    modules,
+    bestProgram,
+    model: modelUsed,
+    generatedAt: nowIso,
+  };
+
+  await query(
+    'UPDATE student_profiles SET study_guide_json = $1::jsonb, updated_at = $2 WHERE user_id = $3',
+    [JSON.stringify(studyGuide), nowIso, userId]
+  );
+
+  return { studyGuide, bestProgram };
 }
 
 export async function createNotificationForUser(

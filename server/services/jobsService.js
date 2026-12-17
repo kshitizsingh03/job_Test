@@ -1,5 +1,6 @@
 import { newId, query, queryAll, queryOne } from '../db.js';
 import { ApiError, callLlm, parseLlmJsonSafely } from '../lib/llm.js';
+import { consumeJobApplyQuota } from './subscriptionService.js';
 
 const ADZUNA_TIMEOUT_MS = 15_000;
 const SEARCH_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours for real results
@@ -518,6 +519,17 @@ export async function applyToJobForStudent(
   }
 
   const appStatus = status === 'demo' || source === 'demo' ? 'demo' : 'applied';
+  const existingApp = await queryOne(
+    'SELECT id FROM job_applications WHERE user_id = $1 AND job_id = $2',
+    [userId, String(jobId)]
+  );
+  if (appStatus !== 'demo' && !existingApp) {
+    const user = await queryOne('SELECT * FROM users WHERE id = $1', [userId]);
+    if (user) {
+      await consumeJobApplyQuota(user);
+    }
+  }
+
   const now = new Date().toISOString();
   const id = newId();
 

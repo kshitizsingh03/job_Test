@@ -17,11 +17,14 @@ import {
   ArrowUpRight,
   Send,
   PlusCircle,
+  Crown,
 } from 'lucide-react';
 import { STORIES } from '../../data/mock.js';
 import { useApp } from '../context/AppContext.jsx';
 import GapReportCard from '../components/student/GapReportCard.jsx';
 import WeeklyProgressCard from '../components/student/WeeklyProgressCard.jsx';
+import IndustryDemandsCard from '../components/student/IndustryDemandsCard.jsx';
+import StudyGuideAndProgramCard from '../components/student/StudyGuideAndProgramCard.jsx';
 
 const FEED_CATEGORIES = ['All', 'Hiring', 'Resume', 'Interview', 'Skills'];
 
@@ -39,6 +42,10 @@ export default function HomePage() {
     presenterMode,
     setSelectedJobId,
     addToast,
+    subscription,
+    planId,
+    entitlements,
+    openUpgradeModal,
   } = useApp();
 
   const navigate = useNavigate();
@@ -272,7 +279,22 @@ export default function HomePage() {
         />
         <WeeklyProgressCard
           weeklyProgress={studentDashboard?.weeklyProgress}
+          weeklyReportUnlocked={Boolean(entitlements?.weeklyReport)}
           onUpdated={refreshStudentData}
+          onUpgrade={openUpgradeModal}
+        />
+        <IndustryDemandsCard
+          demands={studentDashboard?.industryDemands || []}
+          unlocked={Boolean(entitlements?.newDemandsAndRoles)}
+          onUpgrade={openUpgradeModal}
+        />
+        <StudyGuideAndProgramCard
+          studyGuide={studentDashboard?.studyGuide}
+          bestProgram={studentDashboard?.bestProgramSuggestion}
+          latestTest={studentDashboard?.latestTest}
+          unlocked={Boolean(entitlements?.studyGuide)}
+          onUpdated={refreshStudentData}
+          onUpgrade={openUpgradeModal}
         />
       </div>
 
@@ -820,6 +842,33 @@ export default function HomePage() {
 
         {/* Right Column on Desktop */}
         <aside className="lg:col-span-4 space-y-4">
+          {/* Plan / Upgrade Summary Card */}
+          <div className="bg-gradient-to-br from-[#0F172A] to-[#0A66C2] text-white rounded-[10px] p-4 space-y-2.5 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold">
+                <Crown className="w-4 h-4 text-amber-300" />
+                <span>{subscription?.planName || 'Free Starter'}</span>
+              </span>
+              {subscription?.priceInr > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-bold">
+                  ₹{subscription.priceInr}/mo
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-white/80 leading-relaxed">
+              {planId === 'pro_400'
+                ? 'Unlimited resumes, test study guide, 25 job & internship applications, and AI Job-Ready Assistant active.'
+                : 'Upgrade for 10/30/Unlimited resumes, weak-point practice, weekly reports, 25 jobs & AI Assistant.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => (planId === 'pro_400' ? navigate('/upgrade') : openUpgradeModal('upgrade'))}
+              className="w-full py-1.5 px-3 rounded-[8px] bg-white text-[#0F172A] hover:bg-white/90 text-xs font-bold cursor-pointer"
+            >
+              {planId === 'pro_400' ? 'Manage Plan' : 'Upgrade Plan (₹150 / ₹300 / ₹400)'}
+            </button>
+          </div>
+
           {/* Performance Card */}
           <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[10px] saas-card p-4">
             <div className="flex items-center justify-between">

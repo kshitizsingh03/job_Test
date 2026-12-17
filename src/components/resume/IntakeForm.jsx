@@ -210,6 +210,7 @@ export default function IntakeForm({
   cooldownSec,
   freeResumesLeft,
   isSubscribed,
+  onOpenUpgrade,
 }) {
   const [stepError, setStepError] = useState('');
   const [localUploadErr, setLocalUploadErr] = useState('');
@@ -988,8 +989,22 @@ export default function IntakeForm({
 
         {/* Missing Required Fields Checklist */}
         {outOfFreeCredits && (
-          <div className="p-3 rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#16191D] text-xs text-[#65676B] dark:text-[#9AA0A6]">
-            You&apos;ve reached your resume limit. Please contact your program coordinator.
+          <div className="p-3 rounded-[8px] border border-[#0A66C2]/30 bg-[#0A66C2]/[0.05] text-xs space-y-2">
+            <div className="font-semibold text-[#191919] dark:text-[#E9ECEF]">
+              Resume limit reached
+            </div>
+            <p className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
+              Upgrade to ₹150/mo (10 resumes), ₹300/mo (30 resumes + practice), or ₹400/mo (Unlimited resumes).
+            </p>
+            {onOpenUpgrade && (
+              <button
+                type="button"
+                onClick={onOpenUpgrade}
+                className="px-3 py-1.5 rounded-[6px] bg-[#0A66C2] hover:bg-[#004182] text-white text-[11px] font-semibold cursor-pointer"
+              >
+                Upgrade Plan
+              </button>
+            )}
           </div>
         )}
         {!allRequiredComplete && (

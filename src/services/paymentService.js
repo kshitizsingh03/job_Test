@@ -1,88 +1,163 @@
+import { apiFetch } from './apiClient.js';
+
 /**
  * Subscription & Payment Service
- * Structured cleanly around Razorpay's order -> checkout -> signature verification lifecycle
- * so real Razorpay keys/endpoints can be dropped in without refactoring UI components.
+ * Aligned with server/lib/plans.js (INR 150 / 300 / 400 per month).
  */
 
 export const SUBSCRIPTION_PLANS = [
   {
-    id: 'starter-monthly',
-    name: 'Starter Monthly',
-    priceInr: 299,
+    id: 'starter_150',
+    name: 'Starter Plan',
+    priceInr: 150,
     periodLabel: 'month',
-    tagline: 'Great for active placement season',
+    tagline: 'ATS resumes, resume making guide & dream-role weak points',
+    badge: 'Starter',
     bestValue: false,
+    resumeMonthlyLimit: 10,
+    jobApplyMonthlyLimit: 5,
     features: [
-      'Unlimited AI Resume Generations',
-      '2-pass ATS optimization & score card',
-      'Jobs feed & Easy Apply unlocked',
-      'Full Practice & AI Mentor access',
+      '10 resumes per month with AI optimization',
+      'Good ATS score detection & 100-pt breakdown',
+      'Step-by-step "How to Make a Resume" guide',
+      'Dream-role weak point analysis for your target role',
     ],
   },
   {
-    id: 'pro-quarterly',
-    name: 'Placement Pro',
-    priceInr: 499,
-    periodLabel: '3 months',
-    tagline: 'Save 44% across your entire campus drive',
+    id: 'growth_300',
+    name: 'Growth Plan',
+    priceInr: 300,
+    periodLabel: 'month',
+    tagline: 'Practice weak points, weekly reports & new job role updates',
+    badge: 'Popular',
+    bestValue: false,
+    resumeMonthlyLimit: 30,
+    jobApplyMonthlyLimit: 10,
+    features: [
+      '30 resumes per month with ATS optimization',
+      'Everything in ₹150 plan (ATS detection, guide & weak points)',
+      'Targeted practice drills for your weak points',
+      'Weekly progress report & 4-week tracker',
+      'Platform access: new industry demands & regular job role updates',
+    ],
+  },
+  {
+    id: 'pro_400',
+    name: 'JobReady Pro',
+    priceInr: 400,
+    periodLabel: 'month',
+    tagline: 'Unlimited resumes, test study guide, 25 jobs/internships & AI assistant',
+    badge: 'Best Value',
     bestValue: true,
+    resumeMonthlyLimit: null,
+    jobApplyMonthlyLimit: 25,
     features: [
-      'Everything in Starter Monthly',
-      'Unlimited JD-tailored resume versions',
-      'Priority job alerts & application tracker',
-      'AI mentor messages & mock interviews',
-    ],
-  },
-  {
-    id: 'annual-pass',
-    name: 'Career Annual',
-    priceInr: 1299,
-    periodLabel: 'year',
-    tagline: 'Full-year access from internships to FTE',
-    bestValue: false,
-    features: [
-      'Unlimited resumes for 12 months',
-      'All partner job drives & referrals',
-      'Unlimited coding & HR mock rounds',
-      'Dedicated placement readiness roadmap',
+      'Unlimited resume making & JD-tailored versions',
+      'Weekly report from your test + study guide on what to study',
+      'Chance to apply to 25 jobs & internships per month',
+      'Suggest best program tailored to your skill gaps',
+      '1-on-1 AI Assistant to make you real job-ready',
+      'New industry demands & regular job role updates',
     ],
   },
 ];
 
 export const RAZORPAY_CONFIG = {
-  // Replace with import.meta.env.VITE_RAZORPAY_KEY_ID when live
-  keyId: 'rzp_test_placeholder',
   currency: 'INR',
   brandName: 'JobReady by SkillFlow',
-  mode: 'mock', // 'mock' | 'razorpay'
 };
 
+function loadRazorpayCheckoutScript() {
+  if (typeof window === 'undefined') return Promise.resolve(false);
+  if (window.Razorpay) return Promise.resolve(true);
+
+  return new Promise((resolve) => {
+    const existing = document.querySelector('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(Boolean(window.Razorpay)));
+      existing.addEventListener('error', () => resolve(false));
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.async = true;
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
 /**
- * Initiates subscription checkout.
- * Swap `RAZORPAY_CONFIG.mode` to 'razorpay' and plug in backend order + verify routes when live.
+ * Initiates subscription checkout:
+ * - If server returns mode === 'razorpay' (RAZORPAY_KEY_ID & SECRET configured), opens live Razorpay Checkout
+ *   and verifies HMAC signature via POST /api/student/subscription/verify.
+ * - Otherwise activates directly in demo/instant mode via server.
  */
 export async function checkoutSubscription({ plan, customer }) {
-  if (!plan) throw new Error('Please choose a subscription plan.');
+  if (!plan?.id) throw new Error('Please choose a subscription plan.');
 
-  if (RAZORPAY_CONFIG.mode === 'razorpay' && typeof window !== 'undefined' && window.Razorpay) {
-    // Future live Razorpay integration path:
-    // 1. const order = await fetch('/api/payments/razorpay/order', { method: 'POST', body: JSON.stringify({ planId: plan.id }) }).then(r => r.json());
-    // 2. Open window.Razorpay({ key: RAZORPAY_CONFIG.keyId, amount: order.amount, order_id: order.id, ... })
-    // 3. Verify signature via POST /api/payments/razorpay/verify
-    throw new Error('Live Razorpay endpoint is not enabled yet.');
+  const data = await apiFetch('/api/student/subscription/checkout', {
+    method: 'POST',
+    body: JSON.stringify({ planId: plan.id }),
+  });
+
+  if (data.mode === 'razorpay' && data.order) {
+    const loaded = await loadRazorpayCheckoutScript();
+    if (!loaded || !window.Razorpay) {
+      throw new Error('Could not load Razorpay Checkout. Please check your internet connection.');
+    }
+
+    const order = data.order;
+    const verificationResult = await new Promise((resolve, reject) => {
+      const rzp = new window.Razorpay({
+        key: order.keyId,
+        amount: order.amount,
+        currency: order.currency || 'INR',
+        name: RAZORPAY_CONFIG.brandName,
+        description: order.description || `${plan.name} (₹${plan.priceInr}/month)`,
+        order_id: order.razorpayOrderId,
+        prefill: {
+          name: customer?.name || order.customer?.name || '',
+          email: customer?.email || order.customer?.email || '',
+          contact: customer?.phone || '',
+        },
+        theme: { color: '#0A66C2' },
+        handler: async (response) => {
+          try {
+            const verified = await apiFetch('/api/student/subscription/verify', {
+              method: 'POST',
+              body: JSON.stringify({
+                subscriptionOrderId: order.subscriptionOrderId,
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              }),
+            });
+            resolve(verified);
+          } catch (err) {
+            reject(err);
+          }
+        },
+        modal: {
+          ondismiss: () => reject(new Error('Payment cancelled.')),
+        },
+      });
+      rzp.on('payment.failed', (resp) => {
+        reject(new Error(resp?.error?.description || 'Payment failed. Please try again.'));
+      });
+      rzp.open();
+    });
+
+    return {
+      success: true,
+      ...verificationResult.receipt,
+      subscription: verificationResult.subscription,
+    };
   }
-
-  // Mock checkout delay to simulate payment confirmation
-  await new Promise((resolve) => setTimeout(resolve, 650));
 
   return {
     success: true,
-    paymentId: `mock_pay_${Date.now()}`,
-    orderId: `mock_order_${Date.now()}`,
-    planId: plan.id,
-    planName: plan.name,
-    amountInr: plan.priceInr,
-    customerEmail: customer?.email || '',
-    subscribedAt: new Date().toISOString(),
+    ...data.receipt,
+    subscription: data.subscription,
   };
 }

@@ -11,6 +11,8 @@ import ResumePage from './pages/ResumePage.jsx';
 import MessagesPage from './pages/MessagesPage.jsx';
 import PracticePage from './pages/PracticePage.jsx';
 import ProfilePage from './pages/ProfilePage.jsx';
+import MentorPage from './pages/MentorPage.jsx';
+import UpgradePage from './pages/UpgradePage.jsx';
 import AdminLoginPage from './pages/admin/AdminLoginPage.jsx';
 import AdminShell from './components/admin/AdminShell.jsx';
 import AdminHomePage from './pages/admin/AdminHomePage.jsx';
@@ -127,6 +129,9 @@ function AppRoutes() {
                 <Route path="/resume" element={<ResumePage />} />
                 <Route path="/messages" element={<MessagesPage />} />
                 <Route path="/practice" element={<PracticePage />} />
+                <Route path="/assistant" element={<MentorPage />} />
+                <Route path="/mentor" element={<MentorPage />} />
+                <Route path="/upgrade" element={<UpgradePage />} />
                 <Route path="/profile" element={<ProfilePage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>

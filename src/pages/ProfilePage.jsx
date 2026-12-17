@@ -8,10 +8,13 @@ import {
   CheckSquare,
   Square,
   ExternalLink,
+  Crown,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext.jsx';
 
 export default function ProfilePage() {
+  const navigate = useNavigate();
   const {
     student,
     setStudent,
@@ -21,6 +24,13 @@ export default function ProfilePage() {
     presenterMode,
     setPresenterMode,
     addToast,
+    subscription,
+    planId,
+    resumeQuota,
+    jobApplyQuota,
+    isSubscribed,
+    freeResumesLeft,
+    openUpgradeModal,
   } = useApp();
 
   const [newSkill, setNewSkill] = useState('');
@@ -113,6 +123,39 @@ export default function ProfilePage() {
               </a>
             ))}
           </div>
+        </div>
+      </div>
+
+      {/* Plan & Upgrade Card */}
+      <div className="bg-white dark:bg-[#1B1F23] border border-[#E0DFDC] dark:border-[#2D3238] rounded-[8px] p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Crown className="w-4 h-4 text-amber-500" />
+            <h2 className="text-sm font-semibold">
+              Current Plan: {subscription?.planName || 'Free Starter'}
+              {subscription?.priceInr > 0 ? ` (₹${subscription.priceInr}/mo)` : ''}
+            </h2>
+          </div>
+          <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
+            Resumes: {isSubscribed ? 'Unlimited' : `${freeResumesLeft}/${resumeQuota?.limit ?? 2} left`} •
+            Jobs &amp; Internships: {jobApplyQuota?.remaining ?? 2}/{jobApplyQuota?.limit ?? 2} left this month
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => navigate('/upgrade')}
+            className="px-4 py-2 rounded-full border border-[#E0DFDC] dark:border-[#2D3238] text-xs font-semibold hover:border-[#0A66C2] cursor-pointer"
+          >
+            Compare Plans
+          </button>
+          <button
+            type="button"
+            onClick={() => openUpgradeModal('upgrade')}
+            className="px-4 py-2 rounded-full bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-semibold cursor-pointer"
+          >
+            {planId === 'pro_400' ? 'Manage Plan' : 'Upgrade Plan'}
+          </button>
         </div>
       </div>
 
