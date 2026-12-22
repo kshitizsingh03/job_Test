@@ -4,6 +4,7 @@ import { apiFetch } from '../../services/apiClient.js';
 
 export default function AdminStudentsPage() {
   const [students, setStudents] = useState([]);
+  const [batches, setBatches] = useState([{ id: 'b1', name: 'Batch 1 - Nov' }, { id: 'b2', name: 'Batch 2 - Dec' }]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -17,8 +18,12 @@ export default function AdminStudentsPage() {
     setError('');
     try {
       const qs = new URLSearchParams({ search, batch, status }).toString();
-      const data = await apiFetch(`/api/admin/students?${qs}`);
+      const [data, batchRes] = await Promise.all([
+        apiFetch(`/api/admin/students?${qs}`),
+        apiFetch('/api/admin/batches').catch(() => null),
+      ]);
       setStudents(data.students || []);
+      if (batchRes?.batches?.length) setBatches(batchRes.batches);
     } catch (err) {
       setError(err?.message || 'Failed to load students.');
     } finally {
@@ -85,8 +90,9 @@ export default function AdminStudentsPage() {
             className="w-full px-3 py-2 text-xs rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
           >
             <option value="all">All Batches</option>
-            <option value="Batch 1 - Nov">Batch 1 - Nov</option>
-            <option value="Batch 2 - Dec">Batch 2 - Dec</option>
+            {batches.map((b) => (
+              <option key={b.id} value={b.name}>{b.name}</option>
+            ))}
           </select>
         </div>
         <div className="sm:col-span-3">
@@ -206,8 +212,9 @@ export default function AdminStudentsPage() {
                       onChange={(e) => handleBatchChange(selectedStudent.id, e.target.value)}
                       className="px-2 py-0.5 text-[11px] rounded border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315]"
                     >
-                      <option value="Batch 1 - Nov">Batch 1 - Nov</option>
-                      <option value="Batch 2 - Dec">Batch 2 - Dec</option>
+                      {batches.map((b) => (
+                        <option key={b.id} value={b.name}>{b.name}</option>
+                      ))}
                     </select>
                   </div>
                 )}

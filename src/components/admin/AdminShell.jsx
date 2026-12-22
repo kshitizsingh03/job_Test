@@ -15,12 +15,12 @@ import {
 import { useApp } from '../../context/AppContext.jsx';
 
 const ADMIN_NAV = [
-  { to: '/admin', label: 'Home', icon: LayoutDashboard, end: true },
+  { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/admin/students', label: 'Students', icon: Users },
   { to: '/admin/onboarding', label: 'Onboarding', icon: CreditCard },
   { to: '/admin/jobs', label: 'Jobs', icon: Briefcase },
   { to: '/admin/announcements', label: 'Announcements', icon: Megaphone },
-  { to: '/admin/settings', label: 'Settings', icon: Settings },
+  { to: '/admin/admins', label: 'Admins', icon: Settings },
 ];
 
 export default function AdminShell({ children }) {

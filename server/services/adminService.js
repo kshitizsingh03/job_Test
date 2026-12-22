@@ -191,7 +191,17 @@ export async function listStudentsForAdmin({ search = '', batch = 'all', status 
 }
 
 export async function updateStudentBatch(actor, studentId, batch) {
-  const cleanBatch = batch === 'Batch 2 - Dec' ? 'Batch 2 - Dec' : 'Batch 1 - Nov';
+  const cleanInput = String(batch || '').trim();
+  const batchRow = await queryOne(
+    `SELECT id, name FROM admin_batches
+     WHERE workspace_id = 'default' AND (id::text = $1 OR LOWER(name) = LOWER($1))
+     LIMIT 1`,
+    [cleanInput]
+  );
+  if (!batchRow) {
+    throw new ApiError(400, 'Selected batch does not exist.');
+  }
+  const cleanBatch = batchRow.name;
   const student = await queryOne("SELECT * FROM users WHERE id = $1 AND role = 'student'", [studentId]);
   if (!student) throw new ApiError(404, 'Student not found.');
 
@@ -202,10 +212,10 @@ export async function updateStudentBatch(actor, studentId, batch) {
     actorRole: actor.role,
     action: 'STUDENT_BATCH_UPDATED',
     target: student.email,
-    details: { previousBatch: student.batch, newBatch: cleanBatch },
+    details: { previousBatch: student.batch, newBatch: cleanBatch, batchId: batchRow.id },
   });
 
-  return { ok: true, id: studentId, batch: cleanBatch };
+  return { ok: true, id: studentId, batch: cleanBatch, batchId: batchRow.id };
 }
 
 export async function getStudentDetailForAdmin(studentId) {
@@ -786,7 +796,7 @@ export async function sendAdminAnnouncement(actor, { batch = 'all', title = '', 
   }
 
   let targets;
-  if (batch === 'Batch 1 - Nov' || batch === 'Batch 2 - Dec') {
+  if (batch && batch !== 'all') {
     targets = await queryAll(
       "SELECT id FROM users WHERE role = 'student' AND active = true AND batch = $1",
       [batch]
@@ -817,22 +827,34 @@ export async function sendAdminAnnouncement(actor, { batch = 'all', title = '', 
 }
 
 /**
- * More Services ("AI LMS Portal", "CRM", "AI Email Blast", "AI Chatbot"):
+ * More Services ("AI LMS Portal", "CRM", "AI Email Blast", "AI Chatbot") & Membership Enquiries:
  * Logs admin interest cleanly in Postgres without pretending the add-on is live.
  */
-export async function createServiceInterestRequest(actor, serviceName) {
+export async function createServiceInterestRequest(actor, serviceName, message = '') {
   const cleanName = String(serviceName || '').trim();
-  const allowed = new Set(['AI LMS Portal', 'CRM', 'AI Email Blast', 'AI Chatbot']);
+  const allowed = new Set([
+    'LMS',
+    'Job Ready',
+    'CRM',
+    'CMS',
+    'Custom software',
+    'Custom Software',
+    'AI LMS Portal',
+    'AI Email Blast',
+    'AI Chatbot',
+  ]);
   if (!allowed.has(cleanName)) {
     throw new ApiError(400, 'Unsupported service name.');
   }
+  const normalizedName = cleanName === 'Custom Software' ? 'Custom software' : cleanName;
+  const cleanMsg = String(message || '').trim().slice(0, 2000);
 
   const id = newId();
   const nowIso = new Date().toISOString();
   await query(
-    `INSERT INTO service_interest_requests (id, admin_user_id, admin_email, service_name, created_at)
-     VALUES ($1, $2, $3, $4, $5)`,
-    [id, actor.id, actor.email, cleanName, nowIso]
+    `INSERT INTO service_interest_requests (id, admin_user_id, admin_email, service_name, message, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [id, actor.id, actor.email, normalizedName, cleanMsg, nowIso]
   );
 
   await recordAuditLog({
@@ -840,11 +862,18 @@ export async function createServiceInterestRequest(actor, serviceName) {
     actorEmail: actor.email,
     actorRole: actor.role,
     action: 'SERVICE_INTEREST_REQUESTED',
-    target: cleanName,
-    details: { requestId: id },
+    target: normalizedName,
+    details: { requestId: id, hasMessage: Boolean(cleanMsg) },
   });
 
-  return { ok: true, id, serviceName: cleanName, adminEmail: actor.email, createdAt: nowIso };
+  return {
+    ok: true,
+    id,
+    serviceName: normalizedName,
+    adminEmail: actor.email,
+    message: cleanMsg,
+    createdAt: nowIso,
+  };
 }
 
 export async function listServiceInterestRequests() {
@@ -855,6 +884,7 @@ export async function listServiceInterestRequests() {
     id: r.id,
     adminEmail: r.admin_email,
     serviceName: r.service_name,
+    message: r.message || '',
     createdAt: r.created_at,
   }));
 }
@@ -908,5 +938,394 @@ export async function getAiUsageSummary() {
       errorMessage: r.error_message || '',
       createdAt: r.created_at,
     })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Job Ready Admin Dashboard Workspace (Batches, Membership Billing, 730d History)
+// ---------------------------------------------------------------------------
+
+export const WORKSPACE_PRODUCTS = ['LMS', 'Job Ready', 'CRM', 'CMS', 'Custom software'];
+const DEFAULT_WORKSPACE_ID = 'default';
+
+function toIstDate(ts) {
+  if (!ts) return null;
+  const d = ts instanceof Date ? ts : new Date(ts);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(d);
+}
+
+function shiftIstDate(todayIst, deltaDays) {
+  const d = new Date(`${todayIst}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().slice(0, 10);
+}
+
+function isSafeProductUrl(url) {
+  return typeof url === 'string' && (/^\/(?![/\\])/.test(url) || /^https:\/\//.test(url));
+}
+
+export async function getAdminBillingState(workspaceId = DEFAULT_WORKSPACE_ID) {
+  const billingRow = await queryOne(
+    'SELECT credit_paise FROM workspace_billing WHERE workspace_id = $1',
+    [workspaceId]
+  );
+
+  const productRows = await queryAll(
+    `SELECT product_name, product_url
+     FROM workspace_products
+     WHERE workspace_id = $1
+       AND status = 'active'
+       AND (expires_at IS NULL OR expires_at > NOW())`,
+    [workspaceId]
+  );
+
+  const activeSet = new Set();
+  const productLinks = {};
+  for (const row of productRows) {
+    if (WORKSPACE_PRODUCTS.includes(row.product_name)) {
+      activeSet.add(row.product_name);
+      if (row.product_name !== 'Job Ready' && isSafeProductUrl(row.product_url)) {
+        productLinks[row.product_name] = row.product_url;
+      }
+    }
+  }
+
+  return {
+    creditPaise: Number(billingRow?.credit_paise || 0),
+    activeProducts: WORKSPACE_PRODUCTS.filter((p) => activeSet.has(p)),
+    productLinks,
+  };
+}
+
+export async function assertWorkspaceProductAccess(
+  productName,
+  workspaceId = DEFAULT_WORKSPACE_ID
+) {
+  const billing = await getAdminBillingState(workspaceId);
+  if (!billing.activeProducts.includes(productName)) {
+    throw new ApiError(
+      403,
+      `${productName} is locked. An active ${productName} membership is required.`
+    );
+  }
+  return billing;
+}
+
+export async function syncAndListBatches(workspaceId = DEFAULT_WORKSPACE_ID) {
+  const studentBatchRows = await queryAll(
+    `SELECT DISTINCT TRIM(batch) AS batch_name
+     FROM users
+     WHERE role = 'student' AND TRIM(COALESCE(batch, '')) <> ''`
+  );
+
+  for (const row of studentBatchRows) {
+    const name = String(row.batch_name || '').trim();
+    if (!name) continue;
+    await query(
+      `INSERT INTO admin_batches (id, workspace_id, name, created_at)
+       VALUES ($1, $2, $3, now())
+       ON CONFLICT (workspace_id, LOWER(name)) DO NOTHING`,
+      [newId(), workspaceId, name]
+    );
+  }
+
+  const rows = await queryAll(
+    `SELECT id, name, created_at
+     FROM admin_batches
+     WHERE workspace_id = $1
+     ORDER BY created_at ASC, name ASC`,
+    [workspaceId]
+  );
+
+  return rows.map((r) => ({ id: r.id, name: r.name }));
+}
+
+export async function createAdminBatch(actor, rawName, workspaceId = DEFAULT_WORKSPACE_ID) {
+  const name = typeof rawName === 'string' ? rawName.trim() : '';
+  if (!name || name.length > 60 || /[\x00-\x1f]/.test(name)) {
+    throw new ApiError(400, 'Please enter a valid batch name (max 60 characters).');
+  }
+
+  const existing = await queryOne(
+    `SELECT id FROM admin_batches
+     WHERE workspace_id = $1 AND LOWER(name) = LOWER($2)
+     LIMIT 1`,
+    [workspaceId, name]
+  );
+  if (existing) {
+    throw new ApiError(409, 'This batch already exists.');
+  }
+
+  const id = newId();
+  const nowIso = new Date().toISOString();
+  await query(
+    `INSERT INTO admin_batches (id, workspace_id, name, created_by, created_at)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [id, workspaceId, name, actor.id, nowIso]
+  );
+
+  await recordAuditLog({
+    actorUserId: actor.id,
+    actorEmail: actor.email,
+    actorRole: actor.role,
+    action: 'BATCH_CREATED',
+    target: name,
+    details: { batchId: id, workspaceId },
+  });
+
+  return { id, name };
+}
+
+export async function submitAdminContactEnquiry(actor, { product, message }) {
+  const cleanProduct = String(product || '').trim();
+  const cleanMessage = typeof message === 'string' ? message.trim() : '';
+  if (!WORKSPACE_PRODUCTS.includes(cleanProduct) || !cleanMessage || cleanMessage.length > 2000) {
+    throw new ApiError(400, 'Please select a valid product and enter a message.');
+  }
+  return createServiceInterestRequest(actor, cleanProduct, cleanMessage);
+}
+
+export async function getJobReadyAdminSnapshot(adminUser) {
+  const today = toIstDate(new Date());
+  const billing = await getAdminBillingState(DEFAULT_WORKSPACE_ID);
+
+  const user = {
+    name: adminUser?.name || null,
+    email: adminUser?.email || '',
+    picture: adminUser?.photoUrl || null,
+    role: adminUser?.role || 'admin',
+  };
+
+  if (!billing.activeProducts.includes('Job Ready')) {
+    return {
+      user,
+      creditPaise: billing.creditPaise,
+      purchases: billing.activeProducts,
+      productLinks: billing.productLinks,
+      today,
+      batches: [],
+      students: [],
+      history: {},
+      stats: null,
+      trackerRows: [],
+      hasRealStudents: false,
+    };
+  }
+
+  const batches = await syncAndListBatches(DEFAULT_WORKSPACE_ID);
+  const fallbackBatchId = batches[0]?.id || 'default';
+  const batchIdByLowerName = new Map(batches.map((b) => [b.name.toLowerCase(), b.id]));
+
+  const [
+    userRows,
+    profileRows,
+    aimRows,
+    firstGapRows,
+    paidOnboardingRows,
+    paidSubRows,
+    activityRows,
+    testAttemptRows,
+    jobAppRows,
+    llmUsageRows,
+  ] = await Promise.all([
+    queryAll(
+      `SELECT id, name, email, batch, active, linked_onboarding_id,
+              subscription_status, subscription_started_at, last_active_at, created_at
+       FROM users
+       WHERE role = 'student' AND active = true
+       ORDER BY created_at DESC`
+    ),
+    queryAll('SELECT user_id, ats_score, career_aim, intake_json, resume_json FROM student_profiles'),
+    queryAll('SELECT user_id, aim_role, created_at FROM aim_profiles'),
+    queryAll(
+      `SELECT user_id, MIN(created_at) AS first_gap_at, MAX(readiness_score) AS readiness_score
+       FROM gap_reports
+       GROUP BY user_id`
+    ),
+    queryAll(
+      `SELECT linked_user_id, LOWER(student_email) AS student_email, paid_at
+       FROM onboarding_payments
+       WHERE status = 'paid' AND paid_at IS NOT NULL`
+    ),
+    queryAll(
+      `SELECT user_id, MIN(paid_at) AS first_sub_at
+       FROM subscription_orders
+       WHERE status = 'paid' AND paid_at IS NOT NULL
+       GROUP BY user_id`
+    ),
+    queryAll(
+      `SELECT activity_date::text AS activity_date, user_id, page_views
+       FROM student_daily_activity
+       WHERE activity_date >= $1::date`,
+      [shiftIstDate(today, -730)]
+    ),
+    queryAll(
+      `SELECT user_id, created_at
+       FROM test_attempts
+       WHERE created_at >= (NOW() - INTERVAL '731 days')`
+    ),
+    queryAll(
+      `SELECT user_id, created_at
+       FROM job_applications
+       WHERE created_at >= (NOW() - INTERVAL '731 days')`
+    ),
+    queryAll(
+      `SELECT user_id, created_at
+       FROM llm_usage_logs
+       WHERE user_id IS NOT NULL AND created_at >= (NOW() - INTERVAL '731 days')`
+    ),
+  ]);
+
+  const profileByUser = new Map(profileRows.map((p) => [p.user_id, p]));
+  const aimByUser = new Map(aimRows.map((a) => [a.user_id, a]));
+  const gapByUser = new Map(firstGapRows.map((g) => [g.user_id, g]));
+  const subByUser = new Map(paidSubRows.map((s) => [s.user_id, s]));
+
+  const onboardingByUser = new Map();
+  const onboardingByEmail = new Map();
+  for (const ob of paidOnboardingRows) {
+    if (ob.linked_user_id && !onboardingByUser.has(ob.linked_user_id)) {
+      onboardingByUser.set(ob.linked_user_id, ob.paid_at);
+    }
+    if (ob.student_email && !onboardingByEmail.has(ob.student_email)) {
+      onboardingByEmail.set(ob.student_email, ob.paid_at);
+    }
+  }
+
+  const studentBatchById = new Map();
+  const students = userRows.map((u) => {
+    const batchKey = String(u.batch || '').trim().toLowerCase();
+    const batchId = batchIdByLowerName.get(batchKey) || fallbackBatchId;
+    studentBatchById.set(u.id, batchId);
+
+    const profile = profileByUser.get(u.id);
+    const aim = aimByUser.get(u.id);
+    const gap = gapByUser.get(u.id);
+    const sub = subByUser.get(u.id);
+
+    const candidateEnrolDates = [
+      onboardingByUser.get(u.id),
+      onboardingByEmail.get(String(u.email || '').toLowerCase()),
+      sub?.first_sub_at,
+      u.subscription_status === 'active' ? u.subscription_started_at : null,
+      gap?.first_gap_at,
+    ]
+      .map((ts) => toIstDate(ts))
+      .filter(Boolean)
+      .sort();
+
+    const signedUp = toIstDate(u.created_at) || today;
+    const enrolled = candidateEnrolDates[0] || null;
+    const lastActive = toIstDate(u.last_active_at);
+
+    return {
+      id: u.id,
+      name: u.name || u.email.split('@')[0],
+      email: u.email,
+      batchId,
+      signedUp,
+      enrolled,
+      lastActive,
+      atsScore: typeof profile?.ats_score === 'number' ? profile.ats_score : null,
+      careerAim: aim?.aim_role || profile?.career_aim || '',
+      readinessScore: typeof gap?.readiness_score === 'number' ? Number(gap.readiness_score) : null,
+    };
+  });
+
+  const cutoffDate = shiftIstDate(today, -729);
+  const dayMapByBatch = new Map(batches.map((b) => [b.id, new Map()]));
+
+  const ensureDay = (batchId, date) => {
+    let batchMap = dayMapByBatch.get(batchId);
+    if (!batchMap) {
+      batchMap = new Map();
+      dayMapByBatch.set(batchId, batchMap);
+    }
+    let row = batchMap.get(date);
+    if (!row) {
+      row = { date, signups: 0, active: 0, views: 0, enrolments: 0 };
+      batchMap.set(date, row);
+    }
+    return row;
+  };
+
+  for (const s of students) {
+    if (s.signedUp >= cutoffDate && s.signedUp <= today) {
+      ensureDay(s.batchId, s.signedUp).signups += 1;
+    }
+    if (s.enrolled && s.enrolled >= cutoffDate && s.enrolled <= today) {
+      ensureDay(s.batchId, s.enrolled).enrolments += 1;
+    }
+  }
+
+  // Deduplicate active student per calendar day in Asia/Kolkata and aggregate views
+  const explicitViewsByDateUser = new Map();
+  const fallbackEventsByDateUser = new Map();
+
+  const recordActiveEvent = (date, userId, count = 1) => {
+    if (!date || date < cutoffDate || date > today || !studentBatchById.has(userId)) return;
+    const key = `${date}|${userId}`;
+    fallbackEventsByDateUser.set(key, (fallbackEventsByDateUser.get(key) || 0) + count);
+  };
+
+  for (const row of activityRows) {
+    const date = String(row.activity_date || '').slice(0, 10);
+    if (date < cutoffDate || date > today || !studentBatchById.has(row.user_id)) continue;
+    const key = `${date}|${row.user_id}`;
+    explicitViewsByDateUser.set(key, Math.max(1, Number(row.page_views || 1)));
+  }
+
+  for (const s of students) {
+    if (s.lastActive) recordActiveEvent(s.lastActive, s.id, 1);
+    recordActiveEvent(s.signedUp, s.id, 1);
+  }
+  for (const g of firstGapRows) {
+    recordActiveEvent(toIstDate(g.first_gap_at), g.user_id, 1);
+  }
+  for (const t of testAttemptRows) {
+    recordActiveEvent(toIstDate(t.created_at), t.user_id, 1);
+  }
+  for (const a of jobAppRows) {
+    recordActiveEvent(toIstDate(a.created_at), a.user_id, 1);
+  }
+  for (const l of llmUsageRows) {
+    recordActiveEvent(toIstDate(l.created_at), l.user_id, 1);
+  }
+
+  const allActiveKeys = new Set([
+    ...explicitViewsByDateUser.keys(),
+    ...fallbackEventsByDateUser.keys(),
+  ]);
+
+  for (const key of allActiveKeys) {
+    const [date, userId] = key.split('|');
+    const batchId = studentBatchById.get(userId);
+    if (!batchId) continue;
+    const dayRow = ensureDay(batchId, date);
+    dayRow.active += 1;
+    dayRow.views += explicitViewsByDateUser.get(key) ?? fallbackEventsByDateUser.get(key) ?? 1;
+  }
+
+  const history = {};
+  for (const b of batches) {
+    const batchMap = dayMapByBatch.get(b.id) || new Map();
+    history[b.id] = Array.from(batchMap.values()).sort((a, bRow) =>
+      a.date.localeCompare(bRow.date)
+    );
+  }
+
+  const legacySummary = await getAdminDashboardSummary();
+
+  return {
+    user,
+    creditPaise: billing.creditPaise,
+    purchases: billing.activeProducts,
+    productLinks: billing.productLinks,
+    today,
+    batches,
+    students,
+    history,
+    ...legacySummary,
   };
 }

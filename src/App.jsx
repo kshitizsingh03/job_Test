@@ -16,11 +16,26 @@ import UpgradePage from './pages/UpgradePage.jsx';
 import AdminLoginPage from './pages/admin/AdminLoginPage.jsx';
 import AdminShell from './components/admin/AdminShell.jsx';
 import AdminHomePage from './pages/admin/AdminHomePage.jsx';
-import AdminStudentsPage from './pages/admin/AdminStudentsPage.jsx';
 import AdminOnboardingPage from './pages/admin/AdminOnboardingPage.jsx';
 import AdminJobsPage from './pages/admin/AdminJobsPage.jsx';
 import AdminPostersPage from './pages/admin/AdminPostersPage.jsx';
 import AdminSettingsPage from './pages/admin/AdminSettingsPage.jsx';
+
+function AdminWorkspaceGuard({ children }) {
+  const { authUser, authLoading } = useApp();
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-xs text-[#65676B]">
+        <Loader2 className="w-4 h-4 animate-spin mr-2" />
+        Checking admin session...
+      </div>
+    );
+  }
+  if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'super_admin')) {
+    return <Navigate to="/admin/login" replace />;
+  }
+  return children;
+}
 
 function AdminGuard({ children }) {
   const { authUser, authLoading } = useApp();
@@ -58,17 +73,17 @@ function AppRoutes() {
       <Route
         path="/admin"
         element={
-          <AdminGuard>
-            <AdminHomePage />
-          </AdminGuard>
+          <AdminWorkspaceGuard>
+            <AdminHomePage initialPage="Home" />
+          </AdminWorkspaceGuard>
         }
       />
       <Route
         path="/admin/students"
         element={
-          <AdminGuard>
-            <AdminStudentsPage />
-          </AdminGuard>
+          <AdminWorkspaceGuard>
+            <AdminHomePage initialPage="Users" />
+          </AdminWorkspaceGuard>
         }
       />
       <Route
@@ -105,6 +120,14 @@ function AppRoutes() {
       />
       <Route
         path="/admin/settings"
+        element={
+          <AdminWorkspaceGuard>
+            <AdminHomePage initialPage="Settings" />
+          </AdminWorkspaceGuard>
+        }
+      />
+      <Route
+        path="/admin/admins"
         element={
           <AdminGuard>
             <AdminSettingsPage />

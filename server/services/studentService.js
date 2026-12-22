@@ -98,9 +98,42 @@ export async function consumeResumeQuota(user) {
   };
 }
 
+function getIstDateString(date = new Date()) {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(date);
+}
+
+/**
+ * Records daily student activity & view count in Asia/Kolkata without blocking student requests.
+ */
+export async function recordStudentDailyActivity(userId, viewsDelta = 1) {
+  if (!userId) return;
+  try {
+    const todayIst = getIstDateString();
+    const nowIso = new Date().toISOString();
+    await query(
+      `INSERT INTO student_daily_activity (activity_date, user_id, page_views, last_seen_at)
+       VALUES ($1::date, $2, $3, $4)
+       ON CONFLICT (activity_date, user_id) DO UPDATE
+         SET page_views = student_daily_activity.page_views + EXCLUDED.page_views,
+             last_seen_at = EXCLUDED.last_seen_at`,
+      [todayIst, userId, Math.max(1, Number(viewsDelta) || 1), nowIso]
+    );
+    await query(
+      "UPDATE users SET last_active_at = $1 WHERE id = $2 AND role = 'student'",
+      [nowIso, userId]
+    );
+  } catch {
+    // Non-blocking telemetry
+  }
+}
+
 export async function getStudentDashboardState(userId) {
   const user = await queryOne('SELECT * FROM users WHERE id = $1', [userId]);
   if (!user) throw new ApiError(404, 'Student account not found.');
+
+  if (user.role === 'student') {
+    await recordStudentDailyActivity(userId, 1);
+  }
 
   const profile = await getOrCreateProfileRow(userId);
   const intake = asJson(profile?.intake_json, null);

@@ -62,6 +62,11 @@ import {
 } from './services/jobsService.js';
 import {
   getAdminDashboardSummary,
+  getJobReadyAdminSnapshot,
+  assertWorkspaceProductAccess,
+  syncAndListBatches,
+  createAdminBatch,
+  submitAdminContactEnquiry,
   listStudentsForAdmin,
   getStudentDetailForAdmin,
   updateStudentBatch,
@@ -283,13 +288,44 @@ function getClientUserKey(req, bodyUserId) {
 }
 
 export function getPublicBaseUrl(req) {
-  const envBase = (process.env.BASE_URL || '').trim().replace(/\/+$/, '');
-  if (envBase) return envBase;
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost:5173').trim();
   const proto =
     req.headers['x-forwarded-proto']?.split(',')[0]?.trim() ||
     (req.socket?.encrypted ? 'https' : 'http');
-  const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:5173';
+  if (/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)) {
+    return `${proto}://${host}`;
+  }
+  const envBase = (process.env.BASE_URL || '').trim().replace(/\/+$/, '');
+  if (envBase) return envBase;
   return `${proto}://${host}`;
+}
+
+function assertSameOriginRequest(req) {
+  const originHeader = String(req.headers?.origin || '').trim();
+  if (!originHeader) return;
+  let parsedOrigin;
+  try {
+    parsedOrigin = new URL(originHeader).origin;
+  } catch {
+    throw new ApiError(403, 'Invalid request origin.');
+  }
+  const requestHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').trim();
+  const proto =
+    req.headers['x-forwarded-proto']?.split(',')[0]?.trim() ||
+    (req.socket?.encrypted ? 'https' : 'http');
+  const allowedOrigins = new Set();
+  if (requestHost) allowedOrigins.add(`${proto}://${requestHost}`);
+  const envBase = (process.env.BASE_URL || '').trim();
+  if (envBase) {
+    try {
+      allowedOrigins.add(new URL(envBase).origin);
+    } catch {
+      // ignore invalid BASE_URL
+    }
+  }
+  if (allowedOrigins.size > 0 && !allowedOrigins.has(parsedOrigin)) {
+    throw new ApiError(403, 'Cross-origin request denied.');
+  }
 }
 
 async function checkLlmReachable(customFetch = null) {
@@ -1046,8 +1082,50 @@ export async function handleApiRequest(req, res, deps = {}) {
   // -------------------------------------------------------------------------
   if (req.method === 'GET' && url === '/api/admin/dashboard') {
     try {
+      const session = await requireRole(req, ['admin', 'super_admin']);
+      sendJson(res, 200, { ok: true, ...(await getJobReadyAdminSnapshot(session.user)) });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'GET' && url === '/api/admin/batches') {
+    try {
       await requireRole(req, ['admin', 'super_admin']);
-      sendJson(res, 200, { ok: true, ...(await getAdminDashboardSummary()) });
+      await assertWorkspaceProductAccess('Job Ready');
+      sendJson(res, 200, { ok: true, batches: await syncAndListBatches() });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/admin/batches') {
+    try {
+      assertSameOriginRequest(req);
+      const session = await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
+      const body = await readJsonBody(req);
+      await createAdminBatch(session.user, body?.name);
+      sendJson(res, 200, { ok: true, ...(await getJobReadyAdminSnapshot(session.user)) });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/admin/contact') {
+    try {
+      assertSameOriginRequest(req);
+      const session = await requireRole(req, ['admin', 'super_admin']);
+      const body = await readJsonBody(req);
+      await submitAdminContactEnquiry(session.user, {
+        product: body?.product,
+        message: body?.message,
+      });
+      res.statusCode = 204;
+      res.end();
     } catch (err) {
       handleRouteError(res, err);
     }
@@ -1056,7 +1134,9 @@ export async function handleApiRequest(req, res, deps = {}) {
 
   if (req.method === 'POST' && url === '/api/admin/announcements') {
     try {
+      assertSameOriginRequest(req);
       const session = await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
       const body = await readJsonBody(req);
       const result = await sendAdminAnnouncement(session.user, body);
       sendJson(res, 201, result);
@@ -1070,6 +1150,7 @@ export async function handleApiRequest(req, res, deps = {}) {
   if (req.method === 'GET' && url === '/api/admin/onboardings') {
     try {
       await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
       const data = await listOnboardingPayments({
         search: parsedUrl.searchParams.get('search') || '',
         slot: parsedUrl.searchParams.get('slot') || 'all',
@@ -1084,7 +1165,9 @@ export async function handleApiRequest(req, res, deps = {}) {
 
   if (req.method === 'POST' && url === '/api/admin/onboardings') {
     try {
+      assertSameOriginRequest(req);
       const session = await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
       const body = await readJsonBody(req);
       const onboarding = await createOnboardingPayment(session.user, body, deps.fetch);
       sendJson(res, 201, { ok: true, onboarding });
@@ -1096,7 +1179,9 @@ export async function handleApiRequest(req, res, deps = {}) {
 
   if (req.method === 'POST' && url.startsWith('/api/admin/onboardings/') && url.endsWith('/regenerate')) {
     try {
+      assertSameOriginRequest(req);
       const session = await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
       const id = decodeURIComponent(
         url.slice('/api/admin/onboardings/'.length, -'/regenerate'.length)
       );
@@ -1110,7 +1195,9 @@ export async function handleApiRequest(req, res, deps = {}) {
 
   if (req.method === 'POST' && url.startsWith('/api/admin/onboardings/') && url.endsWith('/cancel')) {
     try {
+      assertSameOriginRequest(req);
       const session = await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
       const id = decodeURIComponent(
         url.slice('/api/admin/onboardings/'.length, -'/cancel'.length)
       );
@@ -1124,7 +1211,9 @@ export async function handleApiRequest(req, res, deps = {}) {
 
   if (req.method === 'POST' && url.startsWith('/api/admin/onboardings/') && url.endsWith('/mark-paid')) {
     try {
+      assertSameOriginRequest(req);
       const session = await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
       const id = decodeURIComponent(
         url.slice('/api/admin/onboardings/'.length, -'/mark-paid'.length)
       );
@@ -1140,9 +1229,10 @@ export async function handleApiRequest(req, res, deps = {}) {
   // Admin: More Services Interest Requests & Super Admin AI Usage Panel
   if (req.method === 'POST' && url === '/api/admin/services/interest') {
     try {
+      assertSameOriginRequest(req);
       const session = await requireRole(req, ['admin', 'super_admin']);
       const body = await readJsonBody(req);
-      const result = await createServiceInterestRequest(session.user, body?.serviceName);
+      const result = await createServiceInterestRequest(session.user, body?.serviceName, body?.message);
       sendJson(res, 201, result);
     } catch (err) {
       handleRouteError(res, err);
@@ -1173,6 +1263,7 @@ export async function handleApiRequest(req, res, deps = {}) {
   if (req.method === 'GET' && url === '/api/admin/students') {
     try {
       await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
       const students = await listStudentsForAdmin({
         search: parsedUrl.searchParams.get('search') || '',
         batch: parsedUrl.searchParams.get('batch') || 'all',
@@ -1188,6 +1279,7 @@ export async function handleApiRequest(req, res, deps = {}) {
   if (req.method === 'GET' && url === '/api/admin/students/export') {
     try {
       await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
       const csv = await exportStudentsCsv();
       res.statusCode = 200;
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -1201,7 +1293,9 @@ export async function handleApiRequest(req, res, deps = {}) {
 
   if (req.method === 'PUT' && url.startsWith('/api/admin/students/') && url.endsWith('/batch')) {
     try {
+      assertSameOriginRequest(req);
       const session = await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
       const studentId = decodeURIComponent(
         url.slice('/api/admin/students/'.length, -'/batch'.length)
       );
@@ -1216,6 +1310,7 @@ export async function handleApiRequest(req, res, deps = {}) {
   if (req.method === 'GET' && url.startsWith('/api/admin/students/')) {
     try {
       await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
       const studentId = decodeURIComponent(url.slice('/api/admin/students/'.length));
       sendJson(res, 200, { ok: true, student: await getStudentDetailForAdmin(studentId) });
     } catch (err) {
@@ -1227,6 +1322,7 @@ export async function handleApiRequest(req, res, deps = {}) {
   if (req.method === 'GET' && url === '/api/admin/jobs') {
     try {
       await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
       sendJson(res, 200, { ok: true, jobs: await listAdminJobs() });
     } catch (err) {
       handleRouteError(res, err);
@@ -1236,7 +1332,9 @@ export async function handleApiRequest(req, res, deps = {}) {
 
   if (req.method === 'POST' && url === '/api/admin/jobs') {
     try {
+      assertSameOriginRequest(req);
       const session = await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
       const body = await readJsonBody(req);
       const job = await createAdminJob(session.user, body);
       sendJson(res, 201, { ok: true, job });
@@ -1248,7 +1346,9 @@ export async function handleApiRequest(req, res, deps = {}) {
 
   if (req.method === 'PUT' && url.startsWith('/api/admin/jobs/')) {
     try {
+      assertSameOriginRequest(req);
       const session = await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
       const jobId = decodeURIComponent(url.slice('/api/admin/jobs/'.length));
       const body = await readJsonBody(req);
       const job = await updateAdminJob(session.user, jobId, body);
@@ -1261,7 +1361,9 @@ export async function handleApiRequest(req, res, deps = {}) {
 
   if (req.method === 'DELETE' && url.startsWith('/api/admin/jobs/')) {
     try {
+      assertSameOriginRequest(req);
       const session = await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
       const jobId = decodeURIComponent(url.slice('/api/admin/jobs/'.length));
       sendJson(res, 200, await deleteAdminJob(session.user, jobId));
     } catch (err) {
@@ -1276,6 +1378,7 @@ export async function handleApiRequest(req, res, deps = {}) {
   if (req.method === 'GET' && url === '/api/admin/posters') {
     try {
       await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
       sendJson(res, 200, { ok: true, posters: await listPosters() });
     } catch (err) {
       handleRouteError(res, err);
@@ -1285,7 +1388,9 @@ export async function handleApiRequest(req, res, deps = {}) {
 
   if (req.method === 'POST' && url === '/api/admin/posters') {
     try {
+      assertSameOriginRequest(req);
       const session = await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
       const body = await readJsonBody(req);
       const poster = await createPoster(session.user, body);
       sendJson(res, 201, { ok: true, poster });
@@ -1297,7 +1402,9 @@ export async function handleApiRequest(req, res, deps = {}) {
 
   if (req.method === 'PUT' && url.startsWith('/api/admin/posters/')) {
     try {
+      assertSameOriginRequest(req);
       const session = await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
       const posterId = decodeURIComponent(url.slice('/api/admin/posters/'.length));
       const body = await readJsonBody(req);
       const poster = await updatePoster(session.user, posterId, body);
@@ -1310,7 +1417,9 @@ export async function handleApiRequest(req, res, deps = {}) {
 
   if (req.method === 'DELETE' && url.startsWith('/api/admin/posters/')) {
     try {
+      assertSameOriginRequest(req);
       const session = await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
       const posterId = decodeURIComponent(url.slice('/api/admin/posters/'.length));
       sendJson(res, 200, await deletePoster(session.user, posterId));
     } catch (err) {
