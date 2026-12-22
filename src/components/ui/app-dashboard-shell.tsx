@@ -9,7 +9,7 @@ import {
 } from "react";
 import {
   House,
-  Blocks,
+  Package,
   Crown,
   BookOpen,
   Users,
@@ -34,24 +34,18 @@ import {
   Layers,
   ChartSpline,
   LockKeyhole,
-  Mail,
   Search,
   Check,
   Download,
   BriefcaseBusiness,
-  BookOpenCheck,
-  Contact,
-  PanelsTopLeft,
-  CodeXml,
   LayoutGrid,
   CheckCheck,
   GraduationCap,
   ShieldCheck,
-  ExternalLink,
+  Sparkles,
 } from "lucide-react";
 import {
   apiSource,
-  products,
   displayName,
   series,
   sum,
@@ -67,11 +61,12 @@ import {
   type Metric,
 } from "./dashboard-data";
 import { Kpis, Chart } from "./charts";
+import { Assistant, Catalogue, ReportSuite, ServiceInfo, ServiceMenu } from "./features";
 import "./dashboard.css";
 
 const pages = [
   ["Home", House],
-  ["Products", Blocks],
+  ["Products", Package],
   ["Membership", Crown],
   ["Learners", BookOpen],
   ["Users", Users],
@@ -80,14 +75,6 @@ const pages = [
 ] as const;
 export type Page = (typeof pages)[number][0];
 type View = "Overview" | "Active users" | "Views" | "Sign-ups" | "Enrolments";
-const productIcons = [BookOpenCheck, BriefcaseBusiness, Contact, PanelsTopLeft, CodeXml];
-const descriptions = [
-  "Manage course content, lessons and assessments.",
-  "Track student participation and job readiness across batches.",
-  "Follow up with prospects and manage admissions.",
-  "Manage website pages and published content.",
-  "Discuss a custom platform or integration for your team.",
-];
 const defaultSource = apiSource();
 const periods = [7, 15, 30, 90, 365];
 const ranges = periods.map((id) => ({
@@ -348,6 +335,8 @@ function Workspace({
 }) {
   const [data, setData] = useState(initial);
   const [page, setPage] = useState<Page>(initialPage);
+  const [jobOpen, setJobOpen] = useState(false);
+  const [trends, setTrends] = useState(false);
   const [batch, setBatch] = useState("");
   const [view, setView] = useState<View>(
     initialPage === "Analytics" ? "Active users" : "Overview"
@@ -355,6 +344,8 @@ function Workspace({
 
   useEffect(() => {
     setPage(initialPage);
+    setJobOpen(false);
+    setTrends(false);
     setView(initialPage === "Analytics" ? "Active users" : "Overview");
   }, [initialPage]);
 
@@ -384,7 +375,7 @@ function Workspace({
   }>({ key: "name", dir: 1 });
   const [dense, setDense] = useState(() => saved("dense") === "yes");
   const [menu, setMenu] = useState("");
-  const [modal, setModal] = useState<"add" | "contact" | null>(null);
+  const [modal, setModal] = useState<"add" | "contact" | "info" | "ai" | null>(null);
   const [product, setProduct] = useState<Product>("Job Ready");
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
@@ -403,8 +394,10 @@ function Workspace({
     .join("")
     .toUpperCase();
   const hasJob = data.purchases.includes("Job Ready");
-  const hero = page === "Home" || page === "Analytics";
-  const restricted = !hasJob && (hero || page === "Learners" || page === "Users");
+  const hero = page === "Home" || (page === "Analytics" && trends);
+  const restricted =
+    !hasJob &&
+    (hero || page === "Analytics" || page === "Learners" || page === "Users");
   const history = useMemo(() => series(data, batch, range), [data, batch, range]);
   const rows = history.slice(range),
     past = history.slice(0, range);
@@ -516,15 +509,38 @@ function Workspace({
     filter(id);
     setSearch("");
     setPage(p);
+    setJobOpen(false);
+    setTrends(false);
     setMenu("");
     setView(p === "Analytics" ? "Active users" : "Overview");
     onNavigate?.(p);
     window.scrollTo(0, 0);
   }
-  function launch(kind: "add" | "contact", p: Product = "Job Ready") {
+  function launch(
+    kind: "add" | "contact" | "info" | "ai",
+    p: Product = "Job Ready"
+  ) {
     setError("");
     setProduct(p);
     setModal(kind);
+  }
+  function choose(p: Product) {
+    setMenu("");
+    const url = data.productLinks?.[p];
+    if (data.purchases.includes(p) && p === "Job Ready") {
+      setPage("Products");
+      setJobOpen(true);
+      onNavigate?.("Products");
+      window.scrollTo(0, 0);
+    } else if (
+      data.purchases.includes(p) &&
+      url &&
+      /^\/(?![/\\])|^https:\/\//.test(url)
+    ) {
+      window.location.assign(url);
+    } else {
+      launch("info", p);
+    }
   }
   const add = (
     <button className="btn primary" onClick={() => launch("add")}>
@@ -714,30 +730,33 @@ function Workspace({
   );
   const titles: Record<Page, string> = {
     Home: "Hello, " + name.split(" ")[0] + "!",
-    Products: "Products",
+    Products: jobOpen ? "Job Ready" : "Products",
     Membership: "Membership",
     Learners: "Learners",
     Users: "Users",
-    Analytics: "Analytics",
+    Analytics: trends ? "Advanced Analytics" : "Analytics Suite",
     Settings: "Settings",
   };
   const subtitles: Record<Page, string> = {
     Home:
       (ranges.find((r) => r.id === range)?.long || "") +
       " · compared with the previous period",
-    Products: "Monitor your Job Ready programme.",
+    Products: jobOpen
+      ? "Monitor your Job Ready programme."
+      : "Explore products available for your workspace.",
     Membership: "Manage the products available to your workspace.",
     Learners: "Create batches and review student participation.",
     Users:
       fmt(roster.length) +
       " students " +
       (selected ? "in " + selected.name : "across " + data.batches.length + " batches"),
-    Analytics: "Compare learning activity and acquisition over time.",
+    Analytics: trends
+      ? "Compare learning activity and acquisition over time."
+      : "Track enrollments, batches, and student activity across your platform.",
     Settings: "Your account and dashboard preferences.",
   };
   const nav = (drawer = false) => {
     const mini = !drawer && collapsed;
-    const activity = pct(today.active, data.students.length);
     return (
       <>
         <div className="railhead">
@@ -774,48 +793,58 @@ function Workspace({
           {pages.map(([p, Icon], i) => (
             <div key={p}>
               {i === 3 && <h2>{mini ? "" : "Workspace"}</h2>}
-              <button
-                aria-label={p}
-                title={p}
-                onClick={() => go(p)}
-                aria-current={page === p ? "page" : undefined}
-              >
-                <Icon size={17} />
-                {!mini && (
-                  <>
-                    <span>{p}</span>
-                    {hasJob && (p === "Users" || p === "Learners") && (
-                      <span className="badge">
-                        {fmt(p === "Users" ? data.students.length : groups.length)}
-                      </span>
-                    )}
-                  </>
-                )}
-              </button>
+              {p === "Products" || p === "Membership" ? (
+                <ServiceMenu
+                  entry={p}
+                  active={page === p}
+                  mini={mini}
+                  drawer={drawer}
+                  data={data}
+                  choose={choose}
+                  showAll={() => go(p)}
+                />
+              ) : (
+                <button
+                  aria-label={p}
+                  title={p}
+                  onClick={() => go(p)}
+                  aria-current={page === p ? "page" : undefined}
+                >
+                  <Icon size={17} />
+                  {!mini && (
+                    <>
+                      <span>{p}</span>
+                      {hasJob && (p === "Users" || p === "Learners") && (
+                        <span className="badge">
+                          {fmt(p === "Users" ? data.students.length : groups.length)}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           ))}
         </nav>
         <div className="railfoot">
-          {!mini && hasJob && (
-            <div className="quota">
-              <div className="between">
-                <span>Active today</span>
-                <span className="mono">
-                  {fmt(today.active)} / {fmt(data.students.length)}
-                </span>
-              </div>
-              <div
-                className="meter"
-                role="meter"
-                aria-label="Active students today"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={activity}
-              >
-                <div style={{ width: activity + "%" }} />
-              </div>
-              <small>{activity}% of students active</small>
-            </div>
+          {hasJob && (
+            <button
+              className="jr-ai"
+              aria-label="Ask AI"
+              title="Ask AI"
+              onClick={() => {
+                setMenu("");
+                launch("ai");
+              }}
+            >
+              <Sparkles size={18} />
+              {!mini && (
+                <>
+                  <b>Ask AI</b>
+                  <ArrowRight size={15} />
+                </>
+              )}
+            </button>
           )}
           <div className="account row">
             <button
@@ -1114,7 +1143,17 @@ function Workspace({
               <h1>{titles[page]}</h1>
               {!restricted && <p>{subtitles[page]}</p>}
             </div>
-            {hero && !restricted && (
+            {page === "Analytics" &&
+            !restricted &&
+            (trends ? (
+              <button className="link jr-back" onClick={() => setTrends(false)}>
+                <ChevronLeft />
+                All reports
+              </button>
+            ) : (
+              <ReportSuite data={data} openTrends={() => setTrends(true)} />
+            ))}
+          {hero && !restricted && (
               <RangeControl
                 value={range}
                 onChange={(n) => {
@@ -1133,10 +1172,10 @@ function Workspace({
                 Export CSV
               </button>
             )}
-            {page === "Products" && (
-              <button className="btn" onClick={() => go("Membership")}>
-                <Crown />
-                Membership
+            {page === "Products" && jobOpen && (
+              <button className="btn" onClick={() => go("Products")}>
+                <Package />
+                All products
               </button>
             )}
           </div>
@@ -1158,6 +1197,16 @@ function Workspace({
               </button>
             </section>
           )}
+          {page === "Analytics" &&
+            !restricted &&
+            (trends ? (
+              <button className="link jr-back" onClick={() => setTrends(false)}>
+                <ChevronLeft />
+                All reports
+              </button>
+            ) : (
+              <ReportSuite data={data} openTrends={() => setTrends(true)} />
+            ))}
           {hero && !restricted && (
             <>
               <Kpis
@@ -1214,7 +1263,10 @@ function Workspace({
             </>
           )}
           {page === "Learners" && !restricted && batchTable()}
-          {page === "Products" && (
+          {(page === "Membership" || (page === "Products" && !jobOpen)) && (
+            <Catalogue data={data} choose={choose} />
+          )}
+          {page === "Products" && jobOpen && hasJob && (
             <>
               <section className="panel details">
                 <div className="between">
@@ -1224,137 +1276,60 @@ function Workspace({
                     </span>
                     <h2>Job Ready</h2>
                   </div>
-                  {hasJob ? (
-                    <span className="good">
-                      <Check />
-                      Purchased
-                    </span>
-                  ) : (
-                    <span className="locked">
-                      <LockKeyhole />
-                      Locked
-                    </span>
-                  )}
+                  <span className="good">
+                    <Check />
+                    Purchased
+                  </span>
                 </div>
-                {hasJob ? (
-                  <>
-                    <div className="stats">
-                      {[
-                        [data.students.length, "Students"],
-                        [
-                          data.students.filter((s) => s.enrolled).length,
-                          "Enrolled",
-                        ],
-                        [today.active, "Active today"],
-                        [groups.length, "Batches"],
-                      ].map(([v, label]) => (
-                        <div key={label}>
-                          <strong>{fmt(Number(v))}</strong>
-                          <p>{label}</p>
-                        </div>
-                      ))}
+                <div className="stats">
+                  {[
+                    [data.students.length, "Students"],
+                    [
+                      data.students.filter((s) => s.enrolled).length,
+                      "Enrolled",
+                    ],
+                    [today.active, "Active today"],
+                    [groups.length, "Batches"],
+                  ].map(([v, label]) => (
+                    <div key={label}>
+                      <strong>{fmt(Number(v))}</strong>
+                      <p>{label}</p>
                     </div>
-                    <div className="row" style={{ flexWrap: "wrap" }}>
-                      <button
-                        className="btn primary"
-                        onClick={() => go("Users")}
-                      >
-                        View students <ArrowRight />
-                      </button>
-                      {onOpenRoute && (
-                        <>
-                          <button
-                            className="btn"
-                            onClick={() => onOpenRoute("/admin/onboarding")}
-                          >
-                            Onboarding links
-                          </button>
-                          <button
-                            className="btn"
-                            onClick={() => onOpenRoute("/admin/jobs")}
-                          >
-                            Jobs manager
-                          </button>
-                          <button
-                            className="btn"
-                            onClick={() => onOpenRoute("/admin/announcements")}
-                          >
-                            Posters &amp; alerts
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </>
-                ) : (
+                  ))}
+                </div>
+                <div className="row" style={{ flexWrap: "wrap" }}>
                   <button
-                    className="btn"
-                    onClick={() => go("Membership")}
+                    className="btn primary"
+                    onClick={() => go("Users")}
                   >
-                    View membership <ArrowRight />
+                    View students <ArrowRight />
                   </button>
-                )}
-              </section>
-              {hasJob && batchTable(true)}
-            </>
-          )}
-          {page === "Membership" && (
-            <div className="products">
-              {products.map((p, i) => {
-                const Icon = productIcons[i],
-                  owns = data.purchases.includes(p),
-                  url = data.productLinks?.[p];
-                return (
-                  <article className="panel details" key={p}>
-                    <div className="between">
-                      <span
-                        className={
-                          "tile " +
-                          ["green", "blue", "orange", "violet", "blue"][i]
-                        }
-                      >
-                        <Icon />
-                      </span>
-                      {owns ? (
-                        <span className="good">
-                          <Check />
-                          Purchased
-                        </span>
-                      ) : (
-                        <span className="locked">
-                          <LockKeyhole />
-                          Locked
-                        </span>
-                      )}
-                    </div>
-                    <div>
-                      <h2>{p}</h2>
-                      <p>{descriptions[i]}</p>
-                    </div>
-                    {owns && p === "Job Ready" ? (
-                      <button
-                        className="btn primary"
-                        onClick={() => go("Products")}
-                      >
-                        Open Job Ready <ArrowRight />
-                      </button>
-                    ) : owns && url && /^\/(?![/\\])|^https:\/\//.test(url) ? (
-                      <a className="btn primary" href={url}>
-                        Open {p}
-                        <ExternalLink />
-                      </a>
-                    ) : (
+                  {onOpenRoute && (
+                    <>
                       <button
                         className="btn"
-                        onClick={() => launch("contact", p)}
+                        onClick={() => onOpenRoute("/admin/onboarding")}
                       >
-                        <Mail />
-                        Contact us
+                        Onboarding links
                       </button>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
+                      <button
+                        className="btn"
+                        onClick={() => onOpenRoute("/admin/jobs")}
+                      >
+                        Jobs manager
+                      </button>
+                      <button
+                        className="btn"
+                        onClick={() => onOpenRoute("/admin/announcements")}
+                      >
+                        Posters &amp; alerts
+                      </button>
+                    </>
+                  )}
+                </div>
+              </section>
+              {batchTable(true)}
+            </>
           )}
           {page === "Users" && !restricted && (
             <>
@@ -1624,7 +1599,7 @@ function Workspace({
           ))}
         </Modal>
       )}
-      {modal && (
+      {(modal === "add" || modal === "contact") && (
         <Modal
           title={modal === "add" ? "Add batch" : "Contact us"}
           close={() => {
@@ -1740,6 +1715,19 @@ function Workspace({
               )}
             </div>
           </form>
+        </Modal>
+      )}
+      {modal === "info" && (
+        <Modal title={product} close={() => setModal(null)}>
+          <ServiceInfo
+            product={product}
+            contact={() => launch("contact", product)}
+          />
+        </Modal>
+      )}
+      {modal === "ai" && (
+        <Modal title="Ask AI" close={() => setModal(null)}>
+          <Assistant data={data} source={source} />
         </Modal>
       )}
       {toast && (

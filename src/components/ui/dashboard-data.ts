@@ -26,12 +26,15 @@ export interface DashboardData {
   batches: Batch[];
   students: Student[];
   history: Record<string, Day[]>;
+  reports?: Record<string, [string, string][]>;
+  aiEnabled?: boolean;
 }
 export type AdminSource = {
   load: () => Promise<DashboardData>;
   addBatch: (name: string) => Promise<DashboardData>;
   updateStudentBatch?: (studentId: string, batch: string) => Promise<DashboardData>;
   contact: (product: Product, message: string) => Promise<void>;
+  ask?: (question: string) => Promise<string>;
   demo?: boolean;
 };
 
@@ -149,5 +152,6 @@ export function apiSource(base = "/api/admin"): AdminSource {
     contact: async (product, message) => {
       await request("/contact", { product, message }, "POST");
     },
+    ask: async (question) => (await request("/assistant", { question }, "POST")).answer,
   };
 }

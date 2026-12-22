@@ -67,6 +67,7 @@ import {
   syncAndListBatches,
   createAdminBatch,
   submitAdminContactEnquiry,
+  askAdminAssistant,
   listStudentsForAdmin,
   getStudentDetailForAdmin,
   updateStudentBatch,
@@ -1126,6 +1127,24 @@ export async function handleApiRequest(req, res, deps = {}) {
       });
       res.statusCode = 204;
       res.end();
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/admin/assistant') {
+    try {
+      assertSameOriginRequest(req);
+      const session = await requireRole(req, ['admin', 'super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
+      const body = await readJsonBody(req);
+      const result = await askAdminAssistant(
+        session.user,
+        body?.question,
+        deps.callLlm ? { callLlmFn: deps.callLlm } : undefined
+      );
+      sendJson(res, 200, { ok: true, ...result });
     } catch (err) {
       handleRouteError(res, err);
     }

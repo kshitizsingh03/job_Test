@@ -1,5 +1,5 @@
 import { newId, query, queryAll, queryOne, recordAuditLog } from '../db.js';
-import { ApiError } from '../lib/llm.js';
+import { ApiError, callLlm } from '../lib/llm.js';
 import { revokeAllUserSessions } from '../lib/auth.js';
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
@@ -1086,6 +1086,220 @@ export async function submitAdminContactEnquiry(actor, { product, message }) {
   return createServiceInterestRequest(actor, cleanProduct, cleanMessage);
 }
 
+function formatInrAmount(amountInr = 0) {
+  return Number(amountInr || 0).toLocaleString('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  });
+}
+
+function formatMetricCount(n = 0) {
+  return Number(n || 0).toLocaleString('en-IN');
+}
+
+export function isAdminAssistantEnabled() {
+  return Boolean(
+    (process.env.LLM_API_KEY || '').trim() &&
+      (process.env.LLM_BASE_URL || '').trim() &&
+      (process.env.LLM_MODEL || '').trim()
+  );
+}
+
+function buildAuthorizedReports({
+  userRows = [],
+  billing,
+  onboardingOrderStats = [],
+  subscriptionOrderStats = [],
+  testAggregate = null,
+  leadStats = [],
+}) {
+  const reports = {};
+
+  // 1. Payments (onboarding_payments + subscription_orders)
+  let totalPaymentRows = 0;
+  let paidInr = 0;
+  let pendingInr = 0;
+  let onboardingPaid = 0;
+  let onboardingPending = 0;
+  let subPaid = 0;
+  let subPending = 0;
+
+  for (const r of onboardingOrderStats) {
+    const cnt = Number(r.cnt || 0);
+    const amt = Number(r.total_inr || 0);
+    totalPaymentRows += cnt;
+    if (r.status === 'paid') {
+      paidInr += amt;
+      onboardingPaid += cnt;
+    } else if (r.status === 'pending') {
+      pendingInr += amt;
+      onboardingPending += cnt;
+    }
+  }
+  for (const r of subscriptionOrderStats) {
+    const cnt = Number(r.cnt || 0);
+    const amt = Number(r.total_inr || 0);
+    totalPaymentRows += cnt;
+    if (r.status === 'paid') {
+      paidInr += amt;
+      subPaid += cnt;
+    } else if (r.status === 'pending') {
+      pendingInr += amt;
+      subPending += cnt;
+    }
+  }
+
+  reports.payments = totalPaymentRows
+    ? [
+        ['Payment records', formatMetricCount(totalPaymentRows)],
+        ['Paid collections', formatInrAmount(paidInr)],
+        ['Pending amount', formatInrAmount(pendingInr)],
+        ['Onboarding paid / pending', `${formatMetricCount(onboardingPaid)} / ${formatMetricCount(onboardingPending)}`],
+        ['Subscription paid / pending', `${formatMetricCount(subPaid)} / ${formatMetricCount(subPending)}`],
+      ]
+    : [];
+
+  // 2. Sales (strictly from paid onboarding + subscription orders, never workspace credits)
+  const paidOrdersCount = onboardingPaid + subPaid;
+  let onboardingPaidInr = 0;
+  let subPaidInr = 0;
+  for (const r of onboardingOrderStats) {
+    if (r.status === 'paid') onboardingPaidInr += Number(r.total_inr || 0);
+  }
+  for (const r of subscriptionOrderStats) {
+    if (r.status === 'paid') subPaidInr += Number(r.total_inr || 0);
+  }
+
+  reports.sales = paidOrdersCount
+    ? [
+        ['Paid orders', formatMetricCount(paidOrdersCount)],
+        ['Total sales', formatInrAmount(onboardingPaidInr + subPaidInr)],
+        ['Onboarding sales', formatInrAmount(onboardingPaidInr)],
+        ['Subscription sales', formatInrAmount(subPaidInr)],
+      ]
+    : [];
+
+  // 3. Memberships (student subscription status + onboarding slots + workspace active products)
+  const activeSubs = userRows.filter((u) => u.subscription_status === 'active').length;
+  const onboardedSlots = userRows.filter((u) => String(u.paid_onboarding_slot || '').trim()).length;
+  reports.memberships =
+    userRows.length || billing.activeProducts.length
+      ? [
+          ['Active workspace products', formatMetricCount(billing.activeProducts.length)],
+          ['Active student subscriptions', formatMetricCount(activeSubs)],
+          ['Paid onboarding slots', formatMetricCount(onboardedSlots)],
+          ['Total active learners', formatMetricCount(userRows.length)],
+        ]
+      : [];
+
+  // 4. Tests (test_attempts)
+  const testCnt = Number(testAggregate?.cnt || 0);
+  reports.tests = testCnt
+    ? [
+        ['Total attempts', formatMetricCount(testCnt)],
+        ['Students tested', formatMetricCount(testAggregate?.users_cnt || 0)],
+        ['Average score', `${Math.round(Number(testAggregate?.avg_pct || 0))}%`],
+      ]
+    : [];
+
+  // 5. Leads / Enquiries (service_interest_requests)
+  const totalLeads = leadStats.reduce((sum, r) => sum + Number(r.cnt || 0), 0);
+  reports.leads = totalLeads
+    ? [
+        ['Total enquiries', formatMetricCount(totalLeads)],
+        ...leadStats
+          .slice(0, 6)
+          .map((r) => [String(r.service_name || 'Service'), formatMetricCount(r.cnt)]),
+      ]
+    : [];
+
+  return reports;
+}
+
+const ASSISTANT_RATE_WINDOW_MS = 5 * 60 * 1000;
+const ASSISTANT_RATE_LIMIT = 20;
+const assistantRateBuckets = new Map();
+
+function checkAssistantRateLimit(actorKey) {
+  const now = Date.now();
+  const prev = assistantRateBuckets.get(actorKey) || [];
+  const recent = prev.filter((ts) => now - ts < ASSISTANT_RATE_WINDOW_MS);
+  if (recent.length >= ASSISTANT_RATE_LIMIT) {
+    throw new ApiError(429, 'Too many AI requests. Please wait a few minutes.');
+  }
+  recent.push(now);
+  assistantRateBuckets.set(actorKey, recent);
+}
+
+export async function askAdminAssistant(actor, question, { callLlmFn = callLlm } = {}) {
+  await assertWorkspaceProductAccess('Job Ready');
+  if (!isAdminAssistantEnabled()) {
+    throw new ApiError(503, 'Live AI is not configured on this server.');
+  }
+
+  const cleanQuestion = String(question || '').trim();
+  if (!cleanQuestion || cleanQuestion.length > 400) {
+    throw new ApiError(400, 'Please enter a shorter question.');
+  }
+
+  const actorKey = String(actor?.id || actor?.email || 'admin');
+  checkAssistantRateLimit(actorKey);
+
+  const snapshot = await getJobReadyAdminSnapshot(actor);
+  const cutoff15 = shiftIstDate(snapshot.today, -14);
+  let activeToday = 0;
+  let signups15d = 0;
+  let enrolments15d = 0;
+  let views15d = 0;
+
+  for (const b of snapshot.batches) {
+    for (const day of snapshot.history[b.id] || []) {
+      if (day.date === snapshot.today) {
+        activeToday += Number(day.active || 0);
+      }
+      if (day.date >= cutoff15 && day.date <= snapshot.today) {
+        signups15d += Number(day.signups || 0);
+        enrolments15d += Number(day.enrolments || 0);
+        views15d += Number(day.views || 0);
+      }
+    }
+  }
+
+  // Strictly aggregate totals and batch counts — never send student PII/emails/names to external LLM
+  const totals = {
+    today: snapshot.today,
+    students: snapshot.students.length,
+    enrolledStudents: snapshot.students.filter((s) => Boolean(s.enrolled)).length,
+    activeToday,
+    signups15d,
+    enrolments15d,
+    views15d,
+    batchSizes: snapshot.batches.map((b) => ({
+      name: b.name,
+      students: snapshot.students.filter((s) => s.batchId === b.id).length,
+    })),
+  };
+
+  const result = await callLlmFn({
+    systemPrompt:
+      'You are an analytics assistant for the Job Ready admin workspace. Answer concisely using ONLY the aggregate metrics provided. Never invent figures or request student PII.',
+    userPrompt: JSON.stringify({ question: cleanQuestion, totals }),
+    maxTokens: 350,
+    temperature: 0.2,
+    jsonMode: false,
+    tier: 'cheap',
+    route: '/api/admin/assistant',
+    userId: actor?.id || null,
+  });
+
+  const answer = String(result?.text || '').trim();
+  if (!answer) {
+    throw new ApiError(502, 'AI assistant returned an empty response. Please try again.');
+  }
+  return { answer };
+}
+
 export async function getJobReadyAdminSnapshot(adminUser) {
   const today = toIstDate(new Date());
   const billing = await getAdminBillingState(DEFAULT_WORKSPACE_ID);
@@ -1128,10 +1342,15 @@ export async function getJobReadyAdminSnapshot(adminUser) {
     testAttemptRows,
     jobAppRows,
     llmUsageRows,
+    onboardingOrderStats,
+    subscriptionOrderStats,
+    testAggregate,
+    leadStats,
   ] = await Promise.all([
     queryAll(
       `SELECT id, name, email, batch, active, linked_onboarding_id,
-              subscription_status, subscription_started_at, last_active_at, created_at
+              paid_onboarding_slot, subscription_plan, subscription_status,
+              subscription_started_at, last_active_at, created_at
        FROM users
        WHERE role = 'student' AND active = true
        ORDER BY created_at DESC`
@@ -1174,6 +1393,28 @@ export async function getJobReadyAdminSnapshot(adminUser) {
       `SELECT user_id, created_at
        FROM llm_usage_logs
        WHERE user_id IS NOT NULL AND created_at >= (NOW() - INTERVAL '731 days')`
+    ),
+    queryAll(
+      `SELECT status, COUNT(*)::int AS cnt, COALESCE(SUM(amount_inr), 0)::bigint AS total_inr
+       FROM onboarding_payments
+       GROUP BY status`
+    ),
+    queryAll(
+      `SELECT status, COUNT(*)::int AS cnt, COALESCE(SUM(amount_inr), 0)::bigint AS total_inr
+       FROM subscription_orders
+       GROUP BY status`
+    ),
+    queryOne(
+      `SELECT COUNT(*)::int AS cnt,
+              COUNT(DISTINCT user_id)::int AS users_cnt,
+              COALESCE(AVG(CASE WHEN total > 0 THEN (score::float * 100.0) / total END), 0) AS avg_pct
+       FROM test_attempts`
+    ),
+    queryAll(
+      `SELECT service_name, COUNT(*)::int AS cnt
+       FROM service_interest_requests
+       GROUP BY service_name
+       ORDER BY cnt DESC`
     ),
   ]);
 
@@ -1316,6 +1557,14 @@ export async function getJobReadyAdminSnapshot(adminUser) {
   }
 
   const legacySummary = await getAdminDashboardSummary();
+  const reports = buildAuthorizedReports({
+    userRows,
+    billing,
+    onboardingOrderStats,
+    subscriptionOrderStats,
+    testAggregate,
+    leadStats,
+  });
 
   return {
     user,
@@ -1326,6 +1575,8 @@ export async function getJobReadyAdminSnapshot(adminUser) {
     batches,
     students,
     history,
+    reports,
+    aiEnabled: billing.activeProducts.includes('Job Ready') && isAdminAssistantEnabled(),
     ...legacySummary,
   };
 }
