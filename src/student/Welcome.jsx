@@ -1,3 +1,4 @@
+import {useSteps} from '../useSteps.js';
 import React,{useEffect,useRef,useState} from 'react';
 import { ArrowRight, UploadCloud, Check, LogOut, MailCheck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -41,8 +42,8 @@ export function JoinBatch({token,clear}){
   </section></div>
 }
 
-export function Orb({busy=false}){
-  return <div className={'orbit'+(busy?' scanning':'')}><AIOrbAvatar size="lg" shape="circle" preset="ember" thinking={busy}/></div>
+export function Orb({busy=false,front=false}){
+  return <div className={'orbit'+(busy&&!front?' scanning':' facing')}><AIOrbAvatar size="lg" shape="circle" preset="ember"/></div>
 }
 export function Score({score}){
   return <div className="score-ring" aria-label={'ATS score '+(score??'unavailable')} style={{'--percent':(score??0)+'%'}}>
@@ -53,7 +54,15 @@ const suggestions=['Software Engineer','Frontend Developer','Data Analyst','Prod
 export function Welcome(){
   const {studentDashboard,authUser,logout,completeOnboarding}=useApp();
   const profile=studentDashboard?.profile;
-  const [step,setStep]=useState(profile?.atsReport?'score':'upload');
+  const {params,change,back}=useSteps();
+  const [defaultStep]=useState(profile?.atsReport?'score':'upload');
+  const [progress,setProgress]=useState('');
+  const savedStep=params.get('welcome')||defaultStep;
+  const setStep=value=>{
+    if(['reading','saving','launch'].includes(value)){setProgress(value);return}
+    setProgress('');
+    if(value!==savedStep)change({welcome:value});
+  };
   const [score,setScore]=useState(profile?.atsScore);
   const [roles,choose]=useState([]);
   const [custom,type]=useState('');
@@ -61,13 +70,14 @@ export function Welcome(){
   const [manual,setManual]=useState(null);
   const [intake,read]=useState(profile?.intake);
   const navigate=useNavigate();
-  const busy=['reading','saving','launch'].includes(step);
+  const step=progress || (['score','aim'].includes(savedStep)&&!manual&&score==null?'upload':savedStep);
+  const busy=Boolean(progress);
   async function upload(file){
     if(!file||busy)return;
     fail(''); setStep('reading');
     try{
       const result=await importResumePdf(file);
-      read(result.intake);setScore(result.atsReport.score);setStep('score');
+      setManual(null);read(result.intake);setScore(result.atsReport.score);setStep('score');
     }catch(err){fail(err.message);setStep('upload')}
   }
   function toggle(title){
@@ -94,13 +104,13 @@ export function Welcome(){
     <button className="cta" onClick={()=>window.location.reload()}>Try again</button>
     <button className="bare" onClick={logout}>Sign out</button>
   </section></main>;
-  if(step==='manual')return <OnboardingGate onBack={()=>setStep('upload')} onManual={data=>{setManual(data);read(data);setStep('aim')}}/>;
+  if(step==='manual')return <OnboardingGate onBack={()=>back('/')} onManual={data=>{setManual(data);read(data);setStep('aim')}}/>;
   const first=(intake?.personal?.name||authUser?.name||'there').split(' ')[0];
   const options=[...new Set([...roles,...(intake?.target?.role?[intake.target.role]:[]),...suggestions])];
   return <main className="student welcome">
-    <header><b className="wordmark"><i>J</i> Job Ready</b><button className="bare" disabled={busy} onClick={logout}><LogOut/>Sign out</button></header>
+    <header>{!busy&&step!==defaultStep?<button className="bare" onClick={()=>back('/')}>← Back</button>:<b className="wordmark"><i>J</i> Job Ready</b>}<button className="bare" disabled={busy} onClick={logout}><LogOut/>Sign out</button></header>
     <section className={'welcome-card'+(step==='score'?' score-popup':'')} aria-live="polite">
-      <Orb busy={busy}/>
+      <Orb busy={busy} front={step==='reading'||step==='upload'}/>
       {step==='upload' && <>
         <span className="eyebrow">01 / 02 · Resume check</span>
         <h1>Welcome, <em>{first}.</em></h1>
@@ -113,7 +123,7 @@ export function Welcome(){
         <button className="bare" onClick={()=>{fail('');setStep('manual')}}>I’ll enter my details manually</button>
       </>}
       {busy && <><h1>{step==='reading'?'Reading your resume…':step==='saving'?'Preparing your overview…':'You’re ready.'}</h1>
-        <p>{step==='reading'?'Checking your skills, experience and formatting.':'Matching your experience to your target roles.'}</p><div className="scan-line"/></>}
+        <p>{step==='reading'?'Checking your skills, experience and formatting.':'Matching your experience to your target roles.'}</p><div className="scan-line" aria-hidden="true"><i/></div></>}
       {step==='score' && <div className="result-pop" role="dialog" aria-labelledby="score-title">
         <span className="eyebrow">Your estimated ATS score</span><Score score={score}/>
         <h1 id="score-title">{score<70?'Room to grow.':'A solid start.'}</h1>

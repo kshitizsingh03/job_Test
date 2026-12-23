@@ -48,7 +48,7 @@ export const SUBSCRIPTION_PLANS = [
     name: 'JobReady Pro',
     priceInr: 400,
     periodLabel: 'month',
-    tagline: 'Unlimited resumes, study guide, 25 jobs, AI Assistant & AI Mock Interviews',
+    tagline: 'Unlimited resumes, study guide, 25 jobs and AI mock interviews',
     badge: 'Best Value',
     bestValue: true,
     resumeMonthlyLimit: null,
@@ -60,7 +60,6 @@ export const SUBSCRIPTION_PLANS = [
       'Get weekly reports based on your test results + study guide',
       'Apply to up to 25 jobs & internships per month',
       'Get program recommendations suited to your goals',
-      'Use an AI assistant to prepare for your target role',
       'Get updates on in-demand skills and job roles',
     ],
   },
@@ -95,7 +94,7 @@ function loadRazorpayCheckoutScript() {
  * Initiates subscription checkout:
  * - If server returns mode === 'razorpay' (RAZORPAY_KEY_ID & SECRET configured), opens live Razorpay Checkout
  *   and verifies HMAC signature via POST /api/student/subscription/verify.
- * - Otherwise activates directly in demo/instant mode via server.
+ * - No paid plan is activated without a verified payment.
  */
 export async function checkoutSubscription({ plan, customer }) {
   if (!plan?.id) throw new Error('Please choose a subscription plan.');
@@ -125,7 +124,7 @@ export async function checkoutSubscription({ plan, customer }) {
           email: customer?.email || order.customer?.email || '',
           contact: customer?.phone || '',
         },
-        theme: { color: '#0A66C2' },
+        theme: { color: '#174e42' },
         handler: async (response) => {
           try {
             const verified = await apiFetch('/api/student/subscription/verify', {
@@ -159,9 +158,5 @@ export async function checkoutSubscription({ plan, customer }) {
     };
   }
 
-  return {
-    success: true,
-    ...data.receipt,
-    subscription: data.subscription,
-  };
+  throw new Error('Checkout is unavailable. Please contact your placement team.');
 }

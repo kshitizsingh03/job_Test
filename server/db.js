@@ -10,11 +10,8 @@ const { Pool } = pg;
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATIONS_DIR = path.join(ROOT_DIR, 'supabase', 'migrations');
 
-export const SEEDED_DEMO_JOB_ID = '00000000-0000-4000-8000-000000000001';
-export const SEEDED_AI_SAMPLE_JOB_ID = '00000000-0000-4000-8000-000000000002';
 
 let poolInstance = null;
-let seededOnce = false;
 
 export function validateDbEnv() {
   if (!(process.env.DATABASE_URL || '').trim()) {
@@ -58,7 +55,6 @@ export function getPool() {
 
 export function setPoolForTests(customPool) {
   poolInstance = customPool;
-  seededOnce = false;
 }
 
 export async function closePool() {
@@ -69,7 +65,6 @@ export async function closePool() {
       // ignore close errors
     }
     poolInstance = null;
-    seededOnce = false;
   }
 }
 
@@ -161,64 +156,6 @@ export async function runMigrations(migrationsDir = MIGRATIONS_DIR) {
   }
 
   return { applied, skipped };
-}
-
-/**
- * Seeds only missing baseline sample job posts (Batch 1 demo + AI-generated sample).
- * Safe to re-run repeatedly.
- */
-export async function seedMissingData() {
-  if (seededOnce) return;
-
-  const existingCountRow = await queryOne('SELECT COUNT(*)::int AS cnt FROM job_posts');
-  if (!existingCountRow || existingCountRow.cnt === 0) {
-    const now = new Date().toISOString();
-    const insertSql = `
-      INSERT INTO job_posts (
-        id, batch, title, company, location, salary, job_type, experience_level,
-        description, required_skills_json, apply_url, source, created_by, created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14, $15)
-      ON CONFLICT (id) DO NOTHING
-    `;
-
-    await query(insertSql, [
-      SEEDED_DEMO_JOB_ID,
-      'batch1',
-      'Junior Software Engineer (Demo Drive)',
-      'SkillFlow Partner Labs',
-      'Bengaluru, India',
-      'INR 6.0 - 8.0 LPA',
-      'Full-time',
-      'Entry level',
-      'Sample demo job listing for testing the application workflow. Build REST APIs and React dashboards with our engineering team.',
-      JSON.stringify(['JavaScript', 'React', 'Node.js', 'SQL', 'Git']),
-      '',
-      'demo',
-      'system',
-      now,
-      now,
-    ]);
-
-    await query(insertSql, [
-      SEEDED_AI_SAMPLE_JOB_ID,
-      'batch1',
-      'Associate Full Stack Developer (AI-generated sample)',
-      'NovaStack Technologies',
-      'Hyderabad / Remote',
-      'INR 5.5 - 7.5 LPA',
-      'Full-time',
-      'Entry level',
-      'AI-generated sample listing illustrating typical MNC fresher expectations: TypeScript frontends, Node.js services, and SQL databases.',
-      JSON.stringify(['TypeScript', 'React', 'Node.js', 'PostgreSQL', 'REST APIs']),
-      '',
-      'ai_sample',
-      'system',
-      now,
-      now,
-    ]);
-  }
-
-  seededOnce = true;
 }
 
 export function newId() {

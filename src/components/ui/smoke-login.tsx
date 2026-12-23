@@ -13,6 +13,7 @@
  * The shader holds still under prefers-reduced-motion, and the entrance skips its blur.
  */
 "use client";
+import { AIOrbAvatar } from "./ai-orb-avatar";
 
 import {
   useEffect,
@@ -31,6 +32,9 @@ export type SmokeLoginProvider = "apple" | "google";
 type Theme = "light" | "dark";
 
 export type SmokeLoginProps = {
+  jobReadyFace?: boolean;
+  formMode?: "signin" | "signup";
+  onModeChange?: (next: "signin" | "signup") => void;
   brand?: string;
   headline?: string;
   tagline?: string;
@@ -86,6 +90,8 @@ const GRAIN =
   "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .6 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")";
 
 export function SmokeLogin({
+  jobReadyFace = false,
+  formMode, onModeChange,
   brand = "Foomster",
   headline = "Breathe in. The rest can wait.",
   tagline = "A quieter way into your work.",
@@ -104,7 +110,9 @@ export function SmokeLogin({
   footer,
 }: SmokeLoginProps) {
   const [theme, setTheme] = useState<Theme>(defaultTheme);
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [localMode, setLocalMode] = useState<"signin" | "signup">("signin");
+  const mode = formMode ?? localMode;
+  const setMode = onModeChange ?? setLocalMode;
   const [showPw, setShowPw] = useState(false);
   const [busy, setBusy] = useState(null as null | "form" | SmokeLoginProvider);
   const [errorMsg, setErrorMsg] = useState(externalError);
@@ -178,7 +186,8 @@ export function SmokeLogin({
         <div aria-hidden className="absolute inset-0 rotate-[-1.4deg] rounded-[28px] bg-[var(--sheet)] shadow-[0_1px_2px_rgb(0_0_0/0.06)] transition-colors duration-700" />
         <div aria-hidden className="absolute inset-0 rotate-[0.9deg] rounded-[28px] bg-[var(--paper)] shadow-[0_1px_2px_rgb(0_0_0/0.06),0_8px_24px_-12px_rgb(0_0_0/0.18)] transition-colors duration-700" />
         <div className="relative h-full overflow-hidden rounded-[28px] bg-[var(--paper)] shadow-[0_1px_0_rgb(255_255_255/0.6)_inset,0_1px_2px_rgb(0_0_0/0.08),0_24px_48px_-24px_rgb(0_0_0/0.35)] transition-colors duration-700">
-          <SmokeCanvas dark={dark} />
+          {jobReadyFace ? <div className={'jr-login-face'+(busy?' tracking':'')}><AIOrbAvatar size="lg" shape="circle" preset="ember"/>
+            {busy&&<div className="scan-line"><i/></div>}</div> : <SmokeCanvas dark={dark} />}
           <div
             aria-hidden
             className="pointer-events-none absolute inset-0 opacity-60"

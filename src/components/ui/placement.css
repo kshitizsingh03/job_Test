@@ -26,3 +26,18 @@
 .jr .desk .swatch,.jr .desk input[type=color]{width:30px;height:30px;border-radius:10px;padding:1px}
 .jr .desk button:disabled{opacity:.55;cursor:not-allowed}
 @media(max-width:780px){.jr .desk-cards,.jr .desk-grid{grid-template-columns:1fr}.jr .desk-cards span{margin-bottom:3px}.jr .desk-item{font-size:12px}.jr .desk-item span:first-child{flex-basis:100%}}
+
+.jr .pay-layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(290px,1fr);gap:20px}
+.jr .pay-desk h2{gap:10px;margin-bottom:6px}
+.jr .pay-desk .btn{height:auto;min-height:38px;padding:9px 13px;white-space:normal}
+.jr .pay-receipt{display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;text-align:center;overflow-wrap:anywhere;scroll-margin:80px}
+.jr .pay-receipt strong{font-size:28px;letter-spacing:-1px}
+.jr .pay-receipt small{max-width:305px}
+.jr .pay-receipt .desk-bar{justify-content:center}
+.jr .receipt-symbol{display:grid;place-items:center;background:var(--bjork-accent-soft);color:var(--blk-accent-ink);width:78px;height:78px;border-radius:25px}
+.jr .pay-badge{font-weight:600;font-size:12px;display:inline-flex;align-items:center;gap:7px;border-radius:20px;padding:6px 11px;text-transform:capitalize;background:var(--bjork-surface-active);color:var(--bjork-text-medium)}
+.jr .pay-badge:before{content:"";width:6px;height:6px;background:currentColor;border-radius:50%}
+.jr .pay-badge[data-state=pending]{background:var(--bjork-accent-soft);color:var(--blk-accent-ink)}
+.jr .pay-badge[data-state=paid]{background:#22996618;color:var(--blk-success)}
+.jr .pay-filters{display:grid;grid-template-columns:2fr 1fr 1fr auto;align-items:center;gap:12px;margin:20px 0}
+@media(max-width:1060px){.jr .pay-layout{grid-template-columns:minmax(0,1fr)}.jr .pay-filters{grid-template-columns:1fr 1fr}}

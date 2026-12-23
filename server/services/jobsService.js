@@ -98,7 +98,7 @@ export async function listBatchJobsForStudent(userId) {
     WHERE u.id=$1 AND u.role='student' AND u.active AND j.source='admin'
     ORDER BY j.created_at DESC`, [userId]);
   const apps = await queryAll(
-    'SELECT * FROM job_applications WHERE user_id = $1 ORDER BY created_at DESC',
+    "SELECT * FROM job_applications WHERE user_id = $1 AND status <> 'demo' AND source NOT IN ('demo','ai_sample') ORDER BY created_at DESC",
     [userId]
   );
 
@@ -518,6 +518,7 @@ export async function applyToJobForStudent(
   userId,
   { jobId, jobTitle, company, location = '', applyUrl = '', source = 'real', status = 'applied', note = '' }
 ) {
+  if (source==='demo'||source==='ai_sample'||status==='demo') throw new ApiError(400,'Select a current job opening.');
   if (!jobId || !jobTitle || !company) {
     throw new ApiError(400, 'jobId, jobTitle, and company are required.');
   }

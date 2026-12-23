@@ -94,7 +94,7 @@
 .jr .jr-categories button[aria-pressed=true] svg{color:var(--blk-accent-ink)}
 .jr .jr-advanced{margin-top:25px;flex-direction:column;align-items:flex-start}
 .jr .jr-advanced b{display:flex;align-items:center;gap:7px}
-.jr .jr-advanced span,.jr .jr-report span{
+.jr .jr-advanced>span:not(.jr-orb-avatar),.jr .jr-report span{
   font-size:12.5px;line-height:1.55;color:var(--muted)
 }
 .jr .jr-category{margin-bottom:28px}
@@ -115,7 +115,7 @@
   .jr .jr-categories{display:flex;overflow:auto;gap:4px}
   .jr .jr-categories button{white-space:nowrap;width:auto;flex:none}
   .jr .jr-advanced{margin-top:12px;flex-direction:row;align-items:center}
-  .jr .jr-advanced span{display:none}
+  .jr .jr-advanced>span:not(.jr-orb-avatar){display:none}
 }
 @container main (max-width:475px){
   .jr .jr-reports,.jr .jr-catalogue{grid-template-columns:minmax(0,1fr)}

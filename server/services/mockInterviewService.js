@@ -368,27 +368,6 @@ async function evaluateTranscript({ session, transcript, userId, callLlmFn }) {
     };
   }
 
-  const fallbackScore = Math.min(85, 45 + answeredPairs.length * 6);
-  let evaluation = {
-    verdict: fallbackScore >= 75 ? 'Hire Ready' : 'Needs Polish',
-    summary: `Completed ${answeredPairs.length} questions for ${session.target_role}. Focus on giving concrete examples and quantifiable outcomes in every answer.`,
-    pillars: {
-      technicalAccuracy: fallbackScore,
-      clarityStructure: fallbackScore,
-      problemSolving: fallbackScore - 4,
-      roleAlignment: fallbackScore,
-    },
-    questionReviews: qaPairs.map((p) => ({
-      question: p.question,
-      answer: p.answer,
-      strength: 'Addressed the prompt directly.',
-      improvement: 'Add deeper technical specifics or measurable impact.',
-      sampleBetterAnswer:
-        'Start with a clear 1-sentence thesis, walk through architectural trade-offs or actions taken, and finish with a measurable outcome.',
-    })),
-    weakTopics: [],
-  };
-
   try {
     const llmRes = await callLlmFn({
       systemPrompt:
@@ -409,12 +388,9 @@ async function evaluateTranscript({ session, transcript, userId, callLlmFn }) {
     const parsed = parseLlmJsonSafely(llmRes?.text || '');
     if (parsed && typeof parsed === 'object') {
       const p = parsed.pillars || {};
-      const pillars = {
-        technicalAccuracy: clampScore(p.technicalAccuracy, fallbackScore),
-        clarityStructure: clampScore(p.clarityStructure, fallbackScore),
-        problemSolving: clampScore(p.problemSolving, fallbackScore),
-        roleAlignment: clampScore(p.roleAlignment, fallbackScore),
-      };
+      const keys = ['technicalAccuracy','clarityStructure','problemSolving','roleAlignment'];
+      if(!keys.every(k=>Number.isFinite(p[k])))throw new Error('Missing evaluation fields');
+      const pillars=Object.fromEntries(keys.map(k=>[k,clampScore(p[k])]));
       const overall = clampScore(
         parsed.overallScore,
         Math.round(
@@ -425,9 +401,9 @@ async function evaluateTranscript({ session, transcript, userId, callLlmFn }) {
             4
         )
       );
-      evaluation = {
-        verdict: String(parsed.verdict || evaluation.verdict).slice(0, 40),
-        summary: String(parsed.summary || evaluation.summary).slice(0, 600),
+      const evaluation = {
+        verdict: String(parsed.verdict || 'Review').slice(0, 40),
+        summary: String(parsed.summary || '').slice(0, 600),
         pillars,
         questionReviews: Array.isArray(parsed.questionReviews) && parsed.questionReviews.length
           ? parsed.questionReviews.map((r, idx) => ({
@@ -437,7 +413,7 @@ async function evaluateTranscript({ session, transcript, userId, callLlmFn }) {
               improvement: String(r?.improvement || 'Include deeper details.').slice(0, 300),
               sampleBetterAnswer: String(r?.sampleBetterAnswer || '').slice(0, 600),
             }))
-          : evaluation.questionReviews,
+          : [],
         weakTopics: Array.isArray(parsed.weakTopics)
           ? parsed.weakTopics.map((w) => String(w || '').trim()).filter(Boolean).slice(0, 4)
           : [],
@@ -445,14 +421,9 @@ async function evaluateTranscript({ session, transcript, userId, callLlmFn }) {
       return { overallScore: overall, weakTopics: evaluation.weakTopics, evaluation };
     }
   } catch {
-    // Fall back to deterministic summary if evaluator call fails transiently
+    // Keep the interview active for retry when scoring is unavailable.
   }
-
-  return {
-    overallScore: fallbackScore,
-    weakTopics: evaluation.weakTopics,
-    evaluation,
-  };
+  throw new ApiError(503,'Scoring is unavailable. Your interview is still open. Try submitting again.');
 }
 
 export async function submitMockInterviewTurn(

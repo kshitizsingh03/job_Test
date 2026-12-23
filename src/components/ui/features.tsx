@@ -17,6 +17,7 @@ import {InteractiveHoverButton} from "./interactive-hover-button";
 import {PromptInputDynamicGrow} from "./prompt-input-dynamic-grow";
 import {TextShimmer} from "./text-shimmer";
 import "./features.css";
+import {useSteps} from '../../useSteps.js';
 
 const services = [
   ["Job Ready", BriefcaseBusiness, "Prepare students for hiring.",
@@ -189,8 +190,10 @@ export function ReportSuite({data, openTrends}: {
   data: DashboardData; openTrends: () => void;
 }) {
   const [query, search] = useState("");
-  const [category, select] = useState("");
-  const [detail, open] = useState<Report | null>(null);
+  const {params,change,close}=useSteps();
+  const category=params.get("category")||"";
+  const detail=categories.flatMap(c=>c[2]).find(r=>r[0]===params.get('report'));
+  function open(r:Report|null){r?change({report:r[0]},false,'report'):close('report')}
   const term = query.trim().toLowerCase();
   const visible = categories.flatMap(([title, Icon, cards]) => {
     if (category && title !== category) return [];
@@ -199,13 +202,13 @@ export function ReportSuite({data, openTrends}: {
     return items.length ? [{title, Icon, items}] : [];
   });
   const result = detail && metrics(detail[0], data);
-  function filter(value: string) {select(value); search(""); open(null)}
+  function filter(value: string) {change({category:value,report:null});search("")}
   return <div className="jr-suite">
     <aside className="jr-index">
       <label className="search row"><Search size={15}/>
         <input type="search" placeholder="Search reports" value={query}
           aria-label="Search reports" onChange={e => {
-            search(e.target.value); select(""); open(null);
+            search(e.target.value); if(category||detail)change({category:null,report:null},true);
           }}/>
       </label>
       <h2>Categories</h2>
@@ -218,7 +221,7 @@ export function ReportSuite({data, openTrends}: {
             onClick={() => filter(title)}><Icon size={16}/>{title}</button>)}
       </div>
       <button className="jr-advanced" onClick={openTrends}>
-        <Sparkles size={19}/><b>Advanced Analytics <ArrowRight size={14}/></b>
+        <AIOrbAvatar size="md" preset="ember" shape="circle"/><b>Advanced Analytics <ArrowRight size={14}/></b>
         <span>Compare dates, activity and batches.</span>
       </button>
     </aside>

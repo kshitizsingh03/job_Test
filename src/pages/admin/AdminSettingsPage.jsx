@@ -1,3 +1,4 @@
+import {useSteps} from '../../useSteps.js';
 import React, { useEffect, useState, useCallback } from 'react';
 import { Download, Shield, UserPlus, Trash2, AlertCircle, Loader2, History } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
@@ -7,7 +8,9 @@ export default function AdminSettingsPage() {
   const { authUser } = useApp();
   const isSuperAdmin = authUser?.role === 'super_admin';
 
-  const [tab, setTab] = useState('data'); // 'data' | 'admins'
+  const {params,change}=useSteps();
+  const tab=params.get('section')||'data';
+  const setTab=section=>change({section}); // 'data' | 'admins'
   const [students, setStudents] = useState([]);
   const [admins, setAdmins] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);

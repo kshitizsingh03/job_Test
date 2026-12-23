@@ -1,3 +1,4 @@
+import {useSteps} from '../../useSteps.js';
 import React, { useEffect, useState } from 'react';
 import { ArrowUpRight, BriefcaseBusiness, Copy, Link2, Mail, Megaphone, PencilLine, Plus, ShieldCheck, Trash2, UsersRound } from 'lucide-react';
 import { apiFetch } from '../../services/apiClient.js';
@@ -33,7 +34,9 @@ function useList(path) {
 
 export function PlacementDesk({data, initialBatch, createBatch, students, paid, move, tool, setTool}) {
   const batches = data.batches.filter(b=>b.name.toLowerCase()!=='unassigned');
-  const [choice,select] = useState(initialBatch);
+  const {params,change}=useSteps();
+  const choice=params.get('batch')||initialBatch;
+  const select=id=>change({batch:id});
   const batch = batches.find(b=>b.id===choice);
   const selector = <label>Batch<select required value={batch?.id || ''} name="batch" onChange={e=>select(e.target.value)}>
     <option value="">Choose a batch</option>
@@ -114,18 +117,28 @@ function Invites({batch,selector,data,move}) {
   </>;
 }
 
-function Publisher({jobs,selector,batch,batches,select}) {
+function Publisher({jobs,selector,batch,batches}) {
   const path=jobs?'jobs':'posters';
   const [rows,load,problem]=useList(path);
   const [run,busy,feedback]=useAction();
-  const [editing,edit]=useState(null);
+  const steps=useSteps();
+  const editId=steps.params.get('edit');
+  const editing=editId?rows.find(row=>row.id===editId&&(jobs?row.source==='admin':row.batch==='all')):null;
   const [colour,paint]=useState(palette[0]);
   const [preview,show]=useState({});
   const [rev,reset]=useState(0);
+  useEffect(()=>{
+    show(editing||{});paint(editing?.bgFrom||palette[0]);
+    if(editing){
+      const frame=requestAnimationFrame(()=>document.getElementById('desk-editor')?.scrollIntoView({block:'center',behavior:'smooth'}));
+      return ()=>cancelAnimationFrame(frame);
+    }
+  },[editing?.id]);
   function change(row=null) {
-    edit(row); reset(v=>v+1); show(row||{}); paint(row?.bgFrom||palette[0]);
-    if (row && jobs) select(row.batch);
-    document.getElementById('desk-editor')?.scrollIntoView({block:'center',behavior:'smooth'});
+    if(row){
+      steps.change({edit:row.id,...(jobs?{batch:row.batch}:{})},false,'edit');
+    } else if(editId) steps.close('edit');
+    else {reset(v=>v+1); show({}); paint(palette[0])}
   }
   async function publish(body) {
     if (!jobs) Object.assign(body,{batch:'all',tag:'Campus update',category:'Skills',subhead:body.caption,bgFrom:colour,bgTo:colour});
@@ -141,7 +154,8 @@ function Publisher({jobs,selector,batch,batches,select}) {
     <section className="panel" id="desk-editor">
       <h2>{editing?'Edit ': 'New '}{jobs?'job opening':'campus update'}</h2>
       <small>{jobs?'Only students in the selected batch will see this job.':'Visible on every student’s home page.'}</small>
-      <form key={rev} onSubmit={e=>{e.preventDefault(); const body=values(e.currentTarget);run(()=>publish(body))}}
+      {editId&&!editing&&<p role="status">The selected post isn’t available yet. <button className="link" onClick={()=>change()}>Return to list</button></p>}
+      <form hidden={!!editId&&!editing} key={editing?.id||rev} onSubmit={e=>{e.preventDefault(); const body=values(e.currentTarget);run(()=>publish(body))}}
         onChange={e=>{if(!jobs) show(values(e.currentTarget))}}>
         {jobs?<><div className="desk-grid">
           {selector}{field('title','Job title')}{field('company','Company')}{field('location','Location')}
@@ -158,7 +172,7 @@ function Publisher({jobs,selector,batch,batches,select}) {
             <Megaphone/><strong>{preview.headline||'Your announcement'}</strong><span>{preview.caption||'Write a message to see it here.'}</span>
           </div>
         </div>}
-        <div className="desk-bar"><button className="btn primary" disabled={busy|| (jobs&&!batch)}>{busy?'Saving…':editing?'Save changes':jobs?'Publish job':'Post to all batches'}</button>
+        <div className="desk-bar"><button className="btn primary" disabled={busy|| (!!editId&&!editing)|| (jobs&&!batch)}>{busy?'Saving…':editing?'Save changes':jobs?'Publish job':'Post to all batches'}</button>
           {editing && <button type="button" className="btn" onClick={()=>change()}>Cancel edit</button>}
         </div>{feedback}
       </form>
@@ -190,11 +204,22 @@ export function TeamAccess() {
     {problem}{feedback}
     {list.filter(a=>a.active).map(a=><div key={a.id} className="desk-item">
       <span>{a.email}<small>{a.role==='super_admin'?'Super admin':'Admin'}</small></span>
-      {a.role==='admin' && <button className="btn" disabled={busy} onClick={()=>{
-        if(confirm('Give '+a.email+' full super admin access? This account will be signed out and protected from removal.'))run(async()=>{
-          await request('promote',{id:a.id});await load();return 'Super admin access granted.';
-        });
-      }}><ShieldCheck/>Make super admin</button>}
+      {a.role==='admin' ? (
+        <div className="desk-bar">
+          <button className="btn" disabled={busy} onClick={()=>{
+            if(confirm('Give '+a.email+' full super admin access? This account will be signed out and protected from removal.'))run(async()=>{
+              await request('promote',{id:a.id});await load();return 'Super admin access granted.';
+            });
+          }}><ShieldCheck/>Make super admin</button>
+          <button className="btn" disabled={busy} aria-label={'Remove '+a.email} onClick={()=>{
+            if(confirm('Remove admin access for '+a.email+'?'))run(async()=>{
+              await request('admins/'+encodeURIComponent(a.id),null,'DELETE');await load();return 'Admin access removed.';
+            });
+          }}><Trash2/>Remove</button>
+        </div>
+      ) : (
+        <small>Protected</small>
+      )}
     </div>)}
   </section></div>;
 }

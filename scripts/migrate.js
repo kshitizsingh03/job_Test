@@ -1,5 +1,5 @@
 import { loadServerEnv } from '../server/env.js';
-import { closePool, runMigrations, seedMissingData, validateDbEnv } from '../server/db.js';
+import { closePool, runMigrations, validateDbEnv } from '../server/db.js';
 import { ensureSuperAdmin } from '../server/lib/auth.js';
 
 loadServerEnv();
@@ -7,7 +7,6 @@ loadServerEnv();
 async function main() {
   validateDbEnv();
   const { applied, skipped } = await runMigrations();
-  await seedMissingData();
   if ((process.env.ADMIN_EMAIL || '').trim() && (process.env.ADMIN_PASSWORD || '').trim()) {
     await ensureSuperAdmin();
   }

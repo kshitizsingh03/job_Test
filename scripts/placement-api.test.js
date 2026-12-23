@@ -32,15 +32,17 @@ test('HTTP routes, sessions and resume import with a simulated model',async t=>{
     return {email,headers:{'x-csrf-token':csrfToken,cookie:'jr_session='+sessionToken+'; jr_csrf='+csrfToken}};
   }
   const admin=await session('admin'),student=await session('student');
-  async function api(person,url,body,expected=200){
+  async function api(person,url,body,expected=200,method){
     let response;
     const res={setHeader(){},end(raw){response=JSON.parse(raw)}};
-    await handleApiRequest({url:'/api/'+url,method:body?'POST':'GET',headers:{host:'localhost',origin:'http://localhost',...person.headers},body},res);
+    await handleApiRequest({url:'/api/'+url,method:method||(body?'POST':'GET'),headers:{host:'localhost',origin:'http://localhost',...person.headers},body},res);
     assert.equal(res.statusCode,expected,url+' '+(response?.error||''));
     return response;
   }
   await api(student,'admin/invites',{},403);
   await api(admin,'admin/promote',{},403);
+  await api(admin,'admin/admins',{},403);
+  await api(admin,'admin/admins/some-id',null,403,'DELETE');
   await api({headers:{cookie:admin.headers.cookie}},'admin/invites',{},403);
   const dashboard=await api(admin,'admin/batches',{name:'Engineering'});
   const batch=dashboard.batches.find(b=>b.name==='Engineering').id;

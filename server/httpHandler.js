@@ -1,3 +1,4 @@
+import { savePractice } from './services/practiceService.js';
 import { inviteStudent, recentInvites, revokeInvite, claimInvite, promoteAdmin, editIdentity } from './services/placementService.js';
 import { buildDraftResumeForAts } from './services/studentService.js';
 import { loadServerEnv } from './env.js';
@@ -6,7 +7,6 @@ import {
   queryOne,
   getPool,
   runMigrations,
-  seedMissingData,
   validateDbEnv,
 } from './db.js';
 import {
@@ -132,7 +132,7 @@ export function validateRequiredEnv() {
 
   if (!(process.env.ADZUNA_APP_ID || '').trim() || !(process.env.ADZUNA_APP_KEY || '').trim()) {
     console.info(
-      '[Startup] Optional ADZUNA_APP_ID/ADZUNA_APP_KEY not set — live job search will fall back to sample jobs.'
+      '[Startup] Optional ADZUNA_APP_ID/ADZUNA_APP_KEY not set — live job search is unavailable.'
     );
   }
 }
@@ -142,7 +142,6 @@ export async function ensureBootstrapReady() {
     bootstrapPromise = (async () => {
       getPool();
       await runMigrations();
-      await seedMissingData();
       await ensureSuperAdmin();
     })().catch((err) => {
       bootstrapPromise = null;
@@ -1041,6 +1040,16 @@ export async function handleApiRequest(req, res, deps = {}) {
     } catch (err) {
       handleRouteError(res, err);
     }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/student/practice') {
+    try {
+      assertSameOriginRequest(req);
+      const {user} = await requireRole(req,['student']);
+      const attempt = await savePractice(user.id,await readJsonBody(req));
+      sendJson(res,200,{ok:true,attempt});
+    } catch (err) { handleRouteError(res,err); }
     return true;
   }
 

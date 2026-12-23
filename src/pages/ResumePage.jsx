@@ -1,3 +1,4 @@
+import {useSteps} from '../useSteps.js';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -116,7 +117,9 @@ export default function ResumePage() {
   });
 
   const navigate = useNavigate();
-  const [stepIndex, setStepIndex] = useState(0);
+  const {params,change,back}=useSteps();
+  const stepIndex=Math.min(INTAKE_STEPS.length-1,Math.max(0,parseInt(params.get('step'),10)||0));
+  const setStepIndex=value=>change({step:value,panel:'intake'});
   const [missingPopup, setMissingPopup] = useState({
     open: false,
     atsScore: 0,
@@ -124,8 +127,10 @@ export default function ResumePage() {
     missingCertificate: false,
   });
   const [analysisModal, setAnalysisModal] = useState({ open: false, data: null });
-  const [leftTab, setLeftTab] = useState('intake'); // 'intake' | 'ats' | 'edit' | 'history'
-  const [mobilePane, setMobilePane] = useState('builder'); // 'builder' | 'preview'
+  const leftTab=params.get('panel')||'intake';
+  const setLeftTab=panel=>{if(panel!==leftTab)change({panel})}; // 'intake' | 'ats' | 'edit' | 'history'
+  const mobilePane=params.get('pane')||'builder';
+  const setMobilePane=pane=>change({pane}); // 'builder' | 'preview'
   const [zoom, setZoom] = useState(95);
 
   const [isGenerating, setIsGenerating] = useState(false);
@@ -290,7 +295,6 @@ export default function ResumePage() {
     if (validationErr) {
       const idx = INTAKE_STEPS.findIndex((s) => s.id === validationErr.stepId);
       if (idx >= 0) setStepIndex(idx);
-      setLeftTab('intake');
       setErrorBanner(validationErr.message);
       return;
     }
@@ -307,7 +311,6 @@ export default function ResumePage() {
         s.length < 3 || /^(.)\1{3,}$/i.test(s) || (/^[a-zA-Z]{5,}$/.test(s) && !/[aeiouy]/i.test(s));
       if (!title || looksJunk(title)) {
         setStepIndex(INTAKE_STEPS.findIndex((s) => s.id === 'projects'));
-        setLeftTab('intake');
         setErrorBanner(
           `Project ${i + 1} title "${title}" looks too short or unclear. Enter a real title or remove the empty project.`
         );
@@ -315,7 +318,6 @@ export default function ResumePage() {
       }
       if (desc.length < 10 || looksJunk(desc)) {
         setStepIndex(INTAKE_STEPS.findIndex((s) => s.id === 'projects'));
-        setLeftTab('intake');
         setErrorBanner(
           `Project "${title}" description is too short. Write at least 1 clear sentence describing what you built.`
         );
@@ -875,11 +877,11 @@ export default function ResumePage() {
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
-            onClick={() => setViewMode('landing')}
+            onClick={() => back('/resume')}
             className="px-2.5 py-1 rounded-[6px] border border-[#E0DFDC] dark:border-[#2D3238] text-xs font-semibold inline-flex items-center gap-1 hover:border-[#0A66C2] shrink-0 cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to options</span>
+            <span>Back</span>
           </button>
 
           <div className="flex items-center gap-2">

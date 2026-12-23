@@ -63,6 +63,9 @@ import {
 import { Kpis, Chart } from "./charts";
 import { Assistant, Catalogue, ReportSuite, ServiceInfo, ServiceMenu } from "./features";
 import "./dashboard.css";
+import {useSteps} from '../../useSteps.js';
+import AdminOnboardingPage from '../../pages/admin/AdminOnboardingPage.jsx';
+import AdminSettingsPage from '../../pages/admin/AdminSettingsPage.jsx';
 import { PlacementDesk, TeamAccess } from './PlacementDesk.jsx';
 
 const pages = [
@@ -342,29 +345,29 @@ function Workspace({
   onSignOut?: AppDashboardShellProps["onSignOut"];
 }) {
   const [data, setData] = useState(initial);
-  const [page, setPage] = useState<Page>(initialPage);
-  const entryTool = initialPage === "Products" && typeof window !== "undefined" ?
-    ({"/admin/jobs":"jobs","/admin/posters":"posts","/admin/announcements":"posts"} as Record<string,string>)[window.location.pathname] || "" : "";
-  const [tool, setTool] = useState(entryTool);
-  const [jobOpen, setJobOpen] = useState(Boolean(entryTool));
-  function openTool(next:string, id="") {
-    choose("Job Ready");
-    filter(id);
-    setTool(next);
+  const {location, params, change, visit, close, back}=useSteps();
+  const routes:Record<Page,string>={Home:'/admin',Products:'/admin/products',Membership:'/admin/membership',
+    Learners:'/admin/learners',Users:'/admin/students',Analytics:'/admin/analytics',Settings:'/admin/settings'};
+  const tools:Record<string,string>={desk:'/admin/job-ready',jobs:'/admin/jobs',posts:'/admin/announcements',
+    invite:'/admin/invite',paid:'/admin/onboarding'};
+  const path=location.pathname.replace(/\/$/,'');
+  const tool=path==='/admin/posters'?'posts':Object.keys(tools).find(k=>tools[k]===path)||'';
+  const audit=path==='/admin/admins';
+  const page:Page=tool?'Products':audit?'Settings':(Object.keys(routes) as Page[]).find(p=>routes[p]===path)||initialPage;
+  const jobOpen=!!tool;
+  const batch=params.get('batch')||'';
+  const trends=params.get('trends')==='1';
+  const setTrends=(enabled:boolean)=>enabled?change({trends:1},false,'trends'):close('trends');
+  const view=(params.get('metric') || (page==="Analytics"?"Active users":"Overview")) as View;
+  const setView=(metric:View)=>change({metric});
+  const withBatch=(url:string,id:string)=>url+(id?'?batch='+encodeURIComponent(id):'');
+  function openTool(next:string,id=""){
+    setMenu("");
+    visit(withBatch(tools[next]||tools.desk,id));
   }
-  const [trends, setTrends] = useState(false);
-  const [batch, setBatch] = useState("");
-  const [view, setView] = useState<View>(
-    initialPage === "Analytics" ? "Active users" : "Overview"
-  );
-
-  useEffect(() => {
-    setPage(initialPage);
-    setJobOpen(Boolean(entryTool));
-    setTool(entryTool);
-    setTrends(false);
-    setView(initialPage === "Analytics" ? "Active users" : "Overview");
-  }, [initialPage, entryTool]);
+  const setTool=(next:string)=>openTool(next,batch);
+  useEffect(()=>{setMenu("");setQuery("");setOffset(0);setStatus("All students");
+    window.scrollTo(0,0)},[path,batch]);
 
   const pref = "jobready:" + data.user.email + ":";
   function saved(key: string) {
@@ -392,8 +395,10 @@ function Workspace({
   }>({ key: "name", dir: 1 });
   const [dense, setDense] = useState(() => saved("dense") === "yes");
   const [menu, setMenu] = useState("");
-  const [modal, setModal] = useState<"add" | "contact" | "info" | null>(null);
-  const [aiOpen, setAiOpen] = useState(false);
+  const modal=params.get('dialog');
+  const setModal=(kind:string|null)=>kind?change({dialog:kind},false,'dialog'):close('dialog');
+  const aiOpen=params.has("ai");
+  const setAiOpen=(open:boolean)=>open?change({ai:1},false,'ai'):aiOpen&&close('ai');
   const [aiHover, setAiHover] = useState(false);
   const [product, setProduct] = useState<Product>("Job Ready");
   const [error, setError] = useState("");
@@ -404,7 +409,8 @@ function Workspace({
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("All students");
   const [offset, setOffset] = useState(0);
-  const [student, setStudent] = useState<Student | null>(null);
+  const student=data.students.find(s=>s.id===params.get('student'))||null;
+  const setStudent=(s:Student|null)=>s?change({student:s.id},false,'student'):close('student');
   const name = displayName(data.user);
   const initials = name
     .split(/\s+/)
@@ -416,7 +422,7 @@ function Workspace({
   const hero = page === "Home" || (page === "Analytics" && trends);
   const restricted =
     !hasJob &&
-    (hero || page === "Analytics" || page === "Learners" || page === "Users");
+    (jobOpen || hero || page === "Analytics" || page === "Learners" || page === "Users");
   const history = useMemo(() => series(data, batch, range), [data, batch, range]);
   const rows = history.slice(range),
     past = history.slice(0, range);
@@ -505,7 +511,7 @@ function Workspace({
       const escape = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setMenu("");
-        setAiOpen(false);
+        if(!modal&&!student&&!menu)setAiOpen(false);
       }
     };
     document.addEventListener("pointerdown", outside);
@@ -514,29 +520,18 @@ function Workspace({
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("keydown", escape);
     };
-  }, []);
+  }, [location.key,modal,student,menu]);
   useEffect(() => {
     if (toast) {
       const t = setTimeout(() => setToast(""), 3500);
       return () => clearTimeout(t);
     }
   }, [toast]);
-  function filter(id: string) {
-    setBatch(id);
-    setOffset(0);
-    setQuery("");
-    setStatus("All students");
-  }
-  function go(p: Page, id = "") {
-    filter(id);
-    setSearch("");
-    setPage(p);
-    setJobOpen(false);
-    setTrends(false);
-    setMenu("");
-    setView(p === "Analytics" ? "Active users" : "Overview");
+  function filter(id:string){change({batch:id});}
+  function go(p: Page,id=""){
+    setSearch("");setMenu("");
+    visit(withBatch(routes[p],id));
     onNavigate?.(p);
-    window.scrollTo(0, 0);
   }
   function launch(
     kind: "add" | "contact" | "info",
@@ -550,9 +545,7 @@ function Workspace({
     setMenu("");
     const url = data.productLinks?.[p];
     if (data.purchases.includes(p) && p === "Job Ready") {
-      setPage("Products");
-      setTool("");
-      setJobOpen(true);
+      openTool("desk");
       onNavigate?.("Products");
       window.scrollTo(0, 0);
     } else if (
@@ -869,7 +862,7 @@ function Workspace({
                 onClick={() => {
                   setMenu("");
                   setAiHover(false);
-                  setAiOpen((v) => !v);
+                  setAiOpen(!aiOpen);
                 }}
               >
                 {aiOpen ? (
@@ -956,9 +949,6 @@ function Workspace({
         nextBatchName
       );
       setData(updated);
-      const nextSelected =
-        updated.students.find((s) => s.id === targetStudent.id) || null;
-      setStudent(nextSelected);
       setToast("Batch updated to " + nextBatchName);
     } catch (err) {
       setToast(
@@ -1144,21 +1134,13 @@ function Workspace({
           </div>
         </header>
         <main>
+          {(page!=="Home" || batch || params.size>0) && <button className="link jr-back" onClick={()=>back(jobOpen&&tool!=="desk"?tools.desk:"/admin")}><ChevronLeft size={16}/> Back</button>}
           <div className="intro between">
             <div>
-              <h1>{titles[page]}</h1>
+              <h1>{tool==='paid'?'Student payments':audit?'Access & audit':titles[page]}</h1>
               {!restricted && <p>{subtitles[page]}</p>}
             </div>
-            {page === "Analytics" &&
-            !restricted &&
-            (trends ? (
-              <button className="link jr-back" onClick={() => setTrends(false)}>
-                <ChevronLeft />
-                All reports
-              </button>
-            ) : (
-              <ReportSuite data={data} openTrends={() => setTrends(true)} />
-            ))}
+
           {hero && !restricted && (
               <RangeControl
                 value={range}
@@ -1272,13 +1254,14 @@ function Workspace({
           {(page === "Membership" || (page === "Products" && !jobOpen)) && (
             <Catalogue ownedOnly={page === "Products"} data={data} choose={choose} />
           )}
-          {page === "Products" && jobOpen && hasJob && (
+          {tool==="paid" && hasJob && <AdminOnboardingPage/>}
+          {page === "Products" && jobOpen && tool!=="paid" && hasJob && (
             <PlacementDesk data={data} tool={tool} setTool={setTool} initialBatch={batch}
               createBatch={()=>launch("add")} students={()=>go("Users",batch)}
               move={async (id:string,target:string)=>{
                 if (!source.updateStudentBatch) throw new Error("Batch assignments are unavailable.");
                 setData(await source.updateStudentBatch(id,target));
-              }} paid={()=>onOpenRoute?.("/admin/onboarding")}/>
+              }} paid={()=>setTool("paid")}/>
           )}
           {page === "Users" && !restricted && (
             <>
@@ -1334,7 +1317,7 @@ function Workspace({
                       {filtered.slice(offset, offset + pageSize).map((s) => (
                         <tr key={s.id} onClick={() => setStudent(s)}>
                           <td>
-                            <button onClick={() => setStudent(s)}>
+                            <button onClick={e=>{e.stopPropagation();setStudent(s)}}>
                               {s.name}
                               <small>{s.email}</small>
                             </button>
@@ -1398,7 +1381,8 @@ function Workspace({
             </>
           )}
 
-          {page === "Settings" && (
+          {audit && <AdminSettingsPage/>}
+          {page === "Settings" && !audit && (
             <div className="pair">
               <section className="panel details">
                 <h2>
@@ -1427,7 +1411,7 @@ function Workspace({
                     {data.user.role === "super_admin" && onOpenRoute && (
                       <button
                         className="btn"
-                        onClick={() => onOpenRoute("/admin/admins")}
+                        onClick={() => visit("/admin/admins")}
                       >
                         Admins &amp; audit log
                       </button>
@@ -1568,7 +1552,6 @@ function Workspace({
                   )
                     throw new Error("This batch already exists.");
                   setData(await source.addBatch(value));
-                  filter("");
                   setToast(value + " added");
                 } else {
                   await source.contact(product, value);
@@ -1681,7 +1664,7 @@ function Workspace({
             transition={{ type: "spring", stiffness: 450, damping: 26 }}
             onClick={() => {
               setMenu("");
-              setAiOpen((v) => !v);
+              setAiOpen(!aiOpen);
             }}
           >
             {aiOpen ? (

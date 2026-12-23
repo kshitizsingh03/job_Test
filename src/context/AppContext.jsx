@@ -1,10 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import {
-  INITIAL_POSTS,
-  INITIAL_JOBS,
-  INITIAL_CONVERSATIONS,
-  INITIAL_PRACTICE_HISTORY,
-} from '../../data/mock.js';
+
 
 import { FREE_RESUME_LIMIT } from '../types/resumeSchema.js';
 import { apiFetch, setCsrfToken } from '../services/apiClient.js';
@@ -121,21 +116,23 @@ export function AppProvider({ children }) {
     applications: [],
   });
 
-  const [posts, setPosts] = useState(INITIAL_POSTS);
-  const [jobs, setJobs] = useState(INITIAL_JOBS);
+  const [posts, setPosts] = useState([]);
+  const [jobs, setJobs] = useState([]);
   const [savedJobIds, setSavedJobIds] = useState([]);
   const [appliedJobs, setAppliedJobs] = useState({});
-  const [selectedJobId, setSelectedJobId] = useState(INITIAL_JOBS[0]?.id || '');
+  const [selectedJobId, setSelectedJobId] = useState('');
 
   const [resumeFiles, setResumeFiles] = useState({});
   const [atsScore, setAtsScore] = useState(null);
   const [resumesGenerated, setResumesGenerated] = useState(readStoredCount);
 
-  const [conversations, setConversations] = useState(INITIAL_CONVERSATIONS);
-  const [activeConversationId, setActiveConversationId] = useState('job-alerts');
+  const [conversations, setConversations] = useState([]);
+  const [activeConversationId, setActiveConversationId] = useState('');
   const [notifications, setNotifications] = useState([]);
   const [toasts, setToasts] = useState([]);
-  const [practiceHistory, setPracticeHistory] = useState(INITIAL_PRACTICE_HISTORY);
+  const [practiceHistory, setPracticeHistory] = useState([]);
+  const [practiceSessions, setPracticeSessions] = useState({});
+  const [practiceResults, setPracticeResults] = useState({});
   const [paywallState, setPaywallState] = useState({ open: false, reason: 'upgrade', defaultPlanId: 'pro_400' });
 
   useEffect(() => {
@@ -244,17 +241,12 @@ export function AppProvider({ children }) {
         comments: [],
       }));
 
-      setPosts((prev) => {
-        const localOnly = prev.filter(
-          (item) =>
-            !String(item.id || '').startsWith('poster-') &&
-            !INITIAL_POSTS.some((init) => init.id === item.id)
-        );
-        return [...localOnly, ...dbPosters, ...INITIAL_POSTS];
-      });
+      setPosts(dbPosters);
+      setPracticeHistory(dash.practiceHistory || []);
 
       const appMap = {};
       for (const app of batches.applications || []) {
+        if(app.source==='demo' || app.source==='ai_sample' || app.status==='demo')continue;
         appMap[app.job_id] = {
           appliedAt: new Date(app.created_at).toLocaleDateString(),
           status: app.status,
@@ -417,6 +409,9 @@ export function AppProvider({ children }) {
     setAuthUser(null);
     setStudentDashboard(null);
     setPosts([]);
+    setPracticeHistory([]);
+    setPracticeSessions({});
+    setPracticeResults({});
     setBatchJobsData({adminPicks:[],applications:[],sampleJob:null});
     setNotifications([]);
     setOnboardingDone(false);
@@ -767,6 +762,7 @@ export function AppProvider({ children }) {
     addToast,
     dismissToast,
     practiceHistory,
+    practiceSessions, setPracticeSessions, practiceResults, setPracticeResults,
     addPracticeAttempt,
   };
 

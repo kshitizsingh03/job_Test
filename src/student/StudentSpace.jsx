@@ -1,3 +1,4 @@
+import {useSteps} from '../useSteps.js';
 import React,{useState,useEffect} from 'react';
 import {NavLink,Link,useLocation,useNavigate} from 'react-router-dom';
 import {ArrowRight,ArrowUpRight,Bell,BookOpen,BriefcaseBusiness,Check,ChevronRight,CircleUserRound,
@@ -30,16 +31,17 @@ function Empty({title,children}){
 export function StudentShell({children}){
   const {user,score,logout,notifications,markNotificationRead,markAllNotificationsRead,subscription,
     paywallState,closeUpgradeModal,refreshStudentData,studentDashboard,toasts,dismissToast}=useInfo();
-  const [open,show]=useState(false);
-  const {pathname}=useLocation();
+  const {params,change,close,back,location:{pathname}}=useSteps();
+  const open=params.has('inbox');
+  const show=value=>value?change({inbox:1},false,'inbox'):open&&close('inbox');
   const navigate=useNavigate();
   const initials=user.name?.split(/\s+/).slice(0,2).map(n=>n[0]).join('')||'JR';
   useEffect(()=>{
-    window.scrollTo(0,0); show(false);
-    const onKey=e=>{if(e.key==='Escape')show(false)};
+    window.scrollTo(0,0);
+    const onKey=e=>{if(e.key==='Escape'&&open)show(false)};
     window.addEventListener('keydown',onKey);
     return ()=>window.removeEventListener('keydown',onKey);
-  },[pathname]);
+  },[pathname,open]);
   return <div className="student campus">
     <aside className="campus-nav">
       <Link to="/" className="wordmark"><i>J</i> Job Ready</Link>
@@ -60,11 +62,12 @@ export function StudentShell({children}){
           <div className="split"><h3>Notifications</h3><button className="bare" onClick={markAllNotificationsRead}>Mark all read</button></div>
           {notifications.length===0&&<p>No notifications yet.</p>}
           {notifications.map(n=><button key={n.id} className="notice" data-unread={n.unread} onClick={()=>{
-            markNotificationRead(n.id);show(false);navigate(/^\/(?!\/)/.test(n.route)?n.route:'/');
+            markNotificationRead(n.id);navigate(/^\/(?!\/)/.test(n.route)?n.route:'/');
           }}><b>{n.title}</b><small>{n.detail}</small><small>{n.time}</small></button>)}
         </div>}
       </header>
       <main className="campus-main" key={pathname}>
+        {(pathname!=='/'||params.size>0)&&<button className="bare jr-student-back" onClick={()=>back(pathname==='/resume/editor'?'/resume':'/')}><ArrowRight style={{transform:'rotate(180deg)'}}/>Back</button>}
         {studentDashboard?children:<Empty title="We couldn’t load your workspace."><button className="soft" onClick={refreshStudentData}>Retry</button></Empty>}
       </main>
       <div className="student-toasts" aria-live="polite">{toasts.map(t=><button key={t.id} onClick={()=>dismissToast(t.id)}>{t.message||t.text}<X size={14}/></button>)}</div>
@@ -201,8 +204,10 @@ export function Overview(){
 
 export function Jobs(){
   const {user,roles,batchJobsData,appliedJobs,applyToJob,intake,profile,refreshStudentData}=useInfo();
-  const [tab,setTab]=useState('batch');
-  const [selected,select]=useState('');
+  const {params,change}=useSteps();
+  const tab=params.get('feed')||'batch';
+  const selected=params.get('job');
+  const select=id=>change({job:id});
   const [q,search]=useState('');
   const [live,load]=useState([]);
   const [role,setRole]=useState(roles[0]||'');
@@ -229,7 +234,7 @@ export function Jobs(){
   return <>
     <Head tag={user.batch||'Career centre'} title="Job openings"><button className="soft" onClick={async()=>{fail(await refreshStudentData()?'':'Could not refresh.')}}><RefreshCw/>Refresh</button></Head>
     <div className="job-filter">
-      {[['batch','My batch'],['external','External jobs']].map(([id,title])=><button className="soft" key={id} disabled={busy} aria-pressed={tab===id} onClick={()=>{setTab(id);select('');search('');fail('')}}>{title}</button>)}
+      {[['batch','My batch'],['external','External jobs']].map(([id,title])=><button className="soft" key={id} disabled={busy} aria-pressed={tab===id} onClick={()=>{change({feed:id,job:null});search('');fail('')}}>{title}</button>)}
       {tab==='batch'&&<label className="job-search"><Search/><input aria-label="Filter jobs" placeholder="Title, company or city" value={q} onChange={e=>search(e.target.value)}/></label>}
     </div>
     {tab==='external'&&<form className="job-filter" onSubmit={lookup}>
@@ -268,10 +273,12 @@ export function Jobs(){
 
 export function Resume(){
   const {profile,intake,score,refreshStudentData,user,resumeQuota,openUpgradeModal}=useInfo();
-  const [zoom,setZoom]=useState(()=>window.innerWidth<700?65:95);
+  const [zoom,setZoom]=useState(()=>typeof window!=='undefined'&&window.innerWidth<700?65:95);
   const [busy,setBusy]=useState('');
   const [error,fail]=useState('');
-  const [view,show]=useState(false);
+  const {params,change,close:closeLayer}=useSteps();
+  const view=params.has('preview');
+  const show=visible=>visible?change({preview:1},false,'preview'):closeLayer('preview');
   const [previous,keep]=useState(null);
   const [restore,compare]=useState(false);
   const [message,notify]=useState('');

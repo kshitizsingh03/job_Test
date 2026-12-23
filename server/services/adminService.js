@@ -27,7 +27,7 @@ async function getAllStudentRows() {
   const profiles = await queryAll('SELECT * FROM student_profiles');
   const attempts = await queryAll('SELECT * FROM test_attempts ORDER BY created_at DESC');
   const appCounts = await queryAll(
-    'SELECT user_id, COUNT(*)::int AS cnt FROM job_applications GROUP BY user_id'
+    "SELECT user_id, COUNT(*)::int AS cnt FROM job_applications WHERE status<>'demo' AND source NOT IN ('demo','ai_sample') GROUP BY user_id"
   );
   const aimProfiles = await queryAll('SELECT * FROM aim_profiles');
   const latestGaps = await queryAll(
@@ -80,7 +80,7 @@ async function getAllStudentRows() {
       name: u.name,
       email: u.email,
       photoUrl: u.photo_url || '',
-      batch: u.batch || 'Batch 1 - Nov',
+      batch: u.batch || 'Unassigned',
       resumeStatus,
       atsScore: typeof profile?.ats_score === 'number' ? profile.ats_score : null,
       careerAim: aimProf?.aim_role || profile?.career_aim || intake?.target?.role || '',
@@ -107,7 +107,7 @@ export async function getAdminDashboardSummary() {
       ? Math.round(scored.reduce((sum, s) => sum + s.atsScore, 0) / scored.length)
       : 0;
   const testsRow = await queryOne('SELECT COUNT(*)::int AS cnt FROM test_attempts');
-  const appsRow = await queryOne('SELECT COUNT(*)::int AS cnt FROM job_applications');
+  const appsRow = await queryOne("SELECT COUNT(*)::int AS cnt FROM job_applications WHERE status<>'demo' AND source NOT IN ('demo','ai_sample')");
   const testsTaken = testsRow?.cnt || 0;
   const applicationsCount = appsRow?.cnt || 0;
 
@@ -126,34 +126,7 @@ export async function getAdminDashboardSummary() {
           status: s.status,
           isSample: false,
         }))
-      : [
-          {
-            id: 'sample-1',
-            name: 'Aarav Sharma',
-            email: 'aarav.sample@jobready.in',
-            batch: 'Batch 1 - Nov',
-            resumeStatus: 'Built',
-            atsScore: 84,
-            careerAim: 'Full Stack Developer',
-            testScore: 80,
-            jobsApplied: 2,
-            status: 'active',
-            isSample: true,
-          },
-          {
-            id: 'sample-2',
-            name: 'Priya Nair',
-            email: 'priya.sample@jobready.in',
-            batch: 'Batch 2 - Dec',
-            resumeStatus: 'Intake filled',
-            atsScore: 71,
-            careerAim: 'Backend Engineer',
-            testScore: null,
-            jobsApplied: 0,
-            status: 'inactive',
-            isSample: true,
-          },
-        ];
+      : [];
 
   return {
     stats: {
@@ -240,7 +213,7 @@ export async function getStudentDetailForAdmin(studentId) {
     createdAt: a.created_at,
   }));
   const applications = await queryAll(
-    'SELECT * FROM job_applications WHERE user_id = $1 ORDER BY created_at DESC',
+    "SELECT * FROM job_applications WHERE user_id = $1 AND status<>'demo' AND source NOT IN ('demo','ai_sample') ORDER BY created_at DESC",
     [studentId]
   );
   const aimProf = await queryOne('SELECT * FROM aim_profiles WHERE user_id = $1', [studentId]);
@@ -363,7 +336,7 @@ function mapAdminJob(r) {
 }
 
 export async function listAdminJobs() {
-  const rows = await queryAll('SELECT * FROM job_posts ORDER BY created_at DESC');
+  const rows = await queryAll("SELECT * FROM job_posts WHERE source='admin' ORDER BY created_at DESC");
   return rows.map(mapAdminJob);
 }
 
@@ -542,6 +515,9 @@ export async function listAdmins() {
 }
 
 export async function addAdminByEmail(actor, email) {
+  if (actor?.role !== 'super_admin') {
+    throw new ApiError(403, 'Super admin access required.');
+  }
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     throw new ApiError(400, 'Please enter a valid Google email address.');
@@ -602,6 +578,9 @@ export async function addAdminByEmail(actor, email) {
 }
 
 export async function removeAdminById(actor, targetUserId) {
+  if (actor?.role !== 'super_admin') {
+    throw new ApiError(403, 'Super admin access required.');
+  }
   const target = await queryOne('SELECT * FROM users WHERE id = $1', [targetUserId]);
   if (!target) throw new ApiError(404, 'Admin user not found.');
 
@@ -1380,7 +1359,7 @@ export async function getJobReadyAdminSnapshot(adminUser) {
     queryAll(
       `SELECT user_id, MIN(paid_at) AS first_sub_at
        FROM subscription_orders
-       WHERE status = 'paid' AND paid_at IS NOT NULL
+       WHERE provider IS DISTINCT FROM 'instant_checkout' AND status = 'paid' AND paid_at IS NOT NULL
        GROUP BY user_id`
     ),
     queryAll(
@@ -1397,7 +1376,7 @@ export async function getJobReadyAdminSnapshot(adminUser) {
     queryAll(
       `SELECT user_id, created_at
        FROM job_applications
-       WHERE created_at >= (NOW() - INTERVAL '731 days')`
+       WHERE status<>'demo' AND source NOT IN ('demo','ai_sample') AND created_at >= (NOW() - INTERVAL '731 days')`
     ),
     queryAll(
       `SELECT user_id, created_at
@@ -1412,6 +1391,7 @@ export async function getJobReadyAdminSnapshot(adminUser) {
     queryAll(
       `SELECT status, COUNT(*)::int AS cnt, COALESCE(SUM(amount_inr), 0)::bigint AS total_inr
        FROM subscription_orders
+       WHERE provider IS DISTINCT FROM 'instant_checkout'
        GROUP BY status`
     ),
     queryOne(

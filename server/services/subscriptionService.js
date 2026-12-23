@@ -158,7 +158,7 @@ export async function getSubscriptionState(userId) {
   let orders = [];
   try {
     orders = await queryAll(
-      'SELECT id, plan_id, plan_name, amount_inr, status, provider, razorpay_payment_id, created_at, paid_at FROM subscription_orders WHERE user_id = $1 ORDER BY created_at DESC LIMIT 10',
+      "SELECT id, plan_id, plan_name, amount_inr, status, provider, razorpay_payment_id, created_at, paid_at FROM subscription_orders WHERE user_id = $1 AND provider IS DISTINCT FROM 'instant_checkout' ORDER BY created_at DESC LIMIT 10",
       [userId]
     );
   } catch {
@@ -198,7 +198,7 @@ async function activatePlanForUser({
   orderId,
   plan,
   paymentId,
-  provider = 'instant_checkout',
+  provider = 'razorpay',
   razorpayOrderId = '',
   insertOrder = true,
 }) {
@@ -340,24 +340,7 @@ export async function checkoutSubscriptionPlan(userId, { planId }, customFetch =
     };
   }
 
-  // Fallback instant activation when Razorpay keys are not configured yet
-  const orderId = newId();
-  const paymentId = `jr_pay_${Date.now()}`;
-  const activated = await activatePlanForUser({
-    userId,
-    userEmail: user.email,
-    userRole: user.role,
-    orderId,
-    plan,
-    paymentId,
-    provider: 'instant_checkout',
-    insertOrder: true,
-  });
-
-  return {
-    mode: 'instant',
-    ...activated,
-  };
+  throw new ApiError(503,'Online payments are currently unavailable. Contact your placement team.');
 }
 
 export async function verifyRazorpaySubscriptionPayment(

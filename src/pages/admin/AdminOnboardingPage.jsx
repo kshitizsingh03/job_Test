@@ -1,18 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Copy,
-  CreditCard,
-  Download,
-  Loader2,
-  QrCode,
-  RefreshCw,
-  Search,
-  Share2,
-  XCircle,
-} from 'lucide-react';
+import {Copy,Download,QrCode,RefreshCw,Share2,CreditCard,CheckCircle2} from 'lucide-react';
+import {useSteps} from '../../useSteps.js';
 import { apiFetch } from '../../services/apiClient.js';
 
 function buildSlotOptions() {
@@ -26,16 +15,9 @@ function buildSlotOptions() {
   return options;
 }
 
-const STATUS_STYLE = {
-  pending: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-800',
-  paid: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-emerald-800',
-  cancelled: 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
-  expired: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/30 dark:text-rose-300 dark:border-rose-800',
-};
-
 export default function AdminOnboardingPage() {
   const slotOptions = useMemo(() => buildSlotOptions(), []);
-  const [config, setConfig] = useState({ configured: true, missing: [], defaultAmountInr: 4999 });
+  const [config, setConfig] = useState({ configured: false, missing: [], defaultAmountInr: 4999 });
   const [onboardings, setOnboardings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -51,7 +33,14 @@ export default function AdminOnboardingPage() {
   });
   const [creating, setCreating] = useState(false);
 
-  const [activeRecord, setActiveRecord] = useState(null);
+  const {params,change,close}=useSteps();
+  const [recent,remember]=useState(null);
+  const id=params.get('payment');
+  const activeRecord=onboardings.find(row=>row.id===id)||(recent?.id===id?recent:null);
+  function select(row){
+    remember(row);change({payment:row.id},false,'payment');
+  }
+  useEffect(()=>{if(id)document.getElementById('jr-receipt')?.scrollIntoView({block:'nearest'})},[id]);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copiedId, setCopiedId] = useState(null);
   const [actionBusyId, setActionBusyId] = useState(null);
@@ -78,10 +67,7 @@ export default function AdminOnboardingPage() {
       if (data.config?.defaultAmountInr && !form.studentName && !form.studentEmail) {
         setForm((prev) => ({ ...prev, amountInr: data.config.defaultAmountInr }));
       }
-      if (activeRecord) {
-        const updated = (data.onboardings || []).find((row) => row.id === activeRecord.id);
-        if (updated) setActiveRecord(updated);
-      }
+
     } catch (e) {
       setError(e.message || 'Could not load onboarding records.');
     } finally {
@@ -96,8 +82,9 @@ export default function AdminOnboardingPage() {
 
   useEffect(() => {
     let cancelled = false;
+    setQrDataUrl('');
     async function buildQr() {
-      if (!activeRecord?.paymentUrl) {
+      if (!activeRecord?.paymentUrl || activeRecord.status!=='pending') {
         setQrDataUrl('');
         return;
       }
@@ -116,7 +103,7 @@ export default function AdminOnboardingPage() {
     return () => {
       cancelled = true;
     };
-  }, [activeRecord?.id, activeRecord?.paymentUrl]);
+  }, [activeRecord?.id, activeRecord?.paymentUrl,activeRecord?.status]);
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -135,7 +122,7 @@ export default function AdminOnboardingPage() {
           note: form.note.trim() || undefined,
         }),
       });
-      setActiveRecord(data.onboarding);
+      select(data.onboarding);
       setNotice(`Payment link generated for ${data.onboarding.studentName}.`);
       setForm((prev) => ({
         ...prev,
@@ -193,7 +180,7 @@ export default function AdminOnboardingPage() {
         body: body ? JSON.stringify(body) : undefined,
       });
       if (data.onboarding) {
-        if (activeRecord?.id === record.id) setActiveRecord(data.onboarding);
+        if (activeRecord?.id === record.id) remember(data.onboarding);
       }
       setNotice(
         action === 'regenerate'
@@ -218,435 +205,69 @@ export default function AdminOnboardingPage() {
     return Array.from(set);
   }, [slotOptions, onboardings]);
 
-  return (
-    <div className="space-y-6 pb-16 md:pb-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-        <div>
-          <h1 className="text-lg font-bold text-[#1D2226] dark:text-[#E8EAED]">
-            Student Onboarding & Razorpay QR
-          </h1>
-          <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
-            Create Razorpay payment links with scannable QR codes. Verified payments automatically unlock paid student limits.
-          </p>
-        </div>
-      </div>
-
-      {!config.configured && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 px-4 py-3 flex items-start gap-3">
-          <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-          <div className="text-xs text-amber-900 dark:text-amber-200 space-y-1">
-            <div className="font-semibold">Razorpay TEST keys are not configured on the server</div>
-            <div>
-              Add <span className="font-mono font-semibold">{(config.missing || []).join(', ') || 'RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET'}</span> to your environment variables and redeploy to generate live payment links. Offline payments remain available.
-            </div>
-          </div>
-        </div>
-      )}
-
-      {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 dark:bg-rose-950/30 dark:border-rose-800 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300">
-          {error}
-        </div>
-      )}
-
-      {notice && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30 dark:border-emerald-800 px-4 py-2.5 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{notice}</span>
-        </div>
-      )}
-
-      {/* Form + QR Payment Card */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <form
-          onSubmit={handleCreate}
-          className="lg:col-span-7 bg-white dark:bg-[#1B1F23] rounded-xl border border-[#E2E8F0] dark:border-[#2D3238] p-5 space-y-4 shadow-sm"
-        >
-          <div className="flex items-center gap-2">
-            <CreditCard className="w-4 h-4 text-[#0A66C2]" />
-            <h2 className="text-sm font-bold text-[#1D2226] dark:text-[#E8EAED]">
-              New Student Payment Link
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] font-semibold text-[#65676B] dark:text-[#9AA0A6] mb-1">
-                Student Name *
-              </label>
-              <input
-                type="text"
-                required
-                value={form.studentName}
-                onChange={(e) => setForm((p) => ({ ...p, studentName: e.target.value }))}
-                placeholder="e.g. Aarav Sharma"
-                className="w-full px-3 py-2 text-xs rounded-lg border border-[#E2E8F0] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#14171A] text-[#1D2226] dark:text-[#E8EAED] focus:outline-none focus:ring-2 focus:ring-[#0A66C2]/30"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-[#65676B] dark:text-[#9AA0A6] mb-1">
-                Student Email *
-              </label>
-              <input
-                type="email"
-                required
-                value={form.studentEmail}
-                onChange={(e) => setForm((p) => ({ ...p, studentEmail: e.target.value }))}
-                placeholder="student@gmail.com"
-                className="w-full px-3 py-2 text-xs rounded-lg border border-[#E2E8F0] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#14171A] text-[#1D2226] dark:text-[#E8EAED] focus:outline-none focus:ring-2 focus:ring-[#0A66C2]/30"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-[#65676B] dark:text-[#9AA0A6] mb-1">
-                Phone (optional, for WhatsApp)
-              </label>
-              <input
-                type="tel"
-                value={form.studentPhone}
-                onChange={(e) => setForm((p) => ({ ...p, studentPhone: e.target.value }))}
-                placeholder="+91 9876543210"
-                className="w-full px-3 py-2 text-xs rounded-lg border border-[#E2E8F0] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#14171A] text-[#1D2226] dark:text-[#E8EAED] focus:outline-none focus:ring-2 focus:ring-[#0A66C2]/30"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-[#65676B] dark:text-[#9AA0A6] mb-1">
-                Program Slot *
-              </label>
-              <select
-                value={form.programSlot}
-                onChange={(e) => setForm((p) => ({ ...p, programSlot: e.target.value }))}
-                className="w-full px-3 py-2 text-xs rounded-lg border border-[#E2E8F0] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#14171A] text-[#1D2226] dark:text-[#E8EAED] focus:outline-none focus:ring-2 focus:ring-[#0A66C2]/30"
-              >
-                {slotOptions.map((slot) => (
-                  <option key={slot} value={slot}>
-                    {slot}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-[#65676B] dark:text-[#9AA0A6] mb-1">
-                Amount (INR) *
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={500000}
-                required
-                value={form.amountInr}
-                onChange={(e) => setForm((p) => ({ ...p, amountInr: e.target.value }))}
-                className="w-full px-3 py-2 text-xs rounded-lg border border-[#E2E8F0] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#14171A] text-[#1D2226] dark:text-[#E8EAED] focus:outline-none focus:ring-2 focus:ring-[#0A66C2]/30"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-[#65676B] dark:text-[#9AA0A6] mb-1">
-                Note (optional)
-              </label>
-              <input
-                type="text"
-                value={form.note}
-                onChange={(e) => setForm((p) => ({ ...p, note: e.target.value }))}
-                placeholder="Scholarship / counselor name"
-                className="w-full px-3 py-2 text-xs rounded-lg border border-[#E2E8F0] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#14171A] text-[#1D2226] dark:text-[#E8EAED] focus:outline-none focus:ring-2 focus:ring-[#0A66C2]/30"
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center justify-end pt-1">
-            <button
-              type="submit"
-              disabled={creating || !config.configured}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-[#0A66C2] text-white hover:bg-[#08529B] disabled:opacity-50 transition-colors"
-            >
-              {creating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <QrCode className="w-3.5 h-3.5" />}
-              {creating ? 'Generating Payment Link...' : 'Generate Payment Link & QR'}
-            </button>
-          </div>
-        </form>
-
-        {/* Active QR Card */}
-        <div className="lg:col-span-5 bg-white dark:bg-[#1B1F23] rounded-xl border border-[#E2E8F0] dark:border-[#2D3238] p-5 shadow-sm flex flex-col justify-between">
-          {!activeRecord ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-center py-8 px-4 text-[#65676B] dark:text-[#9AA0A6]">
-              <QrCode className="w-10 h-10 mb-2 opacity-30" />
-              <div className="text-xs font-semibold text-[#1D2226] dark:text-[#E8EAED]">
-                No Payment Card Selected
-              </div>
-              <p className="text-[11px] mt-1">
-                Create a payment link on the left or click &ldquo;View QR&rdquo; on any pending onboarding row to scan or share.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-sm font-bold text-[#1D2226] dark:text-[#E8EAED]">
-                    {activeRecord.studentName}
-                  </div>
-                  <div className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
-                    {activeRecord.studentEmail} · {activeRecord.programSlot}
-                  </div>
-                </div>
-                <span
-                  className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full border ${
-                    STATUS_STYLE[activeRecord.status] || STATUS_STYLE.pending
-                  }`}
-                >
-                  {activeRecord.status}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#F8FAFC] dark:bg-[#14171A] border border-[#E2E8F0] dark:border-[#2D3238]">
-                <span className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">Payable Amount</span>
-                <span className="text-base font-bold text-[#1D2226] dark:text-[#E8EAED]">
-                  INR {Number(activeRecord.amountInr || 0).toLocaleString('en-IN')}
-                </span>
-              </div>
-
-              {qrDataUrl ? (
-                <div className="flex flex-col items-center justify-center p-3 rounded-xl bg-white border border-[#E2E8F0]">
-                  <img
-                    src={qrDataUrl}
-                    alt={`Payment QR for ${activeRecord.studentName}`}
-                    className="w-44 h-44 object-contain"
-                  />
-                  <span className="text-[10px] text-[#65676B] mt-1">
-                    Scan with any UPI app or open Razorpay checkout
-                  </span>
-                </div>
-              ) : (
-                <div className="py-6 text-center text-xs text-[#65676B] dark:text-[#9AA0A6] border border-dashed border-[#E2E8F0] dark:border-[#2D3238] rounded-xl">
-                  {activeRecord.status === 'paid'
-                    ? 'Payment already completed.'
-                    : 'No payment URL on this record yet.'}
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={!activeRecord.paymentUrl}
-                  onClick={() => handleCopy(activeRecord)}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-[#E2E8F0] dark:border-[#2D3238] text-[#1D2226] dark:text-[#E8EAED] hover:bg-[#F8FAFC] dark:hover:bg-[#23282D] disabled:opacity-40"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  {copiedId === activeRecord.id ? 'Copied!' : 'Copy link'}
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!qrDataUrl}
-                  onClick={() => handleDownloadQr(activeRecord)}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-[#E2E8F0] dark:border-[#2D3238] text-[#1D2226] dark:text-[#E8EAED] hover:bg-[#F8FAFC] dark:hover:bg-[#23282D] disabled:opacity-40"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Download QR
-                </button>
-
-                <a
-                  href={buildWhatsAppHref(activeRecord)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 ${
-                    !activeRecord.paymentUrl ? 'pointer-events-none opacity-40' : ''
-                  }`}
-                >
-                  <Share2 className="w-3.5 h-3.5" />
-                  Share on WhatsApp
-                </a>
-
-                {activeRecord.status === 'pending' ? (
-                  <div className="flex gap-1.5">
-                    <button
-                      type="button"
-                      disabled={actionBusyId === activeRecord.id || !config.configured}
-                      onClick={() => handleRowAction(activeRecord, 'regenerate')}
-                      title="Regenerate payment link"
-                      className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold border border-[#E2E8F0] dark:border-[#2D3238] text-[#0A66C2] hover:bg-blue-50 dark:hover:bg-blue-950/30 disabled:opacity-40"
-                    >
-                      <RefreshCw className="w-3 h-3" />
-                      Regenerate
-                    </button>
-                    <button
-                      type="button"
-                      disabled={actionBusyId === activeRecord.id}
-                      onClick={() => handleRowAction(activeRecord, 'cancel')}
-                      title="Cancel payment link"
-                      className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-40"
-                    >
-                      <XCircle className="w-3 h-3" />
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={actionBusyId === activeRecord.id || activeRecord.status === 'paid' || !config.configured}
-                    onClick={() => handleRowAction(activeRecord, 'regenerate')}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-[#E2E8F0] dark:border-[#2D3238] text-[#0A66C2] hover:bg-blue-50 dark:hover:bg-blue-950/30 disabled:opacity-40"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    Regenerate
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Onboarding List */}
-      <div className="bg-white dark:bg-[#1B1F23] rounded-xl border border-[#E2E8F0] dark:border-[#2D3238] shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-[#E2E8F0] dark:border-[#2D3238] flex flex-col sm:flex-row gap-2.5 sm:items-center sm:justify-between">
-          <div className="relative flex-1 max-w-sm">
-            <Search className="w-3.5 h-3.5 text-[#65676B] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && load({ search: e.target.value })}
-              placeholder="Search student name or email..."
-              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-[#E2E8F0] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#14171A] text-[#1D2226] dark:text-[#E8EAED] focus:outline-none focus:ring-2 focus:ring-[#0A66C2]/30"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={slotFilter}
-              onChange={(e) => setSlotFilter(e.target.value)}
-              className="px-2.5 py-1.5 text-xs rounded-lg border border-[#E2E8F0] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#14171A] text-[#1D2226] dark:text-[#E8EAED]"
-            >
-              <option value="">All slots</option>
-              {allSlots.map((slot) => (
-                <option key={slot} value={slot}>
-                  {slot}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-2.5 py-1.5 text-xs rounded-lg border border-[#E2E8F0] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#14171A] text-[#1D2226] dark:text-[#E8EAED]"
-            >
-              <option value="">All statuses</option>
-              <option value="pending">Pending</option>
-              <option value="paid">Paid</option>
-              <option value="cancelled">Cancelled</option>
-              <option value="expired">Expired</option>
-            </select>
-
-            <button
-              type="button"
-              onClick={() => load()}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[#E2E8F0] dark:border-[#2D3238] text-[#1D2226] dark:text-[#E8EAED] hover:bg-[#F8FAFC] dark:hover:bg-[#23282D]"
-            >
-              Apply
-            </button>
-          </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead className="sticky top-0 bg-[#F8FAFC] dark:bg-[#14171A] border-b border-[#E2E8F0] dark:border-[#2D3238] text-[11px] font-semibold text-[#65676B] dark:text-[#9AA0A6]">
-              <tr>
-                <th className="py-2.5 px-4">Student</th>
-                <th className="py-2.5 px-3">Slot</th>
-                <th className="py-2.5 px-3">Amount</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3">Paid Date</th>
-                <th className="py-2.5 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#2D3238] text-xs">
-              {loading ? (
-                Array.from({ length: 4 }).map((_, idx) => (
-                  <tr key={idx}>
-                    <td colSpan={6} className="py-3 px-4">
-                      <div className="h-4 rounded bg-slate-200 dark:bg-slate-800 animate-pulse" />
-                    </td>
-                  </tr>
-                ))
-              ) : onboardings.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-10 px-4 text-center text-xs text-[#65676B] dark:text-[#9AA0A6]">
-                    No onboarding records found yet. Create a payment link above to get started.
-                  </td>
-                </tr>
-              ) : (
-                onboardings.map((row) => (
-                  <tr
-                    key={row.id}
-                    className="hover:bg-[#F8FAFC] dark:hover:bg-[#23282D]/60 transition-colors"
-                  >
-                    <td className="py-3 px-4">
-                      <div className="font-semibold text-[#1D2226] dark:text-[#E8EAED]">
-                        {row.studentName}
-                      </div>
-                      <div className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
-                        {row.studentEmail}
-                        {row.linkedUserId && (
-                          <span className="ml-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
-                            · Linked
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 text-[#1D2226] dark:text-[#E8EAED] whitespace-nowrap">
-                      {row.programSlot}
-                    </td>
-                    <td className="py-3 px-3 font-semibold text-[#1D2226] dark:text-[#E8EAED] whitespace-nowrap">
-                      INR {Number(row.amountInr || 0).toLocaleString('en-IN')}
-                    </td>
-                    <td className="py-3 px-3 whitespace-nowrap">
-                      <span
-                        className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full border ${
-                          STATUS_STYLE[row.status] || STATUS_STYLE.pending
-                        }`}
-                      >
-                        {row.status}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-[11px] text-[#65676B] dark:text-[#9AA0A6] whitespace-nowrap">
-                      {row.paidAt ? new Date(row.paidAt).toLocaleDateString() : '—'}
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
-                      {row.paymentUrl && (
-                        <button
-                          type="button"
-                          onClick={() => setActiveRecord(row)}
-                          className="px-2.5 py-1 rounded-md text-[11px] font-semibold border border-[#E2E8F0] dark:border-[#2D3238] text-[#0A66C2] hover:bg-blue-50 dark:hover:bg-blue-950/30"
-                        >
-                          View QR
-                        </button>
-                      )}
-                      {row.status !== 'paid' && (
-                        <button
-                          type="button"
-                          disabled={actionBusyId === row.id}
-                          onClick={() => {
-                            if (window.confirm(`Mark ${row.studentName} (${row.studentEmail}) as paid offline?`)) {
-                              handleRowAction(row, 'mark-paid', { note: 'Paid offline (cash/bank)' });
-                            }
-                          }}
-                          className="px-2.5 py-1 rounded-md text-[11px] font-semibold border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 disabled:opacity-50"
-                        >
-                          Mark as paid (offline)
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+  const record=activeRecord;
+  const money=n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(n);
+  const input=(key,title,type='text',required=true)=><label>{title}
+    <input type={type} min={type==='number'?100:undefined} max={type==='number'?500000:undefined} step={type==='number'?'1':undefined}
+      value={form[key]} required={required} onChange={e=>setForm({...form,[key]:e.target.value})}/>
+  </label>;
+  return <div className="desk pay-desk">
+    <div className="desk-bar">
+      <span className="pay-badge" data-state={config.configured?'paid':'pending'}>{loading?'Checking payments…':config.configured?'Razorpay connected':'Online payments unavailable'}</span>
+      {!loading&&!config.configured&&<small>Connect Razorpay on the server to issue links. You can still review existing records.</small>}
     </div>
-  );
+    {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
+    <div className="pay-layout">
+      <section className="panel">
+        <h2><CreditCard size={20}/> New payment link</h2>
+        <small>Create a link and QR code for one student.</small>
+        <form onSubmit={handleCreate}>
+          <div className="desk-grid">
+            {input('studentName','Student name')}{input('studentEmail','Email','email')}
+            {input('studentPhone','WhatsApp number (optional)','tel',false)}
+            <label>Programme month<select required value={form.programSlot} onChange={e=>setForm({...form,programSlot:e.target.value})}>
+              {slotOptions.map(o=><option key={o}>{o}</option>)}
+            </select></label>
+            {input('amountInr','Amount (₹)','number')}{input('note','Note (optional)','text',false)}
+          </div>
+          <button className="btn primary" disabled={creating||loading||!config.configured}><QrCode/>{creating?'Creating link…':'Create payment link & QR'}</button>
+        </form>
+      </section>
+      <section id="jr-receipt" className="panel pay-receipt">
+        {record?<><div className="desk-bar"><span className="pay-badge" data-state={record.status}>{record.status}</span>
+          <button className="link" onClick={()=>close('payment')}>Close</button></div>
+          <strong>{money(record.amountInr)}</strong><b>{record.studentName} · {record.programSlot}</b><small>{record.studentEmail}</small>
+          {record.status==='pending'&&record.paymentUrl&&<>
+            {qrDataUrl&&<img alt="Scan to open the payment link" src={qrDataUrl} width="159"/>}
+            <div className="desk-bar">
+              <button className="btn" onClick={()=>handleCopy(record)}><Copy/>{copiedId===id?'Copied':'Copy link'}</button>
+              <button className="btn" disabled={!qrDataUrl} onClick={()=>handleDownloadQr(record)}><Download/>QR</button>
+              <a className="btn" target="_blank" rel="noreferrer" href={buildWhatsAppHref(record)}><Share2/>WhatsApp</a>
+            </div></>}
+          {record.status!=='paid'&&<div className="desk-bar">
+            <button className="link" disabled={!!actionBusyId||!config.configured} onClick={()=>{if(confirm('Replace this payment link?'))handleRowAction(record,'regenerate')}}>Regenerate</button>
+            {record.status==='pending'&&<button className="link" disabled={!!actionBusyId||!config.configured} onClick={()=>{if(confirm('Cancel this payment link?'))handleRowAction(record,'cancel')}}>Cancel link</button>}
+          </div>}
+        </>:<><div className="receipt-symbol"><QrCode size={40}/></div><h2>Payment preview</h2><small>Create a link or select a record below to see its status and sharing options.</small></>}
+      </section>
+    </div>
+    <section className="panel"><div className="between"><h2>Payment records</h2><button className="btn" onClick={()=>load()} disabled={loading}><RefreshCw/>Refresh</button></div>
+      <form className="pay-filters" onSubmit={e=>{e.preventDefault();load()}}>
+        <input type="search" aria-label="Find a student" placeholder="Search by name or email" value={search} onChange={e=>setSearch(e.target.value)}/>
+        <select aria-label="Month" value={slotFilter} onChange={e=>setSlotFilter(e.target.value)}><option value="">All months</option>{allSlots.map(s=><option key={s}>{s}</option>)}</select>
+        <select aria-label="Payment status" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">All statuses</option>{['pending','paid','expired','cancelled'].map(s=><option key={s}>{s}</option>)}</select>
+        <button className="btn">Search</button>
+      </form>
+      {loading?<small>Loading records…</small>:!onboardings.length?<small>No payments found.</small>:onboardings.map(row=>
+        <div key={row.id} className="desk-item">
+          <span><b>{row.studentName}</b><small>{row.studentEmail} · {row.programSlot}</small></span>
+          <b>{money(row.amountInr)}</b><span className="pay-badge" data-state={row.status}>{row.status}</span>
+          {row.paidAt&&<small>{new Date(row.paidAt).toLocaleDateString('en-IN')}</small>}
+          <button className="btn" onClick={()=>select(row)}>{row.status==='pending'?'View QR':'Details'}</button>
+          {row.status!=='paid'&&<button className="btn" disabled={!!actionBusyId} onClick={()=>{
+            if(confirm('Confirm receipt of '+money(row.amountInr)+' offline from '+row.studentEmail+'? This grants paid access.'))handleRowAction(row,'mark-paid',{note:'Paid offline (cash/bank)'});
+          }}><CheckCircle2/>Mark paid offline</button>}
+        </div>)}
+    </section>
+  </div>;
 }

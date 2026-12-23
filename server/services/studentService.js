@@ -1,3 +1,4 @@
+import {getPracticeHistory} from './practiceService.js';
 import crypto from 'node:crypto';
 import { newId, query, queryAll, queryOne } from '../db.js';
 import { ApiError, callLlm, getLlmConfig, parseLlmJsonSafely } from '../lib/llm.js';
@@ -154,7 +155,7 @@ export async function getStudentDashboardState(userId) {
   );
 
   const applications = await queryAll(
-    'SELECT * FROM job_applications WHERE user_id = $1 ORDER BY created_at DESC',
+    "SELECT * FROM job_applications WHERE user_id = $1 AND status<>'demo' AND source NOT IN ('demo','ai_sample') ORDER BY created_at DESC",
     [userId]
   );
 
@@ -186,48 +187,42 @@ export async function getStudentDashboardState(userId) {
       key: 'profile',
       label: 'Profile',
       done: hasProfile,
-      isSample: !hasProfile,
-      value: hasProfile ? intake.personal.name : 'Sample: Complete profile details',
+      value: hasProfile ? intake.personal.name : 'Complete profile details',
       route: '/resume',
     },
     {
       key: 'resume',
       label: 'Resume',
       done: hasResume,
-      isSample: !hasResume,
-      value: hasResume ? 'ATS Resume ready' : 'Sample: Build or upload PDF',
+      value: hasResume ? 'ATS Resume ready' : 'Build or upload PDF',
       route: '/resume',
     },
     {
       key: 'ats',
       label: 'ATS Score',
       done: hasAts && atsScore >= 80,
-      isSample: !hasAts,
-      value: hasAts ? `${atsScore}/100` : 'Sample: 74/100',
+      value: hasAts ? `${atsScore}/100` : 'Not scored yet',
       route: '/resume',
     },
     {
       key: 'aim',
       label: 'Career Aim',
       done: hasAim,
-      isSample: !hasAim,
-      value: hasAim ? (aimProfileRow?.aim_role || profile.career_aim) : 'Sample: Software Developer',
+      value: hasAim ? (aimProfileRow?.aim_role || profile.career_aim) : 'Choose a role',
       route: '/practice',
     },
     {
       key: 'quickTest',
       label: 'Quick Test',
       done: hasTest,
-      isSample: !hasTest,
-      value: hasTest ? `${latestAttempt.score}% (${latestAttempt.total} MCQs)` : 'Sample: 80% (10 MCQs)',
+      value: hasTest ? `${latestAttempt.score}% (${latestAttempt.total} MCQs)` : 'No attempts yet',
       route: '/practice',
     },
     {
       key: 'jobsApplied',
       label: 'Jobs Applied',
       done: realAppsCount > 0,
-      isSample: realAppsCount === 0,
-      value: realAppsCount > 0 ? `${realAppsCount} applied` : 'Sample: 1 demo application',
+      value: realAppsCount > 0 ? `${realAppsCount} applied` : '0 applied',
       route: '/jobs',
     },
   ];
@@ -311,6 +306,7 @@ export async function getStudentDashboardState(userId) {
       jobSearchRequestedAt: profile?.job_search_requested_at || null,
       tokenUsage,
     },
+    practiceHistory: await getPracticeHistory(userId),
     latestTest: latestAttempt
       ? {
           id: latestAttempt.id,

@@ -1,5 +1,6 @@
 import React from 'react';
-import { useNavigate, useLocation, Link } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
+import { useSteps } from '../useSteps.js';
 import { SmokeLogin } from '@/components/ui/smoke-login';
 import { useApp } from '../context/AppContext.jsx';
 
@@ -10,8 +11,8 @@ export default function LoginPage() {
     googleClientId,
   } = useApp();
   const navigate = useNavigate();
-  const location = useLocation();
-  const urlError = new URLSearchParams(location.search).get('error') || '';
+  const {params,change,close}=useSteps();
+  const urlError = params.get('error') || '';
 
   const handleSubmit = async ({ email, password, name, mode }) => {
     if (mode === 'signup') {
@@ -32,9 +33,12 @@ export default function LoginPage() {
 
   return (
     <SmokeLogin
+      jobReadyFace
+      formMode={params.has('signup')?'signup':'signin'}
+      onModeChange={next=>next==='signup'?change({signup:1},false,'signup'):close('signup')}
       brand="JobReady"
       headline="Build proof. Get shortlisted."
-      tagline="Personal AI Mentor, Gap Report & 4-week placement roadmap."
+      tagline="Check your resume, practise for interviews and explore openings for your batch."
       title="Welcome back"
       subtitle="Sign in to pick up where you left off."
       onSubmit={handleSubmit}
