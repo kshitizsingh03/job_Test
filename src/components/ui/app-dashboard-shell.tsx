@@ -25,6 +25,7 @@ import {
   Bell,
   ChevronRight,
   ChevronLeft,
+  ChevronDown,
   Wallet,
   ArrowRight,
   Plus,
@@ -44,6 +45,8 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { AIOrbAvatar } from "./ai-orb-avatar";
 import {
   apiSource,
   displayName,
@@ -231,10 +234,14 @@ function Modal({
   title,
   close,
   children,
+  dialogClass = "",
+  headerIcon,
 }: {
   title: string;
   close: () => void;
   children: ReactNode;
+  dialogClass?: string;
+  headerIcon?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -244,7 +251,7 @@ function Modal({
   }, []);
   return (
     <dialog
-      className={title === "Menu" ? "drawer" : ""}
+      className={title === "Menu" ? "drawer" : dialogClass}
       ref={ref}
       aria-label={title}
       onCancel={close}
@@ -254,7 +261,10 @@ function Modal({
     >
       <div className="dialoginner">
         <div className="between">
-          <h2>{title}</h2>
+          <h2 style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+            {headerIcon}
+            <span>{title}</span>
+          </h2>
           <button className="icon" aria-label="Close" onClick={close}>
             <X />
           </button>
@@ -366,7 +376,7 @@ function Workspace({
     () => periods.find((n) => n === Number(saved("period"))) ?? 15
   );
   const [collapsed, setCollapsed] = useState(() => saved("rail") === "closed");
-  const [theme, setTheme] = useState(() => saved("theme") || "auto");
+  const [theme] = useState("light");
   const [search, setSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const [sort, setSort] = useState<{
@@ -375,7 +385,9 @@ function Workspace({
   }>({ key: "name", dir: 1 });
   const [dense, setDense] = useState(() => saved("dense") === "yes");
   const [menu, setMenu] = useState("");
-  const [modal, setModal] = useState<"add" | "contact" | "info" | "ai" | null>(null);
+  const [modal, setModal] = useState<"add" | "contact" | "info" | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiHover, setAiHover] = useState(false);
   const [product, setProduct] = useState<Product>("Job Ready");
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
@@ -483,8 +495,11 @@ function Workspace({
     const outside = (e: Event) => {
       if (!(e.target as Element)?.closest(".menuarea, dialog")) setMenu("");
     };
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenu("");
+      const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMenu("");
+        setAiOpen(false);
+      }
     };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", escape);
@@ -517,7 +532,7 @@ function Workspace({
     window.scrollTo(0, 0);
   }
   function launch(
-    kind: "add" | "contact" | "info" | "ai",
+    kind: "add" | "contact" | "info",
     p: Product = "Job Ready"
   ) {
     setError("");
@@ -827,24 +842,48 @@ function Workspace({
           ))}
         </nav>
         <div className="railfoot">
-          {hasJob && (
-            <button
-              className="jr-ai"
-              aria-label="Ask AI"
-              title="Ask AI"
-              onClick={() => {
-                setMenu("");
-                launch("ai");
-              }}
-            >
-              <Sparkles size={18} />
-              {!mini && (
-                <>
-                  <b>Ask AI</b>
-                  <ArrowRight size={15} />
-                </>
-              )}
-            </button>
+          {hasJob && !drawer && (
+            <div className="jr-ai-rail-wrap">
+              <motion.button
+                type="button"
+                className={`jr-ai-circle-btn ${aiOpen ? "is-open" : ""}`}
+                aria-label={aiOpen ? "Close Ask AI" : "Ask AI"}
+                aria-expanded={aiOpen}
+                whileHover={{ scale: 1.07 }}
+                whileTap={{ scale: 0.94 }}
+                transition={{ type: "spring", stiffness: 450, damping: 26 }}
+                onMouseEnter={() => setAiHover(true)}
+                onMouseLeave={() => setAiHover(false)}
+                onFocus={() => setAiHover(true)}
+                onBlur={() => setAiHover(false)}
+                onClick={() => {
+                  setMenu("");
+                  setAiHover(false);
+                  setAiOpen((v) => !v);
+                }}
+              >
+                {aiOpen ? (
+                  <ChevronDown size={20} />
+                ) : (
+                  <AIOrbAvatar size="md" shape="circle" preset="ember" />
+                )}
+              </motion.button>
+
+              <AnimatePresence>
+                {aiHover && !aiOpen && (
+                  <motion.div
+                    role="tooltip"
+                    initial={{ opacity: 0, x: -6, scale: 0.94 }}
+                    animate={{ opacity: 1, x: 0, scale: 1 }}
+                    exit={{ opacity: 0, x: -4, scale: 0.95 }}
+                    transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                    className="jr-ai-need-help"
+                  >
+                    Need help?
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
           )}
           <div className="account row">
             <button
@@ -1491,17 +1530,7 @@ function Workspace({
                 <h2>Display preferences</h2>
                 <label className="between">
                   Appearance
-                  <select
-                    value={theme}
-                    onChange={(e) => {
-                      setTheme(e.target.value);
-                      save("theme", e.target.value);
-                    }}
-                  >
-                    <option value="auto">System</option>
-                    <option value="light">Light</option>
-                    <option value="dark">Dark</option>
-                  </select>
+                  <span className="pill">Light</span>
                 </label>
                 <label className="between">
                   Dashboard period
@@ -1725,11 +1754,58 @@ function Workspace({
           />
         </Modal>
       )}
-      {modal === "ai" && (
-        <Modal title="Ask AI" close={() => setModal(null)}>
-          <Assistant data={data} source={source} />
-        </Modal>
+      {hasJob && (
+        <div className="jr-ai-mobile-wrap">
+          <motion.button
+            type="button"
+            className={`jr-ai-circle-btn ${aiOpen ? "is-open" : ""}`}
+            aria-label={aiOpen ? "Close Ask AI" : "Ask AI"}
+            aria-expanded={aiOpen}
+            whileHover={{ scale: 1.07 }}
+            whileTap={{ scale: 0.94 }}
+            transition={{ type: "spring", stiffness: 450, damping: 26 }}
+            onClick={() => {
+              setMenu("");
+              setAiOpen((v) => !v);
+            }}
+          >
+            {aiOpen ? (
+              <ChevronDown size={20} />
+            ) : (
+              <AIOrbAvatar size="md" shape="circle" preset="ember" />
+            )}
+          </motion.button>
+        </div>
       )}
+
+      <AnimatePresence>
+        {hasJob && aiOpen && (
+          <motion.aside
+            aria-label="Ask AI"
+            initial={{ opacity: 0, y: 14, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.97 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="jr-ai-popover"
+          >
+            <div className="jr-ai-popover-head">
+              <div className="jr-ai-popover-brand">
+                <AIOrbAvatar size="sm" shape="circle" preset="ember" />
+                <b>JobReady AI</b>
+              </div>
+              <button
+                type="button"
+                className="icon"
+                aria-label="Close Ask AI"
+                onClick={() => setAiOpen(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <Assistant data={data} source={source} />
+          </motion.aside>
+        )}
+      </AnimatePresence>
       {toast && (
         <div className="toast row" role="status">
           <Check />

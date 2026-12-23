@@ -1,5 +1,6 @@
 "use client";
 import {useEffect, useRef, useState} from "react";
+import {AnimatePresence, motion} from "framer-motion";
 import {
   Package, Crown, LockKeyhole, LockKeyholeOpen, ChevronRight, ArrowRight,
   Sparkles, BriefcaseBusiness, BookOpenCheck, Contact, PanelsTopLeft,
@@ -11,6 +12,10 @@ import {
 } from "lucide-react";
 import {fmt, series, sum, type Product, type DashboardData,
   type AdminSource} from "./dashboard-data";
+import {AIOrbAvatar} from "./ai-orb-avatar";
+import {InteractiveHoverButton} from "./interactive-hover-button";
+import {PromptInputDynamicGrow} from "./prompt-input-dynamic-grow";
+import {TextShimmer} from "./text-shimmer";
 import "./features.css";
 
 const services = [
@@ -293,46 +298,141 @@ const questions = [
 ];
 function snapshot(data: DashboardData, question: string) {
   const days = series(data, "", 15).slice(15);
-  if (question === questions[0]) return fmt(days[14].active) +
-    " students were active today across all batches.";
-  if (question === questions[1]) {
+  const q = question.toLowerCase();
+  if (question === questions[0] || (q.includes("active") && q.includes("today"))) {
+    return fmt(days[14].active) + " students were active today across all batches.";
+  }
+  if (question === questions[1] || q.includes("batch")) {
     const largest = data.batches.map(b => ({
       name: b.name, count: data.students.filter(s => s.batchId === b.id).length
     })).sort((a,b) => b.count - a.count)[0];
-    return largest?.count ? largest.name + " has " + fmt(largest.count) +
-      " students." : "There are no students yet.";
+    return largest?.count
+      ? `${largest.name} leads with ${fmt(largest.count)} students across ${fmt(data.batches.length)} batches (${fmt(data.students.length)} total learners).`
+      : `There are ${fmt(data.students.length)} learners with no batches assigned yet.`;
+  }
+  if (q.includes("readiness") || q.includes("score")) {
+    const avgScore = data.students.length
+      ? Math.round(data.students.reduce((acc, s) => acc + (Number(s.readinessScore) || 0), 0) / data.students.length)
+      : 0;
+    return `Average cohort readiness is ${avgScore}/100 across ${fmt(data.students.length)} students, with ${fmt(days[14].active)} active today.`;
   }
   return fmt(sum(days, "signups")) + " sign-ups and " +
-    fmt(sum(days, "enrolments")) + " enrolments in the last 15 days.";
+    fmt(sum(days, "enrolments")) + " enrolments in the last 15 days across " +
+    fmt(data.students.length) + " total learners.";
 }
+
+type ChatTurn = {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+};
 
 export function Assistant({data, source}: {
   data: DashboardData; source: AdminSource;
 }) {
   const live = data.aiEnabled ? source.ask : undefined;
-  const [answer, setAnswer] = useState("");
+  const [messages, setMessages] = useState<ChatTurn[]>([]);
   const [busy, setBusy] = useState(false);
   const [input, setInput] = useState("");
+  const threadRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (threadRef.current) {
+      threadRef.current.scrollTop = threadRef.current.scrollHeight;
+    }
+  }, [messages, busy]);
+
   async function ask(question: string) {
-    if (busy || !question.trim()) return;
-    setBusy(true); setAnswer("");
+    const clean = question.trim();
+    if (busy || !clean) return;
+    setMessages((prev) => [
+      ...prev,
+      { id: `u-${Date.now()}`, role: "user", text: clean },
+    ]);
+    setInput("");
+    setBusy(true);
     try {
-      setAnswer(live ? await live(question.trim())
-        : snapshot(data, question));
+      const reply = live
+        ? await live(clean)
+        : snapshot(data, clean);
+      setMessages((prev) => [
+        ...prev,
+        { id: `a-${Date.now()}`, role: "assistant", text: reply },
+      ]);
     } catch {
-      setAnswer("Assistant unavailable. Please try again later.");
-    } finally {setBusy(false)}
+      const fallback = snapshot(data, clean);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now()}`,
+          role: "assistant",
+          text: `${fallback}\n\n(Live AI is offline right now — showing instant workspace totals.)`,
+        },
+      ]);
+    } finally {
+      setBusy(false);
+    }
   }
-  return <div className="jr-info">
-    <p>{live ? "Ask about workspace totals. Avoid personal details."
-      : "Quick answers use dashboard totals. Live AI is not connected."}</p>
-    {questions.map(q => <button key={q} className="jr-question"
-      disabled={busy} onClick={() => ask(q)}>{q}</button>)}
-    {live && <form onSubmit={e => {e.preventDefault(); ask(input)}}>
-      <input value={input} onChange={e => setInput(e.target.value)}
-        aria-label="Question" maxLength={400} required/>
-      <button className="btn primary" disabled={busy}>Ask AI</button>
-    </form>}
-    <div aria-live="polite">{busy ? "Thinking…" : answer}</div>
-  </div>;
+
+  return (
+    <div className="jr-ai-shell">
+      {messages.length === 0 ? (
+        <div className="jr-ai-greeting">
+          <div className="jr-ai-greet-title">
+            Hi there <span aria-hidden="true">👋</span>
+          </div>
+          <p className="jr-ai-greet-sub">How can we help?</p>
+        </div>
+      ) : (
+        <div className="jr-ai-thread" ref={threadRef} aria-live="polite">
+          <AnimatePresence initial={false}>
+            {messages.map((m) => (
+              <motion.div
+                key={m.id}
+                initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                className={`jr-ai-msg ${m.role === "user" ? "is-user" : "is-assistant"}`}
+              >
+                {m.role === "assistant" && (
+                  <AIOrbAvatar size="sm" shape="circle" preset="ember" />
+                )}
+                <div className="jr-ai-bubble">{m.text}</div>
+              </motion.div>
+            ))}
+          </AnimatePresence>
+          {busy && (
+            <div className="jr-ai-msg is-assistant">
+              <AIOrbAvatar size="sm" shape="circle" preset="ember" thinking />
+              <div className="jr-ai-bubble">
+                <TextShimmer className="text-xs font-medium [--base-color:#78716c] [--base-gradient-color:#ec7d43]">
+                  Thinking...
+                </TextShimmer>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="jr-ai-prompts">
+        {questions.map((q) => (
+          <InteractiveHoverButton
+            key={q}
+            text={q}
+            hoverText="Ask now"
+            disabled={busy}
+            onClick={() => ask(q)}
+          />
+        ))}
+      </div>
+
+      <PromptInputDynamicGrow
+        value={input}
+        onChange={setInput}
+        onSubmit={(text) => ask(text)}
+        busy={busy}
+        placeholder="Ask us a question"
+      />
+    </div>
+  );
 }

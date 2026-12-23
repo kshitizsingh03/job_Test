@@ -9,12 +9,12 @@
   --blk-error:#af402f;
   --blk-chart-ghost:#aaa091;
   --blk-accent-ink:#aa491b;
-  --bjork-bg: #f7f3ea;
-  --bjork-surface: #fffcf6;
-  --bjork-surface-muted: rgba(250, 246, 237, 0.94);
-  --bjork-surface-hover: #f5efe3;
-  --bjork-surface-active: #efe7d8;
-  --bjork-panel: #f8f2e7;
+  --bjork-bg: #ffffff;
+  --bjork-surface: #ffffff;
+  --bjork-surface-muted: rgba(255, 250, 245, 0.96);
+  --bjork-surface-hover: #fff6ef;
+  --bjork-surface-active: #ffecde;
+  --bjork-panel: #fffaf5;
   --bjork-menu: rgba(255, 252, 246, 0.98);
   --bjork-field: rgba(255, 252, 246, 0.96);
   --bjork-field-muted: rgba(248, 242, 231, 0.82);
