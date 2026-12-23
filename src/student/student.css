@@ -1,0 +1,187 @@
+.student{--ink:#172d29;--green:#174e42;--muted:#5e6d69;--line:#e0e6e0;--paper:#fff;--leaf:#e0f0e7;--warm:#f9e6d7;--accent:#b0441d;background:#f7f8f5;color:var(--ink);font:400 14px/1.55 JRInter,Inter,sans-serif;letter-spacing:-.012em;min-height:100dvh;color-scheme:light}
+.student :where(button,a,label.upload){cursor:pointer}
+.student button:disabled{opacity:.5;cursor:not-allowed}
+.student :where(button,a,input):focus-visible,.student :is(.upload,.drop):focus-within{outline:3px solid #d8794c;outline-offset:3px}
+.student :where(h1,h2,h3,p){margin:0}
+.student :is(.page-head,.welcome-banner,.welcome-card) h1{font-size:clamp(30px,3.25vw,48px);font-weight:650;line-height:1.13;letter-spacing:-.052em;overflow-wrap:anywhere}
+.student h1 em{font:italic 700 1.04em JRDisplay,serif;color:#b54822;letter-spacing:-.04em}
+.student :where(.stack,.paper) h2,.student .inbox h3{font-weight:650;font-size:21px;letter-spacing:-.035em;line-height:1.28}
+.student :where(.stack,.paper) h3{font-weight:650;font-size:16px;letter-spacing:-.02em}
+.student :where(.stack,.paper,.welcome-card) p{color:var(--muted);line-height:1.7}
+.student small{display:block;font-size:12px;color:var(--muted);line-height:1.6}
+.student .eyebrow{font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--green)}
+.student [role=alert]{color:#a43320!important;background:#fff0e8;padding:10px 14px;border-radius:10px;text-align:left;margin-bottom:12px}
+.student .wordmark,.student .byline,.student .identity,.student .plan a,.student .flexline,.student .split,.student .page-head,.student .score-row{display:flex;align-items:center;gap:12px;min-width:0}
+.student .split,.student .page-head{justify-content:space-between;flex-wrap:wrap}
+.student .flexline{gap:9px;flex-wrap:wrap}
+.student .wordmark{font-size:20px;font-weight:700;letter-spacing:-.06em;white-space:nowrap;gap:10px}
+.student .wordmark i,.student .byline i,.student .identity i{display:grid;place-items:center;flex-shrink:0;width:39px;height:39px;border-radius:13px;background:var(--leaf);color:var(--green);font-size:14px;font-weight:700;font-style:normal}
+.student .wordmark i{background:var(--green);color:white;font:italic 700 24px/1 JRDisplay,serif;box-shadow:inset 0 -3px #0001}
+.student .byline i,.student .identity i{border-radius:50%}
+.student .byline span{min-width:0;overflow-wrap:anywhere}
+.student :is(.cta,.bare,.soft,.textlink,.bell){display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:42px;padding:10px 16px;border-radius:12px;font-size:13px;font-weight:600;letter-spacing:-.012em;transition:background .2s,box-shadow .2s,transform .2s}
+.student :is(.bare,.textlink,.soft,.cta,.next,.bell,.plan,.flexline,.campus-nav nav,.job-search) svg{width:18px;height:18px;stroke-width:1.8;flex-shrink:0}
+.student .cta{color:white;background:var(--green);box-shadow:0 2px 3px #0b332810}
+.student .soft{background:white;border:1px solid var(--line);color:var(--ink)}
+.student .bare,.student .textlink{background:transparent;color:var(--muted);padding-inline:0}
+.student .textlink{color:var(--green);min-height:0;padding:5px 0}
+.student :is(.soft,.cta):hover:not(:disabled){transform:translateY(-1px);box-shadow:0 5px 14px #19332714}
+.student .soft[aria-pressed=true]{background:var(--leaf);border-color:#97bfad;color:var(--green)}
+.student .bare:hover,.student .textlink:hover{color:var(--accent)}
+.student .paper,.student .welcome-card{border:1px solid var(--line);background:white;border-radius:20px;min-width:0;overflow-wrap:anywhere;padding:clamp(18px,2vw,28px);box-shadow:0 2px 4px #132e2604,0 6px 22px #132e2603}
+.student .stack{display:flex;flex-direction:column;gap:18px;min-width:0}
+.student .field,.student .job-search{font:inherit;font-weight:400;background:#fff;border:1px solid #d7ded9;padding:12px 15px;border-radius:12px;min-width:0;flex:1}
+.student .field:focus{border-color:var(--green)}
+.campus{display:grid;grid-template-columns:232px minmax(0,1fr)}
+.campus-nav{background:white;border-right:1px solid var(--line);display:flex;flex-direction:column;position:sticky;top:0;height:100dvh;overflow:auto;padding:25px 16px 16px;gap:16px}
+.campus-nav>.wordmark{padding:0 11px}
+.campus-nav>.eyebrow{margin:34px 12px 0;color:var(--muted)}
+.campus-nav nav{display:grid;gap:5px}
+.campus-nav nav a{display:flex;gap:14px;align-items:center;color:var(--muted);font-size:14px;font-weight:500;padding:14px;border-radius:12px;transition:.18s}
+.campus-nav nav a:hover,.student .notice:hover{background:#f5f7f4}
+.campus-nav nav a[aria-current]{background:var(--green);color:white;box-shadow:0 4px 10px #16483b17}
+.student .plan{margin-top:auto;background:#f4f6f1;padding:17px;border-radius:15px;overflow-wrap:anywhere}
+.student .plan a{justify-content:space-between;font-weight:bold;margin-top:4px}
+.campus-body{min-width:0}
+.student .topline{display:flex;align-items:center;gap:18px;position:relative;min-height:76px;background:#fff;border-bottom:1px solid var(--line);padding:12px clamp(20px,4vw,64px);z-index:5}
+.student .identity{margin-right:auto}
+.student .identity b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.student .tiny-score{padding:7px 13px;background:#f4f6f1;border:1px solid var(--line);font-size:12px;white-space:nowrap;border-radius:24px}
+.tiny-score b{font-size:15px;margin-left:4px}
+.student .bell{position:relative;padding:9px}
+.student .bell i{width:9px;height:9px;border-radius:50%;background:#df6a31;position:absolute;top:10px;right:8px;border:1px solid white}
+.student .inbox{position:absolute;top:95%;right:4%;width:min(92%,400px);max-height:65dvh;overflow:auto;box-shadow:0 14px 48px #172d2924}
+.student .notice{width:100%;display:grid;text-align:left;gap:5px;padding:13px 10px;border-top:1px solid var(--line)}
+.student .notice[data-unread=true]{border-left:3px solid #da7344}
+.student .wordmark.compact{display:none}
+.student-toasts{position:fixed;right:20px;bottom:90px;display:grid;gap:8px;z-index:20}
+.student-toasts button{background:var(--ink);padding:12px 16px;border-radius:12px;color:white;display:flex;align-items:center;gap:10px}
+.campus-main{max-width:1330px;margin:auto;padding:clamp(20px,3vw,44px) clamp(20px,4vw,64px) 70px;animation:jr-rise .34s ease-out}
+.student .page-head,.welcome-banner{margin-bottom:30px}
+.student .page-head h1{margin-top:7px;font-size:clamp(30px,3vw,39px)}
+.student .columns,.student .jobs-layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(310px,1fr);gap:clamp(20px,2.5vw,36px);align-items:start}
+.student .welcome-banner{position:relative;overflow:hidden;border-radius:23px;background:#214d43;color:#fff;padding:clamp(24px,3vw,42px);isolation:isolate}
+.student .welcome-banner .eyebrow{color:#c6dfd1}
+.student .welcome-banner h1{margin:12px 0 7px}
+.student .welcome-banner h1 em{color:#ffc594}
+.student .welcome-banner p{color:#d4e5db;font-size:14px}
+.student .welcome-banner>div{max-width:63%}
+.student .welcome-banner .cta{background:#fffaf2;color:var(--ink);margin-top:24px}
+.summit{position:absolute;bottom:-1px;right:-1px;width:50%;height:auto;z-index:-1;max-height:110%}
+.student .empty-state{display:flex;min-height:210px;align-items:center;justify-content:center;text-align:center;gap:8px;flex-direction:column}
+.student .empty-state svg{color:var(--green);margin-bottom:10px}
+.student .post{padding:14px}
+.student .post .byline{margin:4px 6px 16px}
+.student .poster{border-radius:14px;padding:clamp(22px,3vw,44px);color:white;position:relative;overflow:hidden}
+.student .poster h2{font-size:clamp(23px,2.35vw,32px);margin:16px 0 10px;letter-spacing:-.04em}
+.student .poster p,.student .poster .eyebrow{color:white;white-space:pre-line}
+.student .poster img,.student .poster .soft{margin-top:15px}
+.student .next{display:flex;align-items:center;gap:13px;padding:16px 0;border-top:1px solid var(--line);text-align:left}
+.student .next span{flex:1;min-width:0}
+.student .next>svg:first-child{width:35px;height:35px;padding:8px;border-radius:11px;background:var(--leaf);color:var(--green)}
+.student .next:nth-child(3n)>svg:first-child{background:var(--warm);color:var(--accent)}
+.student .next:last-child{padding-bottom:0}
+.student .next:hover b{color:var(--accent)}
+.student .score-row{margin-bottom:18px;gap:18px}
+.student .score-ring{border-radius:50%;width:102px;aspect-ratio:1;display:flex;align-items:center;justify-content:center;flex-direction:column;background:radial-gradient(circle closest-side,white 84%,transparent 86%),conic-gradient(#287862 var(--percent),#eaf0eb 0);flex-shrink:0;line-height:1.1}
+.student .score-ring strong{font-size:29px;letter-spacing:-.05em}
+.student .score-ring span{font-size:11px;color:var(--muted)}
+.student .meter{height:7px;margin-top:8px;border-radius:10px;background:#eaf0eb}
+.student .meter i{display:block;height:100%;border-radius:inherit;background:#32826c}
+.student .chips,.student .role-list,.student .job-filter{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+.student .chips span{padding:6px 12px;border-radius:8px;background:#eef4ef;font-size:13px;color:#22473c;font-weight:500}
+.student .evidence{display:grid;gap:10px}
+.student .evidence p{position:relative;padding-left:17px}
+.student .evidence p:before{content:'';width:6px;height:6px;border-radius:3px;position:absolute;left:0;top:9px;background:#cb7143}
+.student .job-filter{margin-bottom:18px}
+.student .job-search{flex:0 1 310px;display:flex;align-items:center;gap:8px;margin-left:auto}
+.student .job-search input{width:100%;outline:none}
+.student .job-search:focus-within{border-color:var(--green)}
+.student .jobs-layout{grid-template-columns:minmax(248px,.82fr) minmax(0,1.55fr);gap:20px}
+.student .job-list{display:grid;gap:12px;max-height:75dvh;overflow:auto}
+.student .job-list button{text-align:left;display:grid;gap:16px;padding:19px}
+.student .job-list button[aria-pressed=true]{border-color:#398472;background:#f2faf4;box-shadow:inset 3px 0 var(--green)}
+.student .job-detail h2{font-size:26px}
+.student .job-copy{white-space:pre-line}
+.student .profile-page{max-width:680px;margin:auto}
+.student .profile-page label{display:grid;gap:7px;font-weight:600}
+.student .profile-page .textlink{margin-top:22px}
+.student .resume-dialog{margin:auto;border-radius:18px;overflow:hidden;width:min(95vw,960px);background:#fff;color:var(--ink)}
+.student .resume-dialog::backdrop{background:#112f29aa}
+.student .resume-dialog>.split{padding:7px 20px}
+.student .preview-body{height:78dvh;overflow:auto}
+
+.student.welcome{position:relative;display:grid;place-items:center;padding:90px 18px 48px;background:radial-gradient(ellipse at 15% 80%,#dcebe2,transparent 53%),radial-gradient(ellipse at 90% 10%,#fceadc,transparent 52%),#faf9f5}
+.student.welcome>header{position:absolute;top:20px;left:5%;right:5%;display:flex;align-items:center;justify-content:space-between}
+.student .welcome-card{padding:clamp(24px,4vw,48px);width:min(100%,560px);border-radius:28px;box-shadow:0 20px 75px #1933270c;display:grid;justify-items:center;text-align:center;gap:18px;animation:jr-rise .5s ease-out}
+.student .welcome-card h1{font-size:clamp(30px,3.4vw,41px)}
+.student .welcome-card p{max-width:410px;font-size:15px}
+.student .orbit{width:82px;height:82px;border:1px solid #f8d4bf;display:grid;place-items:center;border-radius:50%;background:#fff6f0;box-shadow:0 0 0 7px #fff6f0;margin:6px auto 8px}
+.student .orbit.scanning{animation:jr-pulse 1.8s ease-in-out infinite}
+.student .drop,.student .upload{position:relative;overflow:hidden}
+.student .drop{padding:34px 20px;background:#f3f8f4;color:var(--green);display:grid;gap:7px;justify-items:center;border:1.5px dashed #8bac9a;width:100%;border-radius:18px;cursor:pointer}
+.student .drop:hover{background:#e8f4ed}
+.student :is(.drop,.upload) input{opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+.student .scan-line{width:100%;height:5px;border-radius:12px;background:linear-gradient(90deg,#e3efe8,#388374,#e3efe8);background-size:200%;animation:jr-scan 1.4s linear infinite}
+.student .welcome-card.score-popup{box-shadow:0 20px 55px #0b382332,0 0 0 150vmax #112b242e;animation:jr-pop .4s ease-out}
+@keyframes jr-pop{from{opacity:0;transform:translateY(16px) scale(.95)}}
+.result-pop{display:grid;gap:18px;justify-items:center;animation:jr-rise .48s ease-out}
+.student .result-pop .score-ring{width:140px}
+.student .result-pop .score-ring strong{font-size:42px}
+.student .role-list{justify-content:center}
+.student .welcome-card :is(.cta,.flexline){width:100%}
+.student .welcome-card .cta{min-height:50px}
+.student .takeoff{position:fixed;inset:0;z-index:50;background:#fffbf8;display:grid;place-items:center;overflow:hidden}
+.student .takeoff .orbit{animation:jr-launch .95s cubic-bezier(.7,0,.9,.6) both}
+.student .practice-page>div:first-child{border-radius:18px;border-color:var(--line);padding:22px}
+.student .practice-page>div:first-child h1{font-size:24px;color:var(--green);letter-spacing:-.05em}
+@keyframes jr-rise{from{opacity:0;transform:translateY(9px)}}
+@keyframes jr-pulse{50%{transform:translateY(-6px);box-shadow:0 0 0 17px #fff2ea}}
+@keyframes jr-scan{to{background-position:-200%}}
+@keyframes jr-launch{0%{transform:scale(1)}85%,100%{transform:scale(80)}100%{opacity:0}}
+@media(max-width:1100px){
+.campus{grid-template-columns:196px minmax(0,1fr)}
+.student .columns{grid-template-columns:minmax(0,1.25fr) minmax(280px,1fr);gap:20px}
+.student .score-row .score-ring{width:82px}
+.campus-main{padding:24px}
+}
+@media(max-width:960px){
+.campus{display:block}
+.campus-nav{position:fixed;inset:auto 0 0;z-index:15;height:auto;max-height:none;overflow:visible;padding:5px 5px calc(5px + env(safe-area-inset-bottom));border-top:1px solid var(--line);box-shadow:0 -6px 19px #123b2b08}
+.campus-nav>:is(.plan,.bare,.eyebrow,.wordmark){display:none}
+.campus-nav nav{grid-template-columns:repeat(6,1fr);gap:2px}
+.campus-nav nav a{justify-content:center;flex-direction:column;gap:5px;font-size:11px;padding:9px 2px;text-align:center;line-height:1.1}
+.campus-main{padding-bottom:115px}
+.student .topline{min-height:64px;gap:10px}
+.student .wordmark.compact{display:flex}
+.student .identity i{display:none}
+}
+@media(max-width:720px){
+.student .columns,.student .jobs-layout{grid-template-columns:minmax(0,1fr)}
+.student .job-list{display:flex;overflow-x:auto;scroll-snap-type:x mandatory}
+.student .job-list button{flex:0 0 78%;scroll-snap-align:start}
+.student .job-search{flex-basis:100%}
+.student .job-filter .field{flex-basis:42%}
+.student .welcome-banner>div{max-width:100%}
+.student .welcome-banner p{max-width:76%}
+.student .welcome-banner{padding-bottom:90px}
+.student .summit{width:67%;right:-5%}
+.student .topline{padding:10px 13px}
+.student .tiny-score{font-size:11px;padding:4px 10px}
+.student .page-head,.welcome-banner{margin-bottom:21px}
+.student .wordmark i{width:34px;height:34px}
+.campus-main{padding:16px 14px 118px}
+.student .practice-page{padding:0}
+.student .profile-page .field{width:100%}
+.student .paper{border-radius:16px}
+.student .welcome-card{padding:26px 18px}
+.campus-nav nav a{font-size:10px}
+.student .role-list .soft{padding:9px 11px;font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){.student *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+@media print{
+.student .resume-dialog{position:static;max-width:none;max-height:none;overflow:visible}
+.student .resume-dialog::backdrop{background:white}
+.student .preview-body{height:auto;overflow:visible}
+.student .preview-body #resume-a4-print-area{position:absolute!important;max-height:none!important;overflow:visible!important}
+}

@@ -102,7 +102,7 @@ export default function ResumePage() {
 
   const [showResumeGuide, setShowResumeGuide] = useState(false);
 
-  const [viewMode, setViewMode] = useState('landing'); // 'landing' | 'view' | 'build' | 'edit'
+  const [viewMode, setViewMode] = useState('build'); // 'landing' | 'view' | 'build' | 'edit'
   const [showAiChanges, setShowAiChanges] = useState(false);
 
   const [intake, setIntake] = useState(loadSavedIntake);

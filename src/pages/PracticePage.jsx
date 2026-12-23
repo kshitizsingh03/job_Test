@@ -490,12 +490,12 @@ export default function PracticePage() {
     practiceHistory.length > 0 ? practiceHistory[practiceHistory.length - 1].score : 0;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 lg:px-6 py-5 space-y-4">
+    <div className="practice-page w-full mx-auto space-y-4">
       {(step === 1 || step === 4) && (
         <div className="bg-white dark:bg-[#1B1F23] border border-[#E0DFDC] dark:border-[#2D3238] rounded-[8px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-base font-bold tracking-tight text-[#191919] dark:text-[#E9ECEF]">
-              Practice Arena
+              Mock practice
             </h1>
             <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
               Timed coding assessments, aptitude drills, and structured interview prep

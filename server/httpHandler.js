@@ -1,6 +1,9 @@
+import { inviteStudent, recentInvites, revokeInvite, claimInvite, promoteAdmin, editIdentity } from './services/placementService.js';
+import { buildDraftResumeForAts } from './services/studentService.js';
 import { loadServerEnv } from './env.js';
 import {
   checkDbReachable,
+  queryOne,
   getPool,
   runMigrations,
   seedMissingData,
@@ -30,6 +33,7 @@ import {
   getSessionFromRequest,
   requireAuth,
   requireRole,
+  verifyCsrfIfSession,
   serializeUserForClient,
 } from './lib/auth.js';
 import {
@@ -601,6 +605,7 @@ export async function handleApiRequest(req, res, deps = {}) {
     let step = 'upload_parse';
     try {
       const session = await getSessionFromRequest(req);
+      verifyCsrfIfSession(req,session);
       const contentType = String(req.headers['content-type'] || '');
       let fileBuffer;
       let mimeType = '';
@@ -647,7 +652,16 @@ export async function handleApiRequest(req, res, deps = {}) {
       fileBuffer = null;
 
       if (session) {
+        const saved = await queryOne('SELECT intake_json, career_aim FROM student_profiles WHERE user_id=$1',[session.user.id]);
+        const previous = saved?.intake_json?.personal || {};
+        for (const key of ['name','email','linkedin','github']) {
+          if (!result.intake.personal[key]) result.intake.personal[key] = previous[key] || session.user[key] || '';
+        }
+        if (saved?.career_aim) result.intake.target.role = saved.career_aim;
+        const resume = buildDraftResumeForAts(result.intake);
+        result.atsReport = scoreResume(resume, result.intake);
         await saveStudentProfile(session.user.id, {
+          resume, atsReport: result.atsReport,
           intake: result.intake,
           tokenDelta: result.meta?.tokenLog || null,
         });
@@ -682,6 +696,7 @@ export async function handleApiRequest(req, res, deps = {}) {
   if (req.method === 'POST' && url === '/api/resume/generate') {
     try {
       const session = await getSessionFromRequest(req);
+      verifyCsrfIfSession(req,session);
       const body = await readJsonBody(req);
       const intake = body.intake || body;
       const userKey = session ? session.user.id : getClientUserKey(req, body.userId);
@@ -691,7 +706,9 @@ export async function handleApiRequest(req, res, deps = {}) {
         await assertResumeQuotaAvailable(session.user);
       }
 
-      const result = await generateAndOptimizeResume(intake, userKey);
+      const result = await generateAndOptimizeResume(intake, userKey, {
+        bypassCache: Boolean(session && body.regenerate === true),
+      });
       if (session) {
         await saveStudentProfile(session.user.id, {
           intake,
@@ -711,6 +728,7 @@ export async function handleApiRequest(req, res, deps = {}) {
   if (req.method === 'POST' && url === '/api/resume/fix') {
     try {
       const session = await getSessionFromRequest(req);
+      verifyCsrfIfSession(req,session);
       const body = await readJsonBody(req);
       const userKey = session ? session.user.id : getClientUserKey(req, body.userId);
       const result = await fixResumeIssue({
@@ -738,6 +756,7 @@ export async function handleApiRequest(req, res, deps = {}) {
   if (req.method === 'POST' && url === '/api/resume/score') {
     try {
       const session = await getSessionFromRequest(req);
+      verifyCsrfIfSession(req,session);
       const body = await readJsonBody(req);
       if (!body.resume || !body.intake) {
         throw new ApiError(400, 'Both resume and intake fields are required.');
@@ -993,8 +1012,8 @@ export async function handleApiRequest(req, res, deps = {}) {
 
   if (req.method === 'GET' && url === '/api/posters') {
     try {
-      await requireAuth(req);
-      sendJson(res, 200, { ok: true, posters: await listPosters() });
+      const session = await requireAuth(req);
+      sendJson(res, 200, { ok: true, posters: await listPosters(session.user.id) });
     } catch (err) {
       handleRouteError(res, err);
     }
@@ -1149,6 +1168,34 @@ export async function handleApiRequest(req, res, deps = {}) {
   // -------------------------------------------------------------------------
   // Admin Routes (Server-side role guard: admin OR super_admin)
   // -------------------------------------------------------------------------
+  if (req.method === 'POST' && ['/api/student/invites/claim','/api/student/identity',
+      '/api/admin/promote','/api/admin/invites','/api/admin/invites/revoke'].includes(url)) {
+    try {
+      assertSameOriginRequest(req);
+      const roles = url.startsWith('/api/student/') ? ['student'] :
+        url === '/api/admin/promote' ? ['super_admin'] : ['admin','super_admin'];
+      const { user } = await requireRole(req,roles);
+      const body = await readJsonBody(req);
+      if (url.includes('/invites')) await assertWorkspaceProductAccess('Job Ready');
+      let result;
+      if (url === '/api/student/invites/claim') result = await claimInvite(user,body.token);
+      if (url === '/api/student/identity') await editIdentity(user,body);
+      if (url === '/api/admin/promote') await promoteAdmin(user,body.id);
+      if (url === '/api/admin/invites') result = await inviteStudent(user,body);
+      if (url === '/api/admin/invites/revoke') await revokeInvite(user,body.id);
+      sendJson(res,200,{ok:true,...result});
+    } catch (err) { handleRouteError(res,err); }
+    return true;
+  }
+  if (req.method==='GET' && url==='/api/admin/invites') {
+    try {
+      await requireRole(req,['admin','super_admin']);
+      await assertWorkspaceProductAccess('Job Ready');
+      sendJson(res,200,{ok:true,invites:await recentInvites()});
+    } catch (err) { handleRouteError(res,err); }
+    return true;
+  }
+
   if (req.method === 'GET' && url === '/api/admin/dashboard') {
     try {
       const session = await requireRole(req, ['admin', 'super_admin']);

@@ -545,6 +545,7 @@ Return ONLY valid JSON matching this exact schema:
     "github": "",
     "portfolio": ""
   },
+  "summary": "",
   "target": {
     "role": "",
     "jobDescription": ""
@@ -689,6 +690,7 @@ function normalizeImportedIntake(parsed, extractedLinks = []) {
 
   return {
     intake: {
+      summary: String(parsed.summary || '').trim(),
       personal,
       target,
       education:

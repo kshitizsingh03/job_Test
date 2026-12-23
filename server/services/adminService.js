@@ -205,7 +205,11 @@ export async function updateStudentBatch(actor, studentId, batch) {
   const student = await queryOne("SELECT * FROM users WHERE id = $1 AND role = 'student'", [studentId]);
   if (!student) throw new ApiError(404, 'Student not found.');
 
-  await query('UPDATE users SET batch = $1 WHERE id = $2', [cleanBatch, studentId]);
+  await query(`WITH moved AS (
+    UPDATE users SET batch=$1,batch_joined_at=CASE WHEN lower($1)='unassigned' THEN NULL ELSE now() END
+    WHERE id=$2 AND role='student' RETURNING email)
+    UPDATE batch_invitations SET revoked_at=now() WHERE email IN (SELECT lower(email) FROM moved)
+    AND claimed_at IS NULL AND revoked_at IS NULL`, [cleanBatch,studentId]);
   await recordAuditLog({
     actorUserId: actor.id,
     actorEmail: actor.email,
@@ -327,7 +331,15 @@ export async function exportStudentsCsv() {
 }
 
 // ---------------------------------------------------------------------------
-// Job Posts CRUD (Batch 1 - Nov & Batch 2 - Dec)
+import { getAudience } from './placementService.js';
+
+function checkApplicationUrl(raw) {
+  if (!raw) return;
+  try {
+    const url = new URL(raw);
+    if (!['https:', 'http:'].includes(url.protocol) || !url.hostname || url.username || url.password) throw new Error();
+  } catch { throw new ApiError(400, 'Enter a valid application link starting with https://.'); }
+}
 // ---------------------------------------------------------------------------
 
 function mapAdminJob(r) {
@@ -355,8 +367,17 @@ export async function listAdminJobs() {
   return rows.map(mapAdminJob);
 }
 
+async function notifyJobAudience(id,batchName,title,company,location) {
+  await query(`INSERT INTO notifications (id,user_id,kind,title,body,route,dedupe_key,created_at)
+    SELECT gen_random_uuid(),id,'new_job',$1,$2,'/jobs',$3,now() FROM users
+    WHERE role='student' AND active AND lower(trim(batch))=lower($4)`,
+    ['New job posted · '+title,company+' · '+location,'job:'+id,batchName]);
+}
+
 export async function createAdminJob(actor, payload) {
-  const batch = payload?.batch === 'batch2' ? 'batch2' : 'batch1';
+  const audience = await getAudience(payload.batch);
+  const batch = audience.id;
+  checkApplicationUrl(payload.applyUrl);
   const title = String(payload?.title || '').trim();
   const company = String(payload?.company || '').trim();
   const location = String(payload?.location || '').trim() || 'India';
@@ -408,25 +429,7 @@ export async function createAdminJob(actor, payload) {
     details: { jobId: id, batch },
   });
 
-  // Notify all active students when admin creates a job post
-  const allStudents = await queryAll(
-    "SELECT id FROM users WHERE role = 'student' AND active = true"
-  );
-  for (const st of allStudents) {
-    await query(
-      `INSERT INTO notifications (id, user_id, kind, title, body, route, dedupe_key, created_at)
-       VALUES ($1, $2, 'new_job', $3, $4, '/jobs', $5, $6)`,
-      [
-        newId(),
-        st.id,
-        `New Job Posted: ${title}`,
-        `${company} • ${location}`,
-        `job:${id}`,
-        now,
-      ]
-    );
-  }
-
+  await notifyJobAudience(id,audience.name,title,company,location);
   const row = await queryOne('SELECT * FROM job_posts WHERE id = $1', [id]);
   return mapAdminJob(row);
 }
@@ -435,12 +438,8 @@ export async function updateAdminJob(actor, jobId, payload) {
   const existing = await queryOne('SELECT * FROM job_posts WHERE id = $1', [jobId]);
   if (!existing) throw new ApiError(404, 'Job post not found.');
 
-  const batch =
-    payload?.batch === 'batch2'
-      ? 'batch2'
-      : payload?.batch === 'batch1'
-        ? 'batch1'
-        : existing.batch;
+  const audience = await getAudience(payload.batch ?? existing.batch);
+  const batch = audience.id;
   const title = String(payload?.title ?? existing.title).trim();
   const company = String(payload?.company ?? existing.company).trim();
   const location = String(payload?.location ?? existing.location).trim();
@@ -448,6 +447,8 @@ export async function updateAdminJob(actor, jobId, payload) {
   const salary = String(payload?.salary ?? existing.salary ?? '').trim();
   const jobType = String(payload?.jobType ?? existing.job_type).trim();
   const applyUrl = String(payload?.applyUrl ?? existing.apply_url ?? '').trim();
+  if (!title || !description || !company) throw new ApiError(400,'Title, company and description are required.');
+  checkApplicationUrl(applyUrl);
 
   const requiredSkills =
     payload?.requiredSkills !== undefined
@@ -489,6 +490,10 @@ export async function updateAdminJob(actor, jobId, payload) {
     details: { jobId, batch },
   });
 
+  if (batch!==existing.batch) {
+    await query("DELETE FROM notifications WHERE kind='new_job' AND dedupe_key=$1",['job:'+jobId]);
+    await notifyJobAudience(jobId,audience.name,title,company,location);
+  }
   const updated = await queryOne('SELECT * FROM job_posts WHERE id = $1', [jobId]);
   return mapAdminJob(updated);
 }
@@ -498,6 +503,7 @@ export async function deleteAdminJob(actor, jobId) {
   if (!existing) throw new ApiError(404, 'Job post not found.');
 
   await query('DELETE FROM job_posts WHERE id = $1', [jobId]);
+  await query("DELETE FROM notifications WHERE kind='new_job' AND dedupe_key=$1",['job:'+jobId]);
 
   await recordAuditLog({
     actorUserId: actor.id,
@@ -555,11 +561,12 @@ export async function addAdminByEmail(actor, email) {
     const prevRole = existing.role;
     await query(
       `UPDATE users
-       SET role = 'admin', active = true, added_by = $1, last_active_at = $2
+       SET role = 'admin', password_hash = NULL, active = true, added_by = $1, last_active_at = $2
        WHERE id = $3`,
       [actor.email, now, existing.id]
     );
 
+    await revokeAllUserSessions(existing.id);
     await recordAuditLog({
       actorUserId: actor.id,
       actorEmail: actor.email,
@@ -660,8 +667,11 @@ function mapPoster(r) {
   };
 }
 
-export async function listPosters() {
-  const rows = await queryAll('SELECT * FROM posters ORDER BY created_at DESC');
+export async function listPosters(studentId = null) {
+  const rows = studentId ? await queryAll(`SELECT p.* FROM posters p JOIN users u ON u.id=$1
+    WHERE p.batch='all' OR (p.batch='batch1' AND lower(u.batch)='batch 1 - nov')
+    OR (p.batch='batch2' AND lower(u.batch)='batch 2 - dec') ORDER BY p.created_at DESC`,[studentId])
+    : await queryAll('SELECT * FROM posters ORDER BY created_at DESC');
   return rows.map(mapPoster);
 }
 
@@ -1043,7 +1053,7 @@ export async function syncAndListBatches(workspaceId = DEFAULT_WORKSPACE_ID) {
 
 export async function createAdminBatch(actor, rawName, workspaceId = DEFAULT_WORKSPACE_ID) {
   const name = typeof rawName === 'string' ? rawName.trim() : '';
-  if (!name || name.length > 60 || /[\x00-\x1f]/.test(name)) {
+  if (!name || name.toLowerCase() === 'unassigned' || name.length > 60 || /[\x00-\x1f]/.test(name)) {
     throw new ApiError(400, 'Please enter a valid batch name (max 60 characters).');
   }
 
@@ -1348,7 +1358,7 @@ export async function getJobReadyAdminSnapshot(adminUser) {
     leadStats,
   ] = await Promise.all([
     queryAll(
-      `SELECT id, name, email, batch, active, linked_onboarding_id,
+      `SELECT id, name, email, batch, batch_joined_at, active, linked_onboarding_id,
               paid_onboarding_slot, subscription_plan, subscription_status,
               subscription_started_at, last_active_at, created_at
        FROM users
@@ -1446,6 +1456,7 @@ export async function getJobReadyAdminSnapshot(adminUser) {
     const sub = subByUser.get(u.id);
 
     const candidateEnrolDates = [
+      u.batch_joined_at,
       onboardingByUser.get(u.id),
       onboardingByEmail.get(String(u.email || '').toLowerCase()),
       sub?.first_sub_at,

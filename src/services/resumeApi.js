@@ -74,19 +74,20 @@ export async function importResumePdf(file) {
 
   return {
     intake: data.intake,
+    atsReport: data.atsReport,
     importedFields: data.importedFields || [],
     meta: data.meta || {},
   };
 }
 
-export async function generateResumeWithAI(intake, userId = 'student-default') {
+export async function generateResumeWithAI(intake, userId = 'student-default', regenerate = false) {
   let response;
   try {
     response = await fetch('/api/resume/generate', {
       method: 'POST',
       headers: authHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include',
-      body: JSON.stringify({ intake, userId }),
+      body: JSON.stringify({ intake, userId, regenerate }),
     });
   } catch {
     throw new ResumeApiError(

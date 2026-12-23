@@ -92,7 +92,11 @@ export function filterSeniorJobsIfEarlyCareer(jobs = [], experienced = false) {
 }
 
 export async function listBatchJobsForStudent(userId) {
-  const rows = await queryAll('SELECT * FROM job_posts ORDER BY created_at DESC');
+  const rows = await queryAll(`SELECT j.* FROM job_posts j
+    JOIN admin_batches b ON j.batch=b.id::text AND b.workspace_id='default'
+    JOIN users u ON lower(trim(u.batch))=lower(b.name)
+    WHERE u.id=$1 AND u.role='student' AND u.active AND j.source='admin'
+    ORDER BY j.created_at DESC`, [userId]);
   const apps = await queryAll(
     'SELECT * FROM job_applications WHERE user_id = $1 ORDER BY created_at DESC',
     [userId]
@@ -518,6 +522,14 @@ export async function applyToJobForStudent(
     throw new ApiError(400, 'jobId, jobTitle, and company are required.');
   }
 
+  const posting = await queryOne('SELECT * FROM job_posts WHERE id::text=$1',[String(jobId)]);
+  if (posting || source==='admin') {
+    const allowed = await queryOne(`SELECT 1 FROM users u JOIN admin_batches b ON lower(trim(u.batch))=lower(b.name)
+      WHERE u.id=$1 AND u.role='student' AND u.active AND b.workspace_id='default' AND b.id::text=$2`,[userId,posting?.batch || '']);
+    if (!allowed || posting?.source!=='admin') throw new ApiError(403,'This position is not open for your batch.');
+    ({ title:jobTitle,company,location,apply_url:applyUrl,source } = posting);
+    status='applied';
+  }
   const appStatus = status === 'demo' || source === 'demo' ? 'demo' : 'applied';
   const existingApp = await queryOne(
     'SELECT id FROM job_applications WHERE user_id = $1 AND job_id = $2',

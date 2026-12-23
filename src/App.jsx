@@ -3,24 +3,18 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-route
 import { MotionConfig } from 'framer-motion';
 import { Loader2 } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext.jsx';
-import BrandShell from './components/BrandShell.jsx';
-import OnboardingGate from './components/OnboardingGate.jsx';
 import { PageTransition } from './components/ui/page-transition.tsx';
 import LoginPage from './pages/LoginPage.jsx';
-import HomePage from './pages/HomePage.jsx';
-import JobsPage from './pages/JobsPage.jsx';
+import { StudentShell, Home, Overview, Jobs, Resume, Profile } from './student/StudentSpace.jsx';
+import { Welcome, JoinBatch, captureInvite } from './student/Welcome.jsx';
 import ResumePage from './pages/ResumePage.jsx';
 import MessagesPage from './pages/MessagesPage.jsx';
 import PracticePage from './pages/PracticePage.jsx';
-import ProfilePage from './pages/ProfilePage.jsx';
-import MentorPage from './pages/MentorPage.jsx';
 import UpgradePage from './pages/UpgradePage.jsx';
 import AdminLoginPage from './pages/admin/AdminLoginPage.jsx';
 import AdminShell from './components/admin/AdminShell.jsx';
 import AdminHomePage from './pages/admin/AdminHomePage.jsx';
 import AdminOnboardingPage from './pages/admin/AdminOnboardingPage.jsx';
-import AdminJobsPage from './pages/admin/AdminJobsPage.jsx';
-import AdminPostersPage from './pages/admin/AdminPostersPage.jsx';
 import AdminSettingsPage from './pages/admin/AdminSettingsPage.jsx';
 
 function AdminWorkspaceGuard({ children }) {
@@ -58,6 +52,15 @@ function AdminGuard({ children }) {
 function AppRoutes() {
   const { authUser, authLoading, onboardingDone } = useApp();
   const location = useLocation();
+  const [invite,setInvite] = React.useState(captureInvite);
+  React.useEffect(()=>{
+    const capture=()=>setInvite(captureInvite());
+    window.addEventListener('hashchange',capture);
+    return ()=>window.removeEventListener('hashchange',capture);
+  },[]);
+  if (!authLoading && authUser?.role==='student' && invite) {
+    return <JoinBatch key={invite} token={invite} clear={()=>setInvite('')}/>;
+  }
 
   if (authLoading) {
     return (
@@ -114,25 +117,25 @@ function AppRoutes() {
       <Route
         path="/admin/jobs"
         element={
-          <AdminGuard>
-            <AdminJobsPage />
-          </AdminGuard>
+          <AdminWorkspaceGuard>
+            <AdminHomePage initialPage="Products" />
+          </AdminWorkspaceGuard>
         }
       />
       <Route
         path="/admin/announcements"
         element={
-          <AdminGuard>
-            <AdminPostersPage />
-          </AdminGuard>
+          <AdminWorkspaceGuard>
+            <AdminHomePage initialPage="Products" />
+          </AdminWorkspaceGuard>
         }
       />
       <Route
         path="/admin/posters"
         element={
-          <AdminGuard>
-            <AdminPostersPage />
-          </AdminGuard>
+          <AdminWorkspaceGuard>
+            <AdminHomePage initialPage="Products" />
+          </AdminWorkspaceGuard>
         }
       />
       <Route
@@ -160,22 +163,24 @@ function AppRoutes() {
           ) : authUser.role === 'admin' || authUser.role === 'super_admin' ? (
             <Navigate to="/admin" replace />
           ) : !onboardingDone ? (
-            <OnboardingGate />
+            <Welcome />
           ) : (
-            <BrandShell>
+            <StudentShell>
               <Routes>
-                <Route path="/" element={<HomePage />} />
-                <Route path="/jobs" element={<JobsPage />} />
-                <Route path="/resume" element={<ResumePage />} />
+                <Route path="/" element={<Home />} />
+                <Route path="/jobs" element={<Jobs />} />
+                <Route path="/overview" element={<Overview />} />
+                <Route path="/resume" element={<Resume />} />
+                <Route path="/resume/editor" element={<ResumePage />} />
                 <Route path="/messages" element={<MessagesPage />} />
                 <Route path="/practice" element={<PracticePage />} />
-                <Route path="/assistant" element={<MentorPage />} />
-                <Route path="/mentor" element={<MentorPage />} />
+
+
                 <Route path="/upgrade" element={<UpgradePage />} />
-                <Route path="/profile" element={<ProfilePage />} />
+                <Route path="/profile" element={<Profile />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
-            </BrandShell>
+            </StudentShell>
           )
         }
       />

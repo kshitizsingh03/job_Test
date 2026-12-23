@@ -237,7 +237,7 @@ export async function authenticateWithVerifiedGoogleUser(googleUser, portal = 's
   const userId = newId();
   await query(
     `INSERT INTO users (id, email, name, role, google_sub, photo_url, batch, active, last_active_at, created_at)
-     VALUES ($1, $2, $3, 'student', $4, $5, 'Batch 1 - Nov', true, $6, $7)`,
+     VALUES ($1, $2, $3, 'student', $4, $5, 'Unassigned', true, $6, $7)`,
     [userId, googleUser.email, googleUser.name, googleUser.sub, googleUser.photoUrl, now, now]
   );
 
@@ -301,7 +301,7 @@ export async function registerStudentWithPassword({ email, password, name }) {
 
   await query(
     `INSERT INTO users (id, email, name, role, password_hash, batch, active, last_active_at, created_at)
-     VALUES ($1, $2, $3, 'student', $4, 'Batch 1 - Nov', true, $5, $6)`,
+     VALUES ($1, $2, $3, 'student', $4, 'Unassigned', true, $5, $6)`,
     [userId, cleanEmail, cleanName, hash, now, now]
   );
 
@@ -316,7 +316,7 @@ export async function loginStudentWithPassword({ email, password }) {
   }
 
   const user = await queryOne('SELECT * FROM users WHERE email = $1', [cleanEmail]);
-  if (!user || !user.password_hash) {
+  if (!user || user.role !== 'student' || !user.password_hash) {
     throw new ApiError(401, 'Invalid email or password.');
   }
   if (user.active !== true) {

@@ -37,10 +37,11 @@ type Access = {
 };
 type Entry = "Products" | "Membership";
 
-export function Catalogue({data, choose, compact = false}:
-  Access & {compact?: boolean}) {
+export function Catalogue({data, choose, compact = false, ownedOnly = false}:
+  Access & {compact?: boolean; ownedOnly?: boolean}) {
   return <div className={compact ? "jr-items" : "jr-catalogue"}>
-    {services.map(([name, Icon, summary]) => {
+    {ownedOnly && !data.purchases.length && <p>No active products. Visit Membership to explore plans.</p>}
+    {services.filter(([name])=>!ownedOnly || data.purchases.includes(name)).map(([name, Icon, summary]) => {
       const open = data.purchases.includes(name);
       const Status = open ? LockKeyholeOpen : LockKeyhole;
       return <button key={name} onClick={() => choose(name)}
@@ -141,7 +142,7 @@ export function ServiceMenu(props: MenuProps) {
       <div className="between"><b>{entry}</b>
         <button aria-label="Close options" onClick={close}><X size={14}/></button>
       </div>
-      <Catalogue compact data={data} choose={p => {close(); choose(p)}}/>
+      <Catalogue compact ownedOnly={entry === "Products"} data={data} choose={p => {close(); choose(p)}}/>
       <button className="jr-all" onClick={() => {close(); showAll()}}>
         {entry === "Products" ? "All products" : "All memberships"}
         <ArrowRight size={14}/>
@@ -153,56 +154,16 @@ export function ServiceMenu(props: MenuProps) {
 type Report = readonly [string, string, string, typeof Package];
 type Category = readonly [string, typeof Package, readonly Report[]];
 const categories: readonly Category[] = [
-  ["Sales & Enrollment Reports", ShoppingBag, [
-    ["products", "Product Enrollments",
-      "Count students enrolled in each product.", LogIn],
-    ["sales", "Sales Overview",
-      "Compare sales totals across purchased products.", Tags],
-    ["payments", "Payments Received",
-      "Review incoming payments and their status.", Banknote],
-    ["settlements", "Payment Settlements",
-      "Check settled amounts and payout dates.", Receipt],
-    ["courses", "Course Wise Enrollments",
-      "Compare student numbers across courses.", GraduationCap],
-    ["events", "Event Enrollments",
-      "See registrations for workshops and events.", CalendarCheck],
-    ["memberships", "Membership Enrollments",
-      "Review active and registered memberships.", BadgeCheck],
-    ["gst", "GST Report",
-      "Review taxable amounts and GST collected.", FileText]
+  ["Student activity", Users, [
+    ["batches", "Batch performance", "Compare student counts and enrolments.", Users],
+    ["activity", "Active users", "Review daily activity for the past 15 days.", Activity],
+    ["signups", "Daily sign-ups", "Track student registrations for 15 days.", ChartNoAxesCombined],
+    ["tests", "Assessments", "Review assessment scores and participation.", ClipboardList]
   ]],
-  ["Batch & Progress Reports", Users, [
-    ["batches", "Batch Performance",
-      "Compare student counts and enrolments by batch.", Users],
-    ["sessions", "Sessions",
-      "See class schedules and session feedback.", MonitorPlay],
-    ["attendance", "Batch Attendance",
-      "Review attendance at completed classes.", UserRoundCheck],
-    ["time", "Learning Time",
-      "Compare time spent learning by batch.", Clock],
-    ["progress", "Course Progress",
-      "Review completed lessons and pending modules.", ListChecks],
-    ["tests", "Assessment Results",
-      "Review submissions, scores and pass rates.", ClipboardList]
-  ]],
-  ["Feedback & Rating Reports", Star, [
-    ["ratings", "Course Ratings", "Compare ratings across courses.", Star],
-    ["feedback", "Student Feedback", "Read learner survey results.", MessagesSquare]
-  ]],
-  ["Marketing Reports", Megaphone, [
-    ["leads", "Lead Sources", "See where enquiries came from.", MousePointerClick],
-    ["campaigns", "Campaigns", "Compare campaign conversions.", TrendingUp]
-  ]],
-  ["Trainer Reports", Headphones, [
-    ["trainers", "Trainer Performance", "Compare trainer outcomes.", GraduationCap],
-    ["trainer-hours", "Teaching Hours", "Review trainer session hours.", Clock]
-  ]],
-  ["Community Analytics", MessagesSquare, [
-    ["community", "Community Engagement", "Review posts and replies.", Activity]
-  ]],
-  ["More Reports", FileText, [
-    ["activity", "Active Users", "See daily activity for the past 15 days.", Activity],
-    ["signups", "Daily Sign-ups", "See new students over 15 days.", ChartNoAxesCombined]
+  ["Enrolment & revenue", ShoppingBag, [
+    ["memberships", "Memberships", "Review active and registered memberships.", BadgeCheck],
+    ["sales", "Sales overview", "Check sales from paid orders.", Tags],
+    ["payments", "Payments received", "Review incoming payments and status.", Banknote]
   ]]
 ];
 

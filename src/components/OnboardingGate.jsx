@@ -89,11 +89,11 @@ function TagInput({ label, items, onChange, placeholder }) {
   );
 }
 
-export default function OnboardingGate() {
+export default function OnboardingGate({ onManual, onBack } = {}) {
   const { authUser, logoutDummy, refreshStudentData, completeOnboarding, addToast } = useApp();
 
   // Steps: 'choose' -> 'form' (if fill details) -> 'aim' (popup) -> 'analyzing' -> dashboard
-  const [step, setStep] = useState('choose'); // 'choose' | 'form' | 'aim' | 'analyzing'
+  const [step, setStep] = useState(onManual?'form':'choose'); // 'choose' | 'form' | 'aim' | 'analyzing'
   const [sourceMode, setSourceMode] = useState('form'); // 'resume' | 'form'
 
   const [name, setName] = useState(() => authUser?.name?.trim() || '');
@@ -271,6 +271,7 @@ export default function OnboardingGate() {
         email: intake.personal.email || authUser?.email || '',
       },
     };
+    if (onManual) return onManual(updatedIntake);
     setIntake(updatedIntake);
 
     try {
@@ -458,7 +459,7 @@ export default function OnboardingGate() {
               </div>
               <button
                 type="button"
-                onClick={() => setStep('choose')}
+                onClick={onBack || (() => setStep('choose'))}
                 className="text-xs text-[#0A66C2] font-semibold hover:underline cursor-pointer"
               >
                 Or upload PDF

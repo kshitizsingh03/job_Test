@@ -174,7 +174,7 @@ export async function getStudentDashboardState(userId) {
   const studyGuide = asJson(profile?.study_guide_json, null);
 
   const hasProfile = Boolean(intake?.personal?.name?.trim() && intake?.personal?.email?.trim());
-  const hasResume = Boolean(resume?.summary?.trim());
+  const hasResume = Boolean(resume?.summary?.trim() || resume?.skillsGrouped?.length || resume?.experience?.length || resume?.projects?.length);
   const atsScore = typeof profile?.ats_score === 'number' ? profile.ats_score : atsReport?.score ?? null;
   const hasAts = typeof atsScore === 'number';
   const hasAim = Boolean(aimProfileRow?.aim_role || (profile?.career_aim && profile?.aim_confirmed === true));
@@ -280,6 +280,7 @@ export async function getStudentDashboardState(userId) {
       role: user.role,
       photoUrl: user.photo_url || '',
       paidOnboardingSlot: user.paid_onboarding_slot || '',
+      batch: user.batch || 'Unassigned',
     },
     subscription: {
       planId: effectivePlanId,
@@ -461,7 +462,7 @@ export async function saveJobPreferences(
   };
 }
 
-function buildDraftResumeForAts(intake) {
+export function buildDraftResumeForAts(intake) {
   const tech = intake?.skills?.technical || [];
   const soft = intake?.skills?.soft || [];
   const projects = (intake?.projects || [])
@@ -490,15 +491,17 @@ function buildDraftResumeForAts(intake) {
     }));
   return {
     sectionOrder: ['Summary', 'Education', 'Skills', 'Projects', 'Experience', 'Certifications'],
-    summary: `${intake?.education?.[0]?.degree || 'Candidate'} targeting ${intake?.target?.role || 'engineering'} roles with skills in ${tech.slice(0, 6).join(', ') || 'software development'}.`,
+    summary: String(intake?.summary || intake?.personal?.summary || ''),
     skillsGrouped: [
       ...(tech.length ? [{ category: 'Technical Skills', items: tech }] : []),
       ...(soft.length ? [{ category: 'Soft Skills', items: soft }] : []),
     ],
-    education: intake?.education || [],
+    education: (intake?.education || []).filter(row=>row.degree || row.college),
     projects,
     experience,
     certifications: intake?.extras?.certifications || [],
+    achievements: intake?.extras?.achievements || [],
+    extracurricular: intake?.extras?.extracurricular || [],
   };
 }
 
@@ -1767,6 +1770,7 @@ export async function generateAimGapReport(
   userId,
   {
     aimRole = '',
+    preferredRoles = null,
     intake = null,
     resume = null,
     sourceMode = 'form',
@@ -1775,6 +1779,14 @@ export async function generateAimGapReport(
   } = {}
 ) {
   const cleanAim = String(aimRole || '').trim();
+  let goals = null;
+  if (preferredRoles != null) {
+    goals = Array.isArray(preferredRoles) ? preferredRoles.map(x => String(x).trim()).filter(Boolean) : [];
+    if (goals.length < 2 || goals.length > 3 || goals.some(x => x.length>80) ||
+        goals[0] !== cleanAim || new Set(goals.map(x=>x.toLowerCase())).size !== goals.length) {
+      throw new ApiError(400,'Choose two or three different job roles.');
+    }
+  }
   if (!cleanAim) {
     throw new ApiError(400, 'Please enter or select your aim job role.');
   }
@@ -1818,7 +1830,12 @@ export async function generateAimGapReport(
     profile,
   });
 
-  const { model: smartModel } = getLlmConfig({ tier: 'smart' });
+  let smartModel;
+  try { smartModel = getLlmConfig({tier:'smart'}).model; }
+  catch(err) {
+    if (!goals || isRefresh) throw err;
+    smartModel = 'resume-check';
+  }
   const inputHash = crypto
     .createHash('sha256')
     .update(
@@ -1877,6 +1894,7 @@ export async function generateAimGapReport(
   }
 
   if (!normalized) {
+    try {
     const llmOut = await callLlm({
       systemPrompt: `You are an honest, deeply practical personal AI Career Mentor evaluating ONE student's readiness for their chosen dream job role.
 CRITICAL GROUNDING RULES:
@@ -1980,6 +1998,23 @@ Return strictly valid JSON:
     } catch {
       // non-blocking
     }
+    } catch (err) {
+      if (isRefresh || !goals) throw err;
+      // A provider outage must not lock a student out of the workspace.
+      const skills = mergedIntake?.skills?.technical || [];
+      const suggested = /data|analyst/i.test(cleanAim) ? ['SQL','Excel','Python']
+        : /front|web|react/i.test(cleanAim) ? ['HTML','CSS','JavaScript']
+        : /software|back.?end|developer/i.test(cleanAim) ? ['Git','SQL','Testing']
+        : /design/i.test(cleanAim) ? ['Figma','Prototyping'] : [];
+      const missingSkills = suggested.filter(x=>!skills.some(s=>String(s).toLowerCase()===x.toLowerCase()))
+        .map(skill=>({skill, whyMatters:'This skill was not listed in the extracted skills. Check it against your target postings.'}));
+      normalized = normalizeGapReportPayload({
+        readinessEstimate: atsReport?.score ?? 0,
+        readinessExplanation:'Basic resume review. Detailed AI analysis is currently unavailable.',
+        strengths:skills.slice(0,5), missingSkills
+      },cleanAim,hasResume,atsReport);
+      modelUsed='resume-check';
+    }
   }
 
   const nowIso = new Date().toISOString();
@@ -2023,6 +2058,7 @@ Return strictly valid JSON:
     `UPDATE student_profiles
      SET intake_json = $1::jsonb,
          career_aim = $2,
+         preferred_roles_json = COALESCE($7::jsonb,preferred_roles_json),
          aim_confirmed = true,
          ats_report_json = COALESCE($3::jsonb, ats_report_json),
          ats_score = COALESCE($4, ats_score),
@@ -2035,6 +2071,7 @@ Return strictly valid JSON:
       atsReport ? atsReport.score : null,
       nowIso,
       userId,
+      goals ? JSON.stringify(goals) : null,
     ]
   );
 
@@ -2502,7 +2539,13 @@ async function syncAutomaticStudentNotifications(user, userId) {
 
 export async function listNotifications(userId) {
   const rows = await queryAll(
-    'SELECT * FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 40',
+    `SELECT n.* FROM notifications n WHERE n.user_id=$1 AND (
+       n.kind<>'new_job' OR EXISTS (
+         SELECT 1 FROM job_posts j JOIN admin_batches b ON j.batch=b.id::text AND b.workspace_id='default'
+         JOIN users u ON u.id=$1 AND lower(trim(u.batch))=lower(b.name)
+         WHERE n.dedupe_key='job:'||j.id::text AND j.source='admin'
+       )
+     ) ORDER BY n.created_at DESC LIMIT 40`,
     [userId]
   );
   return rows.map((r) => ({

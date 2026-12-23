@@ -63,6 +63,7 @@ import {
 import { Kpis, Chart } from "./charts";
 import { Assistant, Catalogue, ReportSuite, ServiceInfo, ServiceMenu } from "./features";
 import "./dashboard.css";
+import { PlacementDesk, TeamAccess } from './PlacementDesk.jsx';
 
 const pages = [
   ["Home", House],
@@ -342,7 +343,15 @@ function Workspace({
 }) {
   const [data, setData] = useState(initial);
   const [page, setPage] = useState<Page>(initialPage);
-  const [jobOpen, setJobOpen] = useState(false);
+  const entryTool = initialPage === "Products" && typeof window !== "undefined" ?
+    ({"/admin/jobs":"jobs","/admin/posters":"posts","/admin/announcements":"posts"} as Record<string,string>)[window.location.pathname] || "" : "";
+  const [tool, setTool] = useState(entryTool);
+  const [jobOpen, setJobOpen] = useState(Boolean(entryTool));
+  function openTool(next:string, id="") {
+    choose("Job Ready");
+    filter(id);
+    setTool(next);
+  }
   const [trends, setTrends] = useState(false);
   const [batch, setBatch] = useState("");
   const [view, setView] = useState<View>(
@@ -351,10 +360,11 @@ function Workspace({
 
   useEffect(() => {
     setPage(initialPage);
-    setJobOpen(false);
+    setJobOpen(Boolean(entryTool));
+    setTool(entryTool);
     setTrends(false);
     setView(initialPage === "Analytics" ? "Active users" : "Overview");
-  }, [initialPage]);
+  }, [initialPage, entryTool]);
 
   const pref = "jobready:" + data.user.email + ":";
   function saved(key: string) {
@@ -541,6 +551,7 @@ function Workspace({
     const url = data.productLinks?.[p];
     if (data.purchases.includes(p) && p === "Job Ready") {
       setPage("Products");
+      setTool("");
       setJobOpen(true);
       onNavigate?.("Products");
       window.scrollTo(0, 0);
@@ -665,7 +676,9 @@ function Workspace({
                   </div>
                 </td>
                 <td>
-                  <ChevronRight size={17} />
+                  {!home && b.name.toLowerCase() !== "unassigned" ?
+                    <button className="link" onClick={e=>{e.stopPropagation();openTool("invite",b.id)}}>Add student <Plus size={15}/></button>
+                    : <ChevronRight size={17} />}
                 </td>
               </tr>
             ))}
@@ -754,8 +767,8 @@ function Workspace({
       (ranges.find((r) => r.id === range)?.long || "") +
       " · compared with the previous period",
     Products: jobOpen
-      ? "Monitor your Job Ready programme."
-      : "Explore products available for your workspace.",
+      ? "Manage students, batch invitations and placement drives."
+      : "Your active products. Manage other services in Membership.",
     Membership: "Manage the products available to your workspace.",
     Learners: "Create batches and review student participation.",
     Users:
@@ -1257,75 +1270,22 @@ function Workspace({
           )}
           {page === "Learners" && !restricted && batchTable()}
           {(page === "Membership" || (page === "Products" && !jobOpen)) && (
-            <Catalogue data={data} choose={choose} />
+            <Catalogue ownedOnly={page === "Products"} data={data} choose={choose} />
           )}
           {page === "Products" && jobOpen && hasJob && (
-            <>
-              <section className="panel details">
-                <div className="between">
-                  <div className="row">
-                    <span className="tile blue">
-                      <BriefcaseBusiness />
-                    </span>
-                    <h2>Job Ready</h2>
-                  </div>
-                  <span className="good">
-                    <Check />
-                    Purchased
-                  </span>
-                </div>
-                <div className="stats">
-                  {[
-                    [data.students.length, "Students"],
-                    [
-                      data.students.filter((s) => s.enrolled).length,
-                      "Enrolled",
-                    ],
-                    [today.active, "Active today"],
-                    [groups.length, "Batches"],
-                  ].map(([v, label]) => (
-                    <div key={label}>
-                      <strong>{fmt(Number(v))}</strong>
-                      <p>{label}</p>
-                    </div>
-                  ))}
-                </div>
-                <div className="row" style={{ flexWrap: "wrap" }}>
-                  <button
-                    className="btn primary"
-                    onClick={() => go("Users")}
-                  >
-                    View students <ArrowRight />
-                  </button>
-                  {onOpenRoute && (
-                    <>
-                      <button
-                        className="btn"
-                        onClick={() => onOpenRoute("/admin/onboarding")}
-                      >
-                        Onboarding links
-                      </button>
-                      <button
-                        className="btn"
-                        onClick={() => onOpenRoute("/admin/jobs")}
-                      >
-                        Jobs manager
-                      </button>
-                      <button
-                        className="btn"
-                        onClick={() => onOpenRoute("/admin/announcements")}
-                      >
-                        Posters &amp; alerts
-                      </button>
-                    </>
-                  )}
-                </div>
-              </section>
-              {batchTable(true)}
-            </>
+            <PlacementDesk data={data} tool={tool} setTool={setTool} initialBatch={batch}
+              createBatch={()=>launch("add")} students={()=>go("Users",batch)}
+              move={async (id:string,target:string)=>{
+                if (!source.updateStudentBatch) throw new Error("Batch assignments are unavailable.");
+                setData(await source.updateStudentBatch(id,target));
+              }} paid={()=>onOpenRoute?.("/admin/onboarding")}/>
           )}
           {page === "Users" && !restricted && (
             <>
+              <div className="row" style={{flexWrap:"wrap",gap:12}}>
+                {add}
+                <button className="btn" onClick={()=>openTool("invite",batch)}>Add student / invite</button>
+              </div>
               {slider}
               <section className="panel roster">
                 <div className="between sectionhead">
@@ -1480,8 +1440,9 @@ function Workspace({
                   </div>
                 </div>
               </section>
+              {data.user.role==="super_admin" && <TeamAccess/>}
               <section className="panel details">
-                <h2>Display preferences</h2>
+                <h2>Display preferences</h2> 
                 <label className="between">
                   Appearance
                   <span className="pill">Light</span>

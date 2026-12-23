@@ -201,6 +201,14 @@ export function AppProvider({ children }) {
         apiFetch('/api/posters').catch(() => ({ posters: [] })),
       ]);
 
+      // Keep editor drafts isolated when a browser is shared by students.
+      try {
+        const ownerKey='jr.resume.owner';
+        if (localStorage.getItem(ownerKey)!==dash.user.id) {
+          clearLocalResumeDrafts();
+          localStorage.setItem(ownerKey,dash.user.id);
+        }
+      } catch { /* Storage may be unavailable in private windows. */ }
       setStudentDashboard(dash);
       setBatchJobsData({
         adminPicks: batches.adminPicks || [],
@@ -310,12 +318,10 @@ export function AppProvider({ children }) {
           if (me.user.role === 'student') {
             const dash = await refreshStudentData();
             if (!active) return;
-            // Returning students who already completed onboarding (aim/gap report/resume) skip straight to dashboard
+            // Upload alone does not complete the role selection step.
             const hasProgress = Boolean(
               dash?.aimProfile?.aimRole ||
-                dash?.gapReport ||
-                dash?.profile?.resume ||
-                dash?.profile?.intake?.personal?.name
+                dash?.gapReport || dash?.profile?.aimConfirmed
             );
             if (!hasProgress) {
               clearLocalResumeDrafts();
@@ -346,9 +352,7 @@ export function AppProvider({ children }) {
         const dash = await refreshStudentData();
         const hasProgress = Boolean(
           dash?.aimProfile?.aimRole ||
-            dash?.gapReport ||
-            dash?.profile?.resume ||
-            dash?.profile?.intake?.personal?.name
+            dash?.gapReport || dash?.profile?.aimConfirmed
         );
         if (!hasProgress) {
           clearLocalResumeDrafts();
@@ -412,6 +416,9 @@ export function AppProvider({ children }) {
     }
     setAuthUser(null);
     setStudentDashboard(null);
+    setPosts([]);
+    setBatchJobsData({adminPicks:[],applications:[],sampleJob:null});
+    setNotifications([]);
     setOnboardingDone(false);
     setStudent(EMPTY_STUDENT);
     setAtsScore(null);
@@ -421,9 +428,10 @@ export function AppProvider({ children }) {
     addToast('Signed out');
   }, [addToast]);
 
-  const completeOnboarding = useCallback(() => {
+  const completeOnboarding = useCallback(async () => {
+    const dash = await refreshStudentData();
+    if (!dash) throw new Error('Could not open your dashboard. Refresh to retry.');
     setOnboardingDone(true);
-    refreshStudentData();
   }, [refreshStudentData]);
 
   const resetOnboarding = useCallback(() => {
