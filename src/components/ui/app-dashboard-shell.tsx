@@ -15,9 +15,6 @@ import {
   Users,
   ChartNoAxesCombined,
   Settings,
-  PanelLeftOpen,
-  PanelLeftClose,
-  LifeBuoy,
   ChevronsUpDown,
   ArrowUpDown,
   ArrowUp,
@@ -375,7 +372,7 @@ function Workspace({
   const [range, setRange] = useState(
     () => periods.find((n) => n === Number(saved("period"))) ?? 15
   );
-  const [collapsed, setCollapsed] = useState(() => saved("rail") === "closed");
+  const [collapsed] = useState(false);
   const [theme] = useState("light");
   const [search, setSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -841,8 +838,8 @@ function Workspace({
             </div>
           ))}
         </nav>
-        <div className="railfoot">
-          {hasJob && !drawer && (
+        {hasJob && !drawer && (
+          <div className="railfoot">
             <div className="jr-ai-rail-wrap">
               <motion.button
                 type="button"
@@ -884,51 +881,8 @@ function Workspace({
                 )}
               </AnimatePresence>
             </div>
-          )}
-          <div className="account row">
-            <button
-              className="profile row"
-              title={name}
-              aria-label={"Account: " + name}
-              onClick={() => go("Settings")}
-            >
-              {avatar}
-              {!mini && (
-                <span className="identity">
-                  <b>{name}</b>
-                  <small>{data.user.email}</small>
-                </span>
-              )}
-            </button>
-            {!mini && (
-              <button
-                className="icon"
-                title="Help and support"
-                aria-label="Help and support"
-                onClick={() => {
-                  setMenu("");
-                  launch("contact");
-                }}
-              >
-                <LifeBuoy />
-              </button>
-            )}
-            {!drawer && (
-              <button
-                className="icon"
-                title={mini ? "Expand sidebar" : "Collapse sidebar"}
-                aria-label={mini ? "Expand sidebar" : "Collapse sidebar"}
-                aria-expanded={!mini}
-                onClick={() => {
-                  setCollapsed(!mini);
-                  save("rail", mini ? "open" : "closed");
-                }}
-              >
-                {mini ? <PanelLeftOpen /> : <PanelLeftClose />}
-              </button>
-            )}
           </div>
-        </div>
+        )}
       </>
     );
   };
