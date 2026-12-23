@@ -17,7 +17,9 @@ import {
   User,
   Bell,
   Search,
+  X,
   CheckCheck,
+  ArrowRight,
   LogOut,
   Crown,
   Bot,
@@ -25,6 +27,7 @@ import {
   PanelLeft,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.jsx';
+import { apiFetch } from '../services/apiClient.js';
 import WelcomeMentorModal from './student/WelcomeMentorModal.jsx';
 import PaywallModal from './resume/PaywallModal.jsx';
 import { CommandMenu } from './ui/command-menu.tsx';
@@ -170,6 +173,9 @@ export default function BrandShell({ children }) {
     toasts,
     dismissToast,
     logoutDummy,
+    authUser,
+    studentDashboard,
+    refreshStudentData,
     planId,
     paywallState,
     openUpgradeModal,
