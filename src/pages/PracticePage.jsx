@@ -21,6 +21,7 @@ import {
   ChevronRight,
   Crown,
   Lock,
+  Sparkles,
 } from 'lucide-react';
 import {
   PRACTICE_TRACKS,
@@ -31,6 +32,7 @@ import {
 } from '../../data/mock.js';
 import { useApp } from '../context/AppContext.jsx';
 import LiveCompanyTest from '../components/practice/LiveCompanyTest.jsx';
+import MockInterviewArena from '../components/practice/MockInterviewArena.jsx';
 import CareerAimAndTestCard from '../components/student/CareerAimAndTestCard.jsx';
 
 function formatTime(seconds) {
@@ -499,11 +501,11 @@ export default function PracticePage() {
               Timed coding assessments, aptitude drills, and structured interview prep
             </p>
           </div>
-          <div className="flex items-center gap-1 bg-[#F4F2EE] dark:bg-[#252A30] p-1 rounded-[8px]">
+          <div className="flex items-center gap-1 bg-[#F4F2EE] dark:bg-[#252A30] p-1 rounded-[8px] w-full sm:w-auto max-w-full overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() => setTopTab('practice')}
-              className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold transition-colors ${
+              className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 topTab === 'practice'
                   ? 'bg-white dark:bg-[#1B1F23] text-[#191919] dark:text-[#E9ECEF] shadow-xs'
                   : 'text-[#65676B] dark:text-[#9AA0A6]'
@@ -514,7 +516,7 @@ export default function PracticePage() {
             <button
               type="button"
               onClick={() => setTopTab('live')}
-              className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 topTab === 'live'
                   ? 'bg-white dark:bg-[#1B1F23] text-[#057642] shadow-xs'
                   : 'text-[#65676B] dark:text-[#9AA0A6]'
@@ -525,8 +527,20 @@ export default function PracticePage() {
             </button>
             <button
               type="button"
+              onClick={() => setTopTab('interview')}
+              className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                topTab === 'interview'
+                  ? 'bg-white dark:bg-[#1B1F23] text-[#0A66C2] dark:text-[#378FE9] shadow-xs'
+                  : 'text-[#65676B] dark:text-[#9AA0A6]'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              AI Mock Interview
+            </button>
+            <button
+              type="button"
               onClick={() => setTopTab('history')}
-              className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold transition-colors ${
+              className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 topTab === 'history'
                   ? 'bg-white dark:bg-[#1B1F23] text-[#0A66C2] dark:text-[#378FE9] shadow-xs'
                   : 'text-[#65676B] dark:text-[#9AA0A6]'
@@ -549,6 +563,28 @@ export default function PracticePage() {
             });
           }}
           onViewHistory={() => setTopTab('history')}
+        />
+      )}
+
+      {/* AI MOCK INTERVIEW (PRO ₹400) */}
+      {topTab === 'interview' && (step === 1 || step === 4) && (
+        <MockInterviewArena
+          defaultRole={studentDashboard?.profile?.careerAim || student.targetRole}
+          onUpgrade={() => openUpgradeModal('mock_interview', 'pro_400')}
+          onToast={addToast}
+          onSessionCompleted={(session) => {
+            if (typeof session.overallScore === 'number') {
+              addPracticeAttempt({
+                id: session.id,
+                role: `AI Interview: ${session.targetRole}`,
+                date: new Date().toISOString().slice(0, 10),
+                duration: Math.max(1, Math.round((session.durationSeconds || 60) / 60)),
+                difficulty: session.difficulty === 'strict' ? 'Hard' : session.difficulty === 'fresher' ? 'Easy' : 'Medium',
+                codingScore: session.overallScore,
+                score: session.overallScore,
+              });
+            }
+          }}
         />
       )}
 

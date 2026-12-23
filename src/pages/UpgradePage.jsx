@@ -21,8 +21,8 @@ const COMPARISON_ROWS = [
   {
     feature: 'Monthly AI Resume Making',
     free: '2 total',
-    p150: '10 / month',
-    p300: '30 / month',
+    p150: '5 / month',
+    p300: '10 / month',
     p400: 'Unlimited',
   },
   {
@@ -94,6 +94,13 @@ const COMPARISON_ROWS = [
     p150: false,
     p300: false,
     p400: true,
+  },
+  {
+    feature: 'AI Mock Interviews (Practice Arena — Tech, HR & Resume)',
+    free: false,
+    p150: false,
+    p300: false,
+    p400: '25 / month',
   },
 ];
 
@@ -378,8 +385,8 @@ export default function UpgradePage() {
               <tr className="border-b border-[#E2E8F0] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#16191D] text-[11px] font-bold text-[#65676B] dark:text-[#9AA0A6]">
                 <th className="py-3 px-4">Feature</th>
                 <th className="py-3 px-3 text-center">Free</th>
-                <th className="py-3 px-3 text-center">Starter (₹150/mo)</th>
-                <th className="py-3 px-3 text-center">Growth (₹300/mo)</th>
+                <th className="py-3 px-3 text-center">Resume Starter (₹150/mo)</th>
+                <th className="py-3 px-3 text-center">Career Builder (₹300/mo)</th>
                 <th className="py-3 px-3 text-center text-[#0A66C2]">JobReady Pro (₹400/mo)</th>
               </tr>
             </thead>

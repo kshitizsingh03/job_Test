@@ -12,6 +12,8 @@ import {
   Plus,
   Coins,
 } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
+import { TextShimmer } from '@/components/ui/text-shimmer';
 
 const SKILLFLOW_URL = 'https://www.skillflowlearning.in/';
 export const MAX_AI_FIXES_PER_VERSION = 5;
@@ -20,6 +22,8 @@ export default function AtsScoreCard({
   report,
   tokenLog = null,
   fixingIssueId = null,
+  isScanning = false,
+  onRescan,
   fixCount = 0,
   lastFixDelta = null, // { before, after, label }
   canUndo = false,
@@ -28,6 +32,7 @@ export default function AtsScoreCard({
   onAddCertificate,
   onAddProjectFromFix,
 }) {
+  const prefersReducedMotion = useReducedMotion();
   const [metricDrafts, setMetricDrafts] = useState({});
   const [certDraft, setCertDraft] = useState('');
   const [projDraft, setProjDraft] = useState({ title: '', techStack: '', description: '' });
@@ -75,10 +80,25 @@ export default function AtsScoreCard({
   const dashOffset = circumference - (Math.min(100, Math.max(0, score)) / 100) * circumference;
 
   return (
-    <div className="space-y-4 animate-fade-slide">
-      {/* Main Score Header with Circular Gauge (ResumeWorded / Teal style) */}
-      <div className="p-4 rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] bg-[#F8FAFC] dark:bg-[#111315] space-y-3">
-        <div className="flex items-center justify-between gap-3">
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+      className="space-y-3"
+    >
+      {(fixingIssueId || isScanning) && (
+        <div className="px-3.5 py-2.5 rounded-xl border border-blue-200 bg-blue-50/70 flex items-center gap-2 text-xs">
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600 shrink-0" />
+          <TextShimmer className="text-xs font-semibold [--base-color:#94a3b8] [--base-gradient-color:#2563eb]">
+            {isScanning
+              ? 'Scanning resume structure & keyword density...'
+              : 'Applying AI ATS optimization & re-scoring...'}
+          </TextShimmer>
+        </div>
+      )}
+      {/* Main Score Header with Circular Gauge */}
+      <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3.5">
             <div className="relative w-16 h-16 shrink-0">
               <svg className="w-16 h-16 -rotate-90" viewBox="0 0 64 64" aria-hidden="true">
@@ -91,7 +111,7 @@ export default function AtsScoreCard({
                   className="text-[#E0DFDC] dark:text-[#2D3238]"
                   strokeWidth="5"
                 />
-                <circle
+                <motion.circle
                   cx="32"
                   cy="32"
                   r={radius}
@@ -100,8 +120,17 @@ export default function AtsScoreCard({
                   strokeWidth="5"
                   strokeLinecap="round"
                   strokeDasharray={circumference}
-                  strokeDashoffset={dashOffset}
-                  style={{ transition: 'stroke-dashoffset 0.9s cubic-bezier(0.22, 1, 0.36, 1)' }}
+                  initial={
+                    prefersReducedMotion
+                      ? { strokeDashoffset: dashOffset }
+                      : { strokeDashoffset: circumference }
+                  }
+                  animate={{ strokeDashoffset: dashOffset }}
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0 }
+                      : { duration: 0.9, ease: [0.22, 1, 0.36, 1] }
+                  }
                 />
               </svg>
               <div className="absolute inset-0 flex items-center justify-center text-sm font-bold tracking-tight">
@@ -124,21 +153,35 @@ export default function AtsScoreCard({
             </div>
           </div>
 
-          <span
-            className={`px-2.5 py-1 rounded-[6px] border text-xs font-semibold inline-flex items-center gap-1 shrink-0 ${badgeClass}`}
-          >
-            {isStrong ? (
-              <>
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Strong Fit
-              </>
-            ) : (
-              <>
-                <AlertTriangle className="w-3.5 h-3.5" />
-                {isMid ? 'Can improve' : 'Needs fixes'}
-              </>
+          <div className="flex items-center gap-2 shrink-0">
+            {onRescan && (
+              <motion.button
+                type="button"
+                whileHover={prefersReducedMotion ? undefined : { scale: 1.02 }}
+                whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
+                disabled={isScanning}
+                onClick={onRescan}
+                className="px-3 py-1 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {isScanning ? 'Scanning...' : 'Re-Scan Resume'}
+              </motion.button>
             )}
-          </span>
+            <span
+              className={`px-2.5 py-1 rounded-[6px] border text-xs font-semibold inline-flex items-center gap-1 shrink-0 ${badgeClass}`}
+            >
+              {isStrong ? (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Strong Fit
+                </>
+              ) : (
+                <>
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  {isMid ? 'Can improve' : 'Needs fixes'}
+                </>
+              )}
+            </span>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
@@ -193,7 +236,7 @@ export default function AtsScoreCard({
             <div key={key} className="space-y-1">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-[#191919] dark:text-[#E9ECEF] font-medium">
-                  {item.label}
+                  {item.label || key}
                 </span>
                 <span className="font-semibold text-[#65676B] dark:text-[#9AA0A6]">
                   {item.score}/{item.max}
@@ -433,23 +476,71 @@ export default function AtsScoreCard({
         </div>
       )}
 
+      {/* Matched & Missing Skills / Keywords */}
+      {report.matchedSkills?.length > 0 && (
+        <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] space-y-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Matched Skills</span>
+          </div>
+          <motion.div
+            initial="hidden"
+            animate="show"
+            variants={{
+              hidden: {},
+              show: { transition: { staggerChildren: prefersReducedMotion ? 0 : 0.04 } },
+            }}
+            className="flex flex-wrap gap-1.5"
+          >
+            {report.matchedSkills.map((sk) => (
+              <motion.span
+                key={sk}
+                variants={{
+                  hidden: prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 6, scale: 0.94 },
+                  show: { opacity: 1, y: 0, scale: 1 },
+                }}
+                transition={{ duration: 0.2 }}
+                className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-medium"
+              >
+                ✓ {sk}
+              </motion.span>
+            ))}
+          </motion.div>
+        </div>
+      )}
+
       {/* Missing Keywords */}
-      <div className="p-4 rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] space-y-2">
+      <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] space-y-2">
         <div className="flex items-center gap-1.5 text-xs font-semibold">
           <Tag className="w-3.5 h-3.5 text-[#0A66C2]" />
           <span>Missing Keywords</span>
         </div>
         {report.missingKeywords?.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5">
+          <motion.div
+            initial="hidden"
+            animate="show"
+            variants={{
+              hidden: {},
+              show: {
+                transition: { staggerChildren: prefersReducedMotion ? 0 : 0.045 },
+              },
+            }}
+            className="flex flex-wrap gap-1.5"
+          >
             {report.missingKeywords.map((kw) => (
-              <span
+              <motion.span
                 key={kw}
-                className="px-2 py-0.5 rounded-[4px] bg-[#B24020]/10 text-[#B24020] text-[11px] font-medium"
+                variants={{
+                  hidden: prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 6, scale: 0.94 },
+                  show: { opacity: 1, y: 0, scale: 1 },
+                }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-medium"
               >
                 + {kw}
-              </span>
+              </motion.span>
             ))}
-          </div>
+          </motion.div>
         ) : (
           <p className="text-[11px] text-[#057642]">
             All key target role keywords are covered in your resume.
@@ -477,6 +568,6 @@ export default function AtsScoreCard({
           </ul>
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }

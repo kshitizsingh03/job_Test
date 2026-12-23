@@ -19,6 +19,7 @@ import { createEmptyIntakeData } from '../types/resumeSchema.js';
 import { importResumePdf, MAX_UPLOAD_PDF_BYTES } from '../services/resumeApi.js';
 import { apiFetch } from '../services/apiClient.js';
 import RocketLaunchButton from './ui/RocketLaunchButton.jsx';
+import { TextShimmer } from './ui/text-shimmer.tsx';
 
 const ANALYSIS_MESSAGES = [
   'Reading your profile...',
@@ -856,7 +857,11 @@ export default function OnboardingGate() {
               <Rocket className="w-7 h-7" />
             </div>
             <div className="space-y-1.5">
-              <h2 className="text-base font-bold">{ANALYSIS_MESSAGES[analysisMsgIdx]}</h2>
+              <h2 className="text-base font-bold">
+                <TextShimmer className="text-base font-bold">
+                  {ANALYSIS_MESSAGES[analysisMsgIdx]}
+                </TextShimmer>
+              </h2>
               <p className="text-xs text-[#65676B] dark:text-[#9AA0A6]">
                 Evaluating your readiness for <strong>{aimRole}</strong> using only your real skills and experience.
               </p>

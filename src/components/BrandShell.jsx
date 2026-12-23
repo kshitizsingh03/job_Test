@@ -1,6 +1,14 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
+  AnimatePresence,
+  motion,
+  useMotionValue,
+  useReducedMotion,
+  useSpring,
+  useTransform,
+} from 'framer-motion';
+import {
   Home,
   Briefcase,
   FileText,
@@ -8,47 +16,151 @@ import {
   Code2,
   User,
   Bell,
-  Sun,
-  Moon,
-  Presentation,
-  X,
+  Search,
   CheckCheck,
-  ArrowRight,
   LogOut,
   Crown,
   Bot,
+  Sparkles,
+  PanelLeft,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.jsx';
-import { apiFetch } from '../services/apiClient.js';
 import WelcomeMentorModal from './student/WelcomeMentorModal.jsx';
 import PaywallModal from './resume/PaywallModal.jsx';
+import { CommandMenu } from './ui/command-menu.tsx';
+import { PageTransition } from './ui/page-transition.tsx';
+import { DockNav } from './ui/dock-nav.tsx';
 
 const NAV_ITEMS = [
-  { to: '/', label: 'Home', icon: Home },
-  { to: '/jobs', label: 'Jobs', icon: Briefcase },
-  { to: '/resume', label: 'Resume', icon: FileText },
-  { to: '/practice', label: 'Practice', icon: Code2 },
-  { to: '/assistant', label: 'AI Assistant', icon: Bot },
-  { to: '/messages', label: 'Messages', icon: MessageSquare },
+  { to: '/', label: 'Overview', icon: Home, shortcut: 'O' },
+  { to: '/jobs', label: 'Jobs', icon: Briefcase, shortcut: 'J' },
+  { to: '/resume', label: 'ATS Resume', icon: FileText, shortcut: 'R' },
+  { to: '/messages', label: 'Messages', icon: MessageSquare, shortcut: 'M' },
+  { to: '/practice', label: 'Mock Practice', icon: Code2, shortcut: 'P' },
+  { to: '/assistant', label: 'AI Assistant', icon: Bot, shortcut: 'A' },
   { to: '/upgrade', label: 'Upgrade', icon: Crown },
   { to: '/profile', label: 'Profile', icon: User },
 ];
 
-const MOBILE_NAV_ITEMS = [
-  { to: '/', label: 'Home', icon: Home },
-  { to: '/jobs', label: 'Jobs', icon: Briefcase },
-  { to: '/resume', label: 'Resume', icon: FileText },
-  { to: '/practice', label: 'Practice', icon: Code2 },
-  { to: '/assistant', label: 'Assistant', icon: Bot },
-  { to: '/upgrade', label: 'Upgrade', icon: Crown },
+const WORKSPACE_TABS = [
+  { to: '/', label: 'Overview', match: (p) => p === '/' },
+  { to: '/jobs', label: 'Job Matches', match: (p) => p.startsWith('/jobs') },
+  { to: '/resume', label: 'Resume Scanner', match: (p) => p.startsWith('/resume') },
 ];
+
+/**
+ * Vertical @ibelick/dock-inspired magnification item for the left sidebar.
+ */
+function SidebarDockLink({
+  to,
+  label,
+  icon: Icon,
+  shortcut,
+  active,
+  unreadMessages,
+  sidebarExpanded,
+  mouseY,
+  prefersReducedMotion,
+}) {
+  const ref = useRef(null);
+  const [hovered, setHovered] = useState(false);
+
+  const distanceFromMouse = useTransform(mouseY, (val) => {
+    const rect = ref.current?.getBoundingClientRect();
+    if (!rect || val === Infinity) return Infinity;
+    return val - (rect.top + rect.height / 2);
+  });
+
+  const targetScale = useTransform(distanceFromMouse, [-110, 0, 110], [1, 1.28, 1]);
+  const iconScale = useSpring(targetScale, {
+    mass: 0.14,
+    stiffness: 240,
+    damping: 16,
+  });
+
+  return (
+    <NavLink
+      ref={ref}
+      to={to}
+      end={to === '/'}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setHovered(true)}
+      onBlur={() => setHovered(false)}
+      className={`relative flex items-center justify-between px-2 py-1.5 rounded-xl text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+        active
+          ? 'text-slate-900'
+          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70'
+      }`}
+    >
+      {active && (
+        <motion.span
+          layoutId="jr-cursor-sidebar-active"
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : { type: 'spring', stiffness: 480, damping: 36 }
+          }
+          className="absolute inset-0 rounded-xl bg-blue-50/85 border border-blue-200/80 shadow-[inset_2.5px_0_0_#2563EB]"
+        />
+      )}
+
+      <span className="relative z-10 flex items-center gap-2.5 min-w-0">
+        {/* Magnifying Dock Icon Tile */}
+        <motion.span
+          style={prefersReducedMotion ? undefined : { scale: iconScale }}
+          className={`relative w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border transition-colors ${
+            active
+              ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+              : 'bg-white text-slate-600 border-slate-200 shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
+          }`}
+        >
+          <Icon className="w-[15px] h-[15px] stroke-[1.9]" />
+          {label === 'Messages' && unreadMessages > 0 && (
+            <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-blue-600 text-white text-[9px] font-bold font-mono flex items-center justify-center ring-2 ring-white">
+              {unreadMessages}
+            </span>
+          )}
+          {active && (
+            <span className="absolute -left-2 w-1 h-1 rounded-full bg-blue-600" />
+          )}
+        </motion.span>
+
+        <motion.span
+          animate={{ opacity: sidebarExpanded ? 1 : 0 }}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.14 }}
+          className="whitespace-nowrap truncate"
+        >
+          {label}
+        </motion.span>
+      </span>
+
+      {sidebarExpanded && shortcut && (
+        <kbd className="relative z-10 obsidian-kbd shrink-0">{shortcut}</kbd>
+      )}
+
+      {/* Floating tooltip when sidebar rail is collapsed */}
+      <AnimatePresence>
+        {!sidebarExpanded && hovered && (
+          <motion.span
+            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: -6, scale: 0.94 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: -4, scale: 0.94 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.14 }}
+            className="pointer-events-none absolute left-[62px] z-50 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-900 shadow-lg"
+          >
+            {label}
+          </motion.span>
+        )}
+      </AnimatePresence>
+    </NavLink>
+  );
+}
 
 export default function BrandShell({ children }) {
   const {
     darkMode,
     setDarkMode,
-    presenterMode,
-    setPresenterMode,
     student,
     notifications,
     markAllNotificationsRead,
@@ -58,10 +170,6 @@ export default function BrandShell({ children }) {
     toasts,
     dismissToast,
     logoutDummy,
-    authUser,
-    studentDashboard,
-    refreshStudentData,
-    subscription,
     planId,
     paywallState,
     openUpgradeModal,
@@ -69,12 +177,41 @@ export default function BrandShell({ children }) {
   } = useApp();
 
   const [notifOpen, setNotifOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
+  const [sidebarPinned, setSidebarPinned] = useState(true);
+  const [compactMode, setCompactMode] = useState(() => {
+    try {
+      return localStorage.getItem('jr_compact_density') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
   const notifRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
+  const prefersReducedMotion = useReducedMotion();
+  const sidebarMouseY = useMotionValue(Infinity);
 
+  const sidebarExpanded = sidebarPinned || sidebarHovered;
   const unreadNotifs = notifications.filter((n) => n.unread).length;
   const unreadMessages = conversations.reduce((acc, c) => acc + (c.unread || 0), 0);
+
+  // Enforce crisp Linear Light mode across the Student Dashboard
+  useEffect(() => {
+    document.documentElement.classList.remove('dark');
+    if (darkMode) setDarkMode(false);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.density = compactMode ? 'compact' : 'comfortable';
+    try {
+      localStorage.setItem('jr_compact_density', String(compactMode));
+    } catch {
+      // ignore storage errors
+    }
+  }, [compactMode]);
 
   useEffect(() => {
     function handleClickOutside(e) {
@@ -86,6 +223,23 @@ export default function BrandShell({ children }) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  // Keyboard shortcuts: O, J, R, M, P
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = e.target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      const k = e.key.toLowerCase();
+      if (k === 'o') navigate('/');
+      else if (k === 'j') navigate('/jobs');
+      else if (k === 'r') navigate('/resume');
+      else if (k === 'm') navigate('/messages');
+      else if (k === 'p') navigate('/practice');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [navigate]);
+
   const handleNotificationClick = (notif) => {
     markNotificationRead(notif.id);
     if (notif.jobId) setSelectedJobId(notif.jobId);
@@ -93,84 +247,129 @@ export default function BrandShell({ children }) {
     if (notif.route) navigate(notif.route);
   };
 
-  const handlePresenterToggle = () => {
-    const next = !presenterMode;
-    setPresenterMode(next);
-    if (next && location.pathname !== '/') {
-      navigate('/');
+  const handleQuickAction = (action) => {
+    if (action === 'ats') navigate('/resume');
+    else if (action === 'test') navigate('/practice');
+    else if (action === 'preferences') navigate('/jobs');
+    else if (action === 'upgrade') {
+      if (planId === 'pro_400') navigate('/upgrade');
+      else openUpgradeModal('upgrade');
     }
   };
 
+  const dockItems = [
+    { to: '/', label: 'Overview', icon: Home },
+    { to: '/jobs', label: 'Jobs', icon: Briefcase },
+    { to: '/resume', label: 'ATS Resume', icon: FileText },
+    { to: '/practice', label: 'Practice', icon: Code2 },
+    { to: '/messages', label: 'Messages', icon: MessageSquare, badge: unreadMessages },
+    { to: '/assistant', label: 'AI Assistant', icon: Bot },
+  ];
+
+  const isNavActive = (to) =>
+    to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
+
   return (
-    <div className="min-h-screen flex bg-[#F3F5F8] dark:bg-[#0F1216] text-[#0F172A] dark:text-[#E9ECEF]">
-      {/* Desktop Slim Left Sidebar */}
-      <aside className="hidden md:flex md:flex-col md:w-56 md:fixed md:inset-y-0 bg-white/95 dark:bg-[#1B1F23]/95 backdrop-blur-sm border-r border-[#E2E8F0] dark:border-[#2D3238] z-30">
-        {/* Logo */}
-        <div className="h-14 px-4 flex items-center gap-2.5 border-b border-[#E2E8F0] dark:border-[#2D3238]">
-          <div className="w-8 h-8 rounded-[8px] bg-gradient-to-br from-[#0A66C2] to-[#004182] flex items-center justify-center text-white font-bold text-sm tracking-tight shadow-xs">
-            JR
-          </div>
-          <div className="leading-tight">
-            <div className="font-semibold text-[15px] tracking-tight text-[#191919] dark:text-[#E9ECEF]">
-              JobReady
+    <div className="min-h-screen flex obsidian-canvas text-slate-900">
+      {/* Collapsible Pure White Sidebar (68px -> 240px) */}
+      <motion.aside
+        onMouseEnter={() => setSidebarHovered(true)}
+        onMouseLeave={() => setSidebarHovered(false)}
+        animate={{ width: sidebarExpanded ? 240 : 68 }}
+        transition={
+          prefersReducedMotion
+            ? { duration: 0 }
+            : { type: 'spring', stiffness: 400, damping: 36, mass: 0.75 }
+        }
+        className="hidden md:flex md:flex-col md:fixed md:inset-y-0 bg-white border-r border-slate-200 z-30 overflow-hidden shadow-[1px_0_3px_rgba(15,23,42,0.02)]"
+      >
+        <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200">
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="flex items-center gap-2.5 text-left cursor-pointer min-w-0 group"
+          >
+            <div className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-xs tracking-tight shrink-0 shadow-xs group-hover:scale-105 transition-transform">
+              JR
             </div>
-            <div className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
-              SkillFlow Learning
-            </div>
-          </div>
+            <motion.div
+              animate={{
+                opacity: sidebarExpanded ? 1 : 0,
+                x: sidebarExpanded ? 0 : -6,
+              }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.16 }}
+              className="leading-tight whitespace-nowrap overflow-hidden"
+            >
+              <div className="font-semibold text-[13.5px] tracking-tight text-slate-900 flex items-center gap-1.5">
+                JobReady
+                <span className="px-1.5 py-0.2 rounded bg-blue-50 border border-blue-200 text-blue-700 text-[9px] font-mono">
+                  AI
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-500">Career Telemetry</div>
+            </motion.div>
+          </button>
+
+          {sidebarExpanded && (
+            <button
+              type="button"
+              onClick={() => setSidebarPinned((p) => !p)}
+              title={sidebarPinned ? 'Unpin sidebar (auto-collapse)' : 'Pin sidebar open'}
+              aria-label={sidebarPinned ? 'Unpin sidebar' : 'Pin sidebar'}
+              className={`p-1.5 rounded-md border transition-colors cursor-pointer shrink-0 ${
+                sidebarPinned
+                  ? 'border-blue-200 bg-blue-50 text-blue-700'
+                  : 'border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <PanelLeft className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
-        {/* Navigation Links */}
-        <nav className="flex-1 px-3 py-4 space-y-1" aria-label="Primary">
-          {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
-            <NavLink
+        <nav
+          aria-label="Primary"
+          onMouseMove={(e) => {
+            if (!prefersReducedMotion) sidebarMouseY.set(e.clientY);
+          }}
+          onMouseLeave={() => sidebarMouseY.set(Infinity)}
+          className="flex-1 px-2.5 py-3 space-y-1.5 overflow-y-auto overflow-x-visible"
+        >
+          {NAV_ITEMS.map(({ to, label, icon, shortcut }) => (
+            <SidebarDockLink
               key={to}
               to={to}
-              end={to === '/'}
-              className={({ isActive }) =>
-                `relative flex items-center justify-between px-3 py-2.5 rounded-[8px] text-sm font-medium transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A66C2] ${
-                  isActive
-                    ? 'bg-[#0A66C2]/10 text-[#0A66C2] dark:bg-[#378FE9]/15 dark:text-[#378FE9] shadow-[inset_3px_0_0_#0A66C2]'
-                    : 'text-[#65676B] dark:text-[#9AA0A6] hover:bg-[#F3F5F8] dark:hover:bg-[#252A30] hover:text-[#0F172A] dark:hover:text-[#E9ECEF] hover:translate-x-0.5'
-                }`
-              }
-            >
-              <span className="flex items-center gap-3">
-                <Icon className="w-[18px] h-[18px] stroke-[1.8]" />
-                <span>{label}</span>
-              </span>
-              {label === 'Messages' && unreadMessages > 0 && (
-                <span className="px-1.5 py-0.5 text-[11px] font-semibold rounded-full bg-[#0A66C2] text-white">
-                  {unreadMessages}
-                </span>
-              )}
-            </NavLink>
+              label={label}
+              icon={icon}
+              shortcut={shortcut}
+              active={isNavActive(to)}
+              unreadMessages={unreadMessages}
+              sidebarExpanded={sidebarExpanded}
+              mouseY={sidebarMouseY}
+              prefersReducedMotion={prefersReducedMotion}
+            />
           ))}
         </nav>
 
-        {/* Bottom-left Presenter mode toggle & Sign out */}
-        <div className="p-3 border-t border-[#E0DFDC] dark:border-[#2D3238] space-y-2">
+        <div className="p-2.5 border-t border-slate-200 space-y-2">
           <button
             type="button"
-            onClick={handlePresenterToggle}
-            aria-pressed={presenterMode}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-[8px] border text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A66C2] ${
-              presenterMode
-                ? 'border-[#0A66C2] bg-[#0A66C2]/10 text-[#0A66C2] dark:border-[#378FE9] dark:text-[#378FE9]'
-                : 'border-[#E0DFDC] dark:border-[#2D3238] text-[#65676B] dark:text-[#9AA0A6] hover:bg-[#F4F2EE] dark:hover:bg-[#252A30]'
-            }`}
+            onClick={() => navigate('/profile')}
+            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer overflow-hidden"
           >
-            <span className="flex items-center gap-2">
-              <Presentation className="w-4 h-4" />
-              <span>Presenter mode</span>
-            </span>
-            <span
-              className={`w-7 h-4 rounded-full p-0.5 transition-colors flex items-center ${
-                presenterMode ? 'bg-[#0A66C2] justify-end' : 'bg-[#D0CFCB] dark:bg-[#3D434A] justify-start'
-              }`}
-            >
-              <span className="w-3 h-3 rounded-full bg-white" />
-            </span>
+            <div className="w-7 h-7 rounded-full bg-blue-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+              {student.initials}
+            </div>
+            {sidebarExpanded && (
+              <div className="text-left leading-tight min-w-0">
+                <div className="text-xs font-semibold text-slate-900 truncate">
+                  {student.name || 'Student'}
+                </div>
+                <div className="text-[10.5px] text-slate-500 truncate">
+                  {student.targetRole || 'SDE / Frontend Intern'}
+                </div>
+              </div>
+            )}
           </button>
 
           <button
@@ -179,241 +378,278 @@ export default function BrandShell({ children }) {
               logoutDummy();
               navigate('/login');
             }}
-            className="w-full flex items-center justify-between px-3 py-2 rounded-[8px] border border-[#E0DFDC] dark:border-[#2D3238] text-xs font-medium text-[#65676B] dark:text-[#9AA0A6] hover:bg-[#F4F2EE] dark:hover:bg-[#252A30] hover:text-[#0F172A] dark:hover:text-[#E9ECEF] transition-colors cursor-pointer"
+            title={!sidebarExpanded ? 'Back to Login' : undefined}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50 hover:border-slate-300 transition-colors cursor-pointer overflow-hidden"
           >
-            <span className="flex items-center gap-2">
-              <LogOut className="w-4 h-4" />
-              <span>Sign out</span>
-            </span>
+            <LogOut className="w-3.5 h-3.5 shrink-0" />
+            {sidebarExpanded && <span className="whitespace-nowrap">Back to Login</span>}
           </button>
         </div>
-      </aside>
+      </motion.aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 md:pl-56 flex flex-col min-h-screen pb-16 md:pb-0">
-        {/* Top Header */}
-        <header className="sticky top-0 z-20 h-14 bg-white/90 dark:bg-[#1B1F23]/90 backdrop-blur-md border-b border-[#E2E8F0] dark:border-[#2D3238] px-4 lg:px-6 flex items-center justify-between">
-          {/* Mobile Brand */}
-          <div className="flex items-center gap-2 md:hidden">
-            <div className="w-7 h-7 rounded-[8px] bg-[#0A66C2] flex items-center justify-center text-white font-bold text-xs">
+      <div
+        className={`flex-1 flex flex-col min-w-0 min-h-screen overflow-x-hidden pb-24 md:pb-8 transition-[padding-left] duration-200 ${
+          sidebarExpanded ? 'md:pl-[240px]' : 'md:pl-[68px]'
+        }`}
+      >
+        {/* Pure White Sticky Header */}
+        <header className="sticky top-0 z-20 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200 px-3 lg:px-5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              aria-label="Go to Overview"
+              className="md:hidden w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-xs shrink-0 cursor-pointer"
+            >
               JR
+            </button>
+            <div
+              role="tablist"
+              aria-label="Workspace Views"
+              className="hidden sm:inline-flex items-center gap-0.5 p-1 rounded-xl bg-slate-100 border border-slate-200"
+            >
+              {WORKSPACE_TABS.map((tab) => {
+                const active = tab.match(location.pathname);
+                return (
+                  <button
+                    key={tab.to}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => navigate(tab.to)}
+                    className={`relative px-2.5 lg:px-3 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      active ? 'text-white' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="jr-framer-workspace-tab"
+                        transition={
+                          prefersReducedMotion
+                            ? { duration: 0 }
+                            : { type: 'spring', stiffness: 520, damping: 36 }
+                        }
+                        className="absolute inset-0 rounded-lg bg-slate-900 shadow-xs"
+                      />
+                    )}
+                    <span className="relative z-10">{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
-            <span className="font-semibold text-sm">JobReady</span>
           </div>
 
-          {/* Desktop Breadcrumb / Context */}
-          <div className="hidden md:flex items-center gap-2 text-xs text-[#65676B] dark:text-[#9AA0A6]">
-            <span className="px-2.5 py-1 rounded-full bg-[#F4F2EE] dark:bg-[#252A30] font-medium text-[#191919] dark:text-[#E9ECEF]">
-              Day {student.programDay} of {student.programTotalDays}
+          <button
+            type="button"
+            onClick={() => setCommandOpen(true)}
+            className="flex-1 min-w-0 max-w-[240px] xl:max-w-[280px] h-8 px-2.5 rounded-lg bg-slate-100/80 border border-slate-200 hover:border-slate-300 hover:bg-slate-100 flex items-center justify-between gap-2 text-xs text-slate-700 transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <Search className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <span className="truncate text-slate-500 sm:hidden">Search or jump...</span>
+              <span className="truncate text-slate-500 hidden sm:inline">Search jobs, ATS, or jump...</span>
             </span>
-            <span>
-              {student.targetRole ? `Target role: ${student.targetRole}` : 'Target role: Not set'}
-            </span>
-          </div>
+            <kbd className="obsidian-kbd shrink-0 hidden sm:inline-flex">⌘K</kbd>
+          </button>
 
-          {/* Top-right Controls */}
-          <div className="flex items-center gap-2 sm:gap-3">
-            {/* Plan / Upgrade quick pill */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => (planId === 'pro_400' ? navigate('/upgrade') : openUpgradeModal('upgrade'))}
-              className={`px-2.5 sm:px-3 py-1.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                planId === 'pro_400'
-                  ? 'bg-[#057642]/12 text-[#057642] border border-[#057642]/30'
-                  : 'bg-gradient-to-r from-[#0A66C2] to-[#004182] text-white shadow-xs hover:opacity-95'
-              }`}
+              onClick={() =>
+                planId === 'pro_400' ? navigate('/upgrade') : openUpgradeModal('upgrade')
+              }
+              className="inline-flex items-center gap-1 h-8 px-2.5 sm:px-3 rounded-lg obsidian-btn-primary text-[11px] sm:text-xs cursor-pointer"
             >
-              <Crown className="w-3.5 h-3.5 text-amber-300" />
-              <span>
-                {planId === 'free'
-                  ? 'Upgrade Plan'
-                  : `${subscription?.planName || 'Plan'} (₹${subscription?.priceInr || 0})`}
-              </span>
+              <Sparkles className="w-3.5 h-3.5 text-blue-300" />
+              <span className="hidden xs:inline sm:inline">Upgrade</span>
             </button>
 
-            {/* Mobile Presenter mode quick pill */}
             <button
               type="button"
-              onClick={handlePresenterToggle}
-              className={`md:hidden px-2.5 py-1 rounded-full text-[11px] font-medium border ${
-                presenterMode
-                  ? 'border-[#0A66C2] bg-[#0A66C2]/10 text-[#0A66C2]'
-                  : 'border-[#E0DFDC] dark:border-[#2D3238] text-[#65676B] dark:text-[#9AA0A6]'
-              }`}
+              onClick={() => navigate('/profile')}
+              aria-label="Profile"
+              className="md:hidden w-8 h-8 rounded-full bg-blue-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0 cursor-pointer"
             >
-              Presenter
+              {student.initials}
             </button>
 
-            {/* Dark mode toggle */}
-            <button
-              type="button"
-              onClick={() => setDarkMode(!darkMode)}
-              aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="p-2 rounded-full text-[#65676B] dark:text-[#9AA0A6] hover:bg-[#F4F2EE] dark:hover:bg-[#252A30] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A66C2]"
-            >
-              {darkMode ? <Sun className="w-[18px] h-[18px]" /> : <Moon className="w-[18px] h-[18px]" />}
-            </button>
-
-            {/* Notification Bell */}
             <div className="relative" ref={notifRef}>
               <button
                 type="button"
                 onClick={() => setNotifOpen((o) => !o)}
                 aria-label="Notifications"
-                className="relative p-2 rounded-full text-[#65676B] dark:text-[#9AA0A6] hover:bg-[#F4F2EE] dark:hover:bg-[#252A30] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A66C2]"
+                className="relative p-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-slate-900 hover:border-slate-300 transition-colors cursor-pointer"
               >
-                <Bell className="w-[18px] h-[18px]" />
+                <Bell className="w-4 h-4" />
                 {unreadNotifs > 0 && (
-                  <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#B24020] text-white text-[10px] font-semibold flex items-center justify-center">
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-blue-600 text-white text-[9px] font-bold font-mono flex items-center justify-center">
                     {unreadNotifs}
                   </span>
                 )}
               </button>
 
-              {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[10px] shadow-xl z-50 overflow-hidden animate-modal-in">
-                  <div className="px-4 py-3 border-b border-[#E0DFDC] dark:border-[#2D3238] flex items-center justify-between">
-                    <span className="text-sm font-semibold">Notifications</span>
-                    {unreadNotifs > 0 && (
-                      <button
-                        type="button"
-                        onClick={markAllNotificationsRead}
-                        className="text-xs text-[#0A66C2] dark:text-[#378FE9] hover:underline flex items-center gap-1"
-                      >
-                        <CheckCheck className="w-3.5 h-3.5" />
-                        Mark all read
-                      </button>
-                    )}
-                  </div>
-                  <div className="max-h-80 overflow-y-auto divide-y divide-[#E0DFDC] dark:divide-[#2D3238]">
-                    {notifications.length === 0 ? (
-                      <div className="p-6 text-center text-xs text-[#65676B] dark:text-[#9AA0A6]">
-                        No notifications yet.
-                      </div>
-                    ) : (
-                      notifications.map((n) => (
+              <AnimatePresence>
+                {notifOpen && (
+                  <motion.div
+                    initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 4, scale: 0.97 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { type: 'spring', stiffness: 460, damping: 32 }
+                    }
+                    className="absolute right-0 mt-2 w-[min(20rem,calc(100vw-1.5rem))] bg-white border border-slate-200 rounded-xl shadow-xl z-50 overflow-hidden"
+                  >
+                    <div className="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-900">Notifications</span>
+                      {unreadNotifs > 0 && (
                         <button
-                          key={n.id}
                           type="button"
-                          onClick={() => handleNotificationClick(n)}
-                          className={`w-full text-left px-4 py-3 hover:bg-[#F4F2EE] dark:hover:bg-[#252A30] transition-colors flex items-start gap-3 ${
-                            n.unread ? 'bg-[#0A66C2]/[0.04] dark:bg-[#378FE9]/[0.06]' : ''
-                          }`}
+                          onClick={markAllNotificationsRead}
+                          className="text-[11px] text-blue-600 hover:underline flex items-center gap-1 cursor-pointer"
                         >
-                          <span
-                            className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${
-                              n.unread ? 'bg-[#0A66C2]' : 'bg-transparent'
-                            }`}
-                          />
-                          <div className="flex-1 min-w-0">
-                            <div className="text-xs font-medium text-[#191919] dark:text-[#E9ECEF] truncate">
-                              {n.title}
-                            </div>
-                            <div className="text-xs text-[#65676B] dark:text-[#9AA0A6] mt-0.5 line-clamp-2">
-                              {n.detail}
-                            </div>
-                            <div className="text-[11px] text-[#65676B] dark:text-[#9AA0A6] mt-1">
-                              {n.time}
-                            </div>
-                          </div>
+                          <CheckCheck className="w-3 h-3" />
+                          Mark read
                         </button>
-                      ))
-                    )}
-                  </div>
-                </div>
-              )}
+                      )}
+                    </div>
+                    <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                      {notifications.length === 0 ? (
+                        <div className="p-5 text-center text-xs text-slate-500">All caught up.</div>
+                      ) : (
+                        notifications.map((n) => (
+                          <button
+                            key={n.id}
+                            type="button"
+                            onClick={() => handleNotificationClick(n)}
+                            className={`w-full text-left px-3.5 py-2.5 hover:bg-slate-50 transition-colors flex items-start gap-2.5 cursor-pointer ${
+                              n.unread ? 'bg-blue-50/60' : ''
+                            }`}
+                          >
+                            <span
+                              className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${
+                                n.unread ? 'bg-blue-600' : 'bg-transparent'
+                              }`}
+                            />
+                            <div className="flex-1 min-w-0">
+                              <div className="text-xs font-medium text-slate-900 truncate">
+                                {n.title}
+                              </div>
+                              <div className="text-[11px] text-slate-600 mt-0.5 line-clamp-2">
+                                {n.detail}
+                              </div>
+                              <div className="text-[10px] text-slate-500 mt-0.5 font-mono">
+                                {n.time}
+                              </div>
+                            </div>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
-
-            {/* Student Avatar */}
-            <button
-              type="button"
-              onClick={() => navigate('/profile')}
-              className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-full hover:bg-[#F4F2EE] dark:hover:bg-[#252A30] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A66C2]"
-            >
-              <div className="w-8 h-8 rounded-full bg-[#0A66C2] text-white text-xs font-semibold flex items-center justify-center">
-                {student.initials}
-              </div>
-              <div className="hidden sm:block text-left leading-tight">
-                <div className="text-xs font-semibold">{student.name}</div>
-                <div className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
-                  {student.headline}
-                </div>
-              </div>
-            </button>
           </div>
         </header>
 
-        {/* Page Body */}
-        <main key={location.pathname} className="flex-1 animate-page-enter">
-          {children}
+        {/* Mobile Quick Switcher Strip */}
+        <div className="sm:hidden bg-white/95 border-b border-slate-200 px-3 py-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar">
+          {WORKSPACE_TABS.map((tab) => {
+            const active = tab.match(location.pathname);
+            return (
+              <button
+                key={tab.to}
+                type="button"
+                onClick={() => navigate(tab.to)}
+                className={`flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <main className="flex-1 jr-shell-main">
+          <PageTransition transitionKey={location.pathname}>
+            {children}
+          </PageTransition>
         </main>
       </div>
 
-      {/* Mobile Bottom Tab Bar */}
-      <nav
-        aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white dark:bg-[#1B1F23] border-t border-[#E0DFDC] dark:border-[#2D3238] grid grid-cols-6 h-14"
-      >
-        {MOBILE_NAV_ITEMS.map(({ to, label, icon: Icon }) => (
-          <NavLink
-            key={to}
-            to={to}
-            end={to === '/'}
-            className={({ isActive }) =>
-              `relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
-                isActive
-                  ? 'text-[#0A66C2] dark:text-[#378FE9]'
-                  : 'text-[#65676B] dark:text-[#9AA0A6]'
-              }`
-            }
-          >
-            <Icon className="w-[18px] h-[18px]" />
-            <span>{label}</span>
-            {label === 'Messages' && unreadMessages > 0 && (
-              <span className="absolute top-1.5 right-3 w-2 h-2 rounded-full bg-[#0A66C2]" />
-            )}
-          </NavLink>
-        ))}
-      </nav>
+      {/* Mobile-Only Floating DockNav */}
+      <DockNav
+        className="md:hidden"
+        items={dockItems}
+        activePath={location.pathname}
+        onNavigate={navigate}
+        layoutId="jr-ibelick-dock-dot"
+      />
 
-      {/* Toasts */}
-      <div className="fixed bottom-16 md:bottom-5 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0">
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            role="status"
-            className="pointer-events-auto bg-[#0F172A] dark:bg-[#252A30] text-white border border-[#334155] rounded-[10px] shadow-lg px-4 py-3 flex items-center justify-between gap-3 animate-fade-slide"
-          >
-            <div className="text-xs font-medium">{t.message}</div>
-            <div className="flex items-center gap-2 shrink-0">
-              {t.actionLabel && (
+      <CommandMenu
+        open={commandOpen}
+        onOpenChange={setCommandOpen}
+        mode="student"
+        onNavigate={navigate}
+        darkMode={darkMode}
+        onToggleDarkMode={() => setDarkMode(!darkMode)}
+        compactMode={compactMode}
+        onToggleCompactMode={() => setCompactMode((v) => !v)}
+        onQuickAction={handleQuickAction}
+      />
+
+      <div className="fixed bottom-20 md:bottom-5 right-4 z-50 flex flex-col gap-1.5 max-w-sm w-full pointer-events-none px-4 sm:px-0">
+        <AnimatePresence>
+          {toasts.map((t) => (
+            <motion.div
+              key={t.id}
+              role="status"
+              initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : { type: 'spring', stiffness: 460, damping: 32 }
+              }
+              className="pointer-events-auto bg-slate-900 text-white border border-slate-800 rounded-xl shadow-lg px-3.5 py-2.5 flex items-center justify-between gap-2.5"
+            >
+              <div className="text-xs font-medium">{t.message}</div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {t.actionLabel && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (t.jobId) setSelectedJobId(t.jobId);
+                      if (t.actionRoute) navigate(t.actionRoute);
+                      dismissToast(t.id);
+                    }}
+                    className="px-2 py-0.5 rounded-md bg-white text-slate-900 text-[10px] font-semibold flex items-center gap-1 hover:bg-slate-100 cursor-pointer"
+                  >
+                    {t.actionLabel}
+                    <ArrowRight className="w-2.5 h-2.5" />
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => {
-                    if (t.jobId) setSelectedJobId(t.jobId);
-                    if (t.actionRoute) navigate(t.actionRoute);
-                    dismissToast(t.id);
-                  }}
-                  className="px-2.5 py-1 rounded-full bg-[#0A66C2] text-white text-[11px] font-semibold flex items-center gap-1 hover:bg-[#004182]"
+                  onClick={() => dismissToast(t.id)}
+                  aria-label="Dismiss notification"
+                  className="text-slate-400 hover:text-white cursor-pointer"
                 >
-                  {t.actionLabel}
-                  <ArrowRight className="w-3 h-3" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => dismissToast(t.id)}
-                aria-label="Dismiss notification"
-                className="text-white/70 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        ))}
+              </div>
+            </motion.div>
+          ))}
+        </AnimatePresence>
       </div>
 
-      {/* One-time AI Mentor Welcome Popup on first dashboard visit */}
       <WelcomeMentorModal
         open={
           authUser?.role === 'student' &&
@@ -432,7 +668,6 @@ export default function BrandShell({ children }) {
         }}
       />
 
-      {/* Global 3-Plan Upgrade Modal */}
       <PaywallModal
         open={paywallState?.open}
         reason={paywallState?.reason}

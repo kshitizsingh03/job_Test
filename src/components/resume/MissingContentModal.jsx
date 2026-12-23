@@ -10,6 +10,7 @@ import {
   ExternalLink,
   ArrowLeft,
 } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ParticleButton } from '@/components/ui/particle-button';
 
 const SKILLFLOW_URL = 'https://www.skillflowlearning.in/';
@@ -23,22 +24,39 @@ export default function MissingContentModal({
   onGoToDashboard,
 }) {
   const [view, setView] = useState('summary'); // 'summary' | 'program'
-
-  if (!open || (!missingProject && !missingCertificate)) return null;
+  const prefersReducedMotion = useReducedMotion();
 
   const handleClose = () => {
     setView('summary');
     onClose?.();
   };
 
+  const isVisible = Boolean(open && (missingProject || missingCertificate));
+
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Missing Resume Projects or Certificates"
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
-    >
-      <div className="bg-white dark:bg-[#1B1F23] border border-[#E0DFDC] dark:border-[#2D3238] rounded-[12px] max-w-lg w-full overflow-hidden my-auto shadow-2xl animate-modal-in">
+    <AnimatePresence>
+      {isVisible && (
+        <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Missing Resume Projects or Certificates"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.16 }}
+          className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[4px] flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+        >
+          <motion.div
+            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 8 }}
+            transition={
+              prefersReducedMotion
+                ? { duration: 0 }
+                : { type: 'spring', stiffness: 420, damping: 32 }
+            }
+            className="bg-white dark:bg-[#1B1F23] border border-[#E0DFDC] dark:border-[#2D3238] rounded-[14px] max-w-lg w-full overflow-hidden my-auto shadow-2xl"
+          >
         {/* Header */}
         <div className="relative px-5 py-4 bg-[#0F172A] text-white border-b border-white/10">
           <button
@@ -213,7 +231,9 @@ export default function MissingContentModal({
             </div>
           </div>
         )}
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

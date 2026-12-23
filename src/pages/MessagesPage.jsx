@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ExternalLink,
 } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { useApp } from '../context/AppContext.jsx';
 
 export default function MessagesPage() {
@@ -23,6 +24,7 @@ export default function MessagesPage() {
   } = useApp();
 
   const navigate = useNavigate();
+  const prefersReducedMotion = useReducedMotion();
   const [inputText, setInputText] = useState('');
   const [typingConvId, setTypingConvId] = useState(null);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
@@ -131,12 +133,23 @@ export default function MessagesPage() {
                   key={conv.id}
                   type="button"
                   onClick={() => selectConversation(conv.id)}
-                  className={`w-full text-left px-4 py-3.5 flex items-center gap-3 transition-colors ${
+                  className={`relative w-full text-left px-3.5 py-3 flex items-center gap-2.5 transition-colors cursor-pointer ${
                     isActive
-                      ? 'bg-[#0A66C2]/[0.06] dark:bg-[#378FE9]/[0.1]'
+                      ? 'text-[#0F172A] dark:text-[#E9ECEF]'
                       : 'hover:bg-[#F4F2EE]/60 dark:hover:bg-[#252A30]/50'
                   }`}
                 >
+                  {isActive && (
+                    <motion.span
+                      layoutId="jr-messages-active-conv"
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0 }
+                          : { type: 'spring', stiffness: 480, damping: 36 }
+                      }
+                      className="absolute inset-0 bg-[#0A66C2]/[0.07] dark:bg-[#378FE9]/[0.12] border-l-2 border-[#0A66C2]"
+                    />
+                  )}
                   <div
                     className="w-11 h-11 rounded-full text-white text-xs font-semibold flex items-center justify-center shrink-0"
                     style={{ backgroundColor: conv.avatarBg }}

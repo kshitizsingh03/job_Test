@@ -37,6 +37,7 @@ import VersionHistory from '../components/resume/VersionHistory.jsx';
 import GeneratedSourceEditor from '../components/resume/GeneratedSourceEditor.jsx';
 import MissingContentModal from '../components/resume/MissingContentModal.jsx';
 import ResumeAnalysisModal from '../components/student/ResumeAnalysisModal.jsx';
+import { TextShimmer } from '../components/ui/text-shimmer.tsx';
 import { apiFetch } from '../services/apiClient.js';
 
 const STORAGE_KEYS = {
@@ -1052,7 +1053,9 @@ export default function ResumePage() {
                 <Loader2 className="w-4 h-4 text-[#0A66C2] animate-spin shrink-0" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#191919] dark:text-[#E9ECEF]">
-                    <span>{LOADING_MESSAGES[loadingMsgIdx]}</span>
+                    <TextShimmer className="text-xs font-medium">
+                      {LOADING_MESSAGES[loadingMsgIdx]}
+                    </TextShimmer>
                     <span className="text-[#0A66C2]">{generateProgress}%</span>
                   </div>
                   <div className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">

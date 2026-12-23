@@ -1,9 +1,11 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { MotionConfig } from 'framer-motion';
 import { Loader2 } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext.jsx';
 import BrandShell from './components/BrandShell.jsx';
 import OnboardingGate from './components/OnboardingGate.jsx';
+import { PageTransition } from './components/ui/page-transition.tsx';
 import LoginPage from './pages/LoginPage.jsx';
 import HomePage from './pages/HomePage.jsx';
 import JobsPage from './pages/JobsPage.jsx';
@@ -55,6 +57,7 @@ function AdminGuard({ children }) {
 
 function AppRoutes() {
   const { authUser, authLoading, onboardingDone } = useApp();
+  const location = useLocation();
 
   if (authLoading) {
     return (
@@ -67,8 +70,22 @@ function AppRoutes() {
 
   return (
     <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/admin/login" element={<AdminLoginPage />} />
+      <Route
+        path="/login"
+        element={
+          <PageTransition transitionKey={location.pathname} yOffset={6}>
+            <LoginPage />
+          </PageTransition>
+        }
+      />
+      <Route
+        path="/admin/login"
+        element={
+          <PageTransition transitionKey={location.pathname} yOffset={6}>
+            <AdminLoginPage />
+          </PageTransition>
+        }
+      />
 
       <Route
         path="/admin"
@@ -168,10 +185,12 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <AppProvider>
-      <BrowserRouter>
-        <AppRoutes />
-      </BrowserRouter>
-    </AppProvider>
+    <MotionConfig reducedMotion="user">
+      <AppProvider>
+        <BrowserRouter>
+          <AppRoutes />
+        </BrowserRouter>
+      </AppProvider>
+    </MotionConfig>
   );
 }

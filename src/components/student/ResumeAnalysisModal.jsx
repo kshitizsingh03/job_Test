@@ -7,6 +7,7 @@ import {
   ArrowRight,
   Wrench,
 } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import JobPreferencesCard from './JobPreferencesCard.jsx';
 
 export default function ResumeAnalysisModal({
@@ -18,13 +19,12 @@ export default function ResumeAnalysisModal({
   onPreferencesSaved,
 }) {
   const [step, setStep] = useState('review'); // 'review' | 'preferences'
+  const prefersReducedMotion = useReducedMotion();
 
   useEffect(() => {
     if (!open || !analysis) return;
     setStep(analysis.hasGaps ? 'review' : 'preferences');
   }, [open, analysis]);
-
-  if (!open || !analysis) return null;
 
   const {
     atsScore = 0,
@@ -36,16 +36,32 @@ export default function ResumeAnalysisModal({
     missingSkills = [],
     whatToDo = [],
     aiSuggestions = [],
-  } = analysis;
+  } = analysis || {};
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Resume AI Analysis"
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
-    >
-      <div className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[12px] w-full max-w-2xl shadow-2xl overflow-hidden my-auto animate-modal-in">
+    <AnimatePresence>
+      {open && analysis && (
+        <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Resume AI Analysis"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.16 }}
+          className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[4px] flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+        >
+          <motion.div
+            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 8 }}
+            transition={
+              prefersReducedMotion
+                ? { duration: 0 }
+                : { type: 'spring', stiffness: 420, damping: 32 }
+            }
+            className="bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[14px] w-full max-w-2xl shadow-2xl overflow-hidden my-auto"
+          >
         {/* Header */}
         <div className="px-5 py-4 border-b border-[#E2E8F0] dark:border-[#2D3238] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -269,7 +285,9 @@ export default function ResumeAnalysisModal({
             </div>
           )}
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

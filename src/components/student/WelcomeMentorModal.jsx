@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Sparkles, Bot } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import RocketLaunchButton from '../ui/RocketLaunchButton.jsx';
 
 const FULL_MESSAGE =
@@ -18,6 +19,7 @@ const CONFETTI_DOTS = [
 export default function WelcomeMentorModal({ open, studentName = '', aimRole = '', onDismiss }) {
   const [typedLength, setTypedLength] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const prefersReducedMotion = useReducedMotion();
 
   useEffect(() => {
     if (!open) return;
@@ -42,8 +44,6 @@ export default function WelcomeMentorModal({ open, studentName = '', aimRole = '
     return () => clearInterval(id);
   }, [open]);
 
-  if (!open) return null;
-
   const handleStart = async () => {
     setSubmitting(true);
     try {
@@ -57,13 +57,29 @@ export default function WelcomeMentorModal({ open, studentName = '', aimRole = '
   const isTypingDone = typedLength >= FULL_MESSAGE.length;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Welcome from your AI Mentor"
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4"
-    >
-      <div className="relative bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[16px] w-full max-w-md shadow-2xl overflow-visible animate-modal-in">
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Welcome from your AI Mentor"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.18 }}
+          className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[4px] flex items-center justify-center p-4"
+        >
+          <motion.div
+            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 8 }}
+            transition={
+              prefersReducedMotion
+                ? { duration: 0 }
+                : { type: 'spring', stiffness: 400, damping: 30 }
+            }
+            className="relative bg-white dark:bg-[#1B1F23] border border-[#E2E8F0] dark:border-[#2D3238] rounded-[16px] w-full max-w-md shadow-2xl overflow-visible"
+          >
         {/* Subtle Confetti Ribbon */}
         <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-32 overflow-hidden rounded-t-[16px]">
           {CONFETTI_DOTS.map((dot, idx) => (
@@ -124,7 +140,9 @@ export default function WelcomeMentorModal({ open, studentName = '', aimRole = '
             className="w-full pt-1"
           />
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

@@ -438,7 +438,10 @@ export async function getSessionFromRequest(req) {
   const row = await queryOne(
     `SELECT s.token_hash, s.csrf_token, s.expires_at,
             u.id, u.email, u.name, u.role, u.photo_url, u.batch, u.active,
-            u.linked_onboarding_id, u.paid_onboarding_slot, u.last_active_at, u.created_at
+            u.linked_onboarding_id, u.paid_onboarding_slot,
+            u.subscription_plan, u.subscription_status,
+            u.subscription_started_at, u.subscription_expires_at,
+            u.last_active_at, u.created_at
      FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = $1`,
@@ -465,6 +468,10 @@ export async function getSessionFromRequest(req) {
       batch: row.batch,
       linked_onboarding_id: row.linked_onboarding_id || null,
       paid_onboarding_slot: row.paid_onboarding_slot || '',
+      subscription_plan: row.subscription_plan || 'free',
+      subscription_status: row.subscription_status || 'inactive',
+      subscription_started_at: row.subscription_started_at || null,
+      subscription_expires_at: row.subscription_expires_at || null,
       lastActiveAt: row.last_active_at,
       createdAt: row.created_at,
     },

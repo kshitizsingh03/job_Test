@@ -56,6 +56,13 @@ import {
   submitQuickTest,
 } from './services/studentService.js';
 import {
+  listMockInterviews,
+  startMockInterview,
+  submitMockInterviewTurn,
+  finishMockInterview,
+  abandonMockInterview,
+} from './services/mockInterviewService.js';
+import {
   listBatchJobsForStudent,
   searchRealJobs,
   applyToJobForStudent,
@@ -1035,6 +1042,67 @@ export async function handleApiRequest(req, res, deps = {}) {
       const body = await readJsonBody(req);
       const result = await submitQuickTest(session.user.id, body);
       sendJson(res, 200, { ok: true, ...result });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // AI Mock Interview Routes (Practice Arena - JobReady Pro ₹400/mo)
+  // -------------------------------------------------------------------------
+  if (req.method === 'GET' && url === '/api/student/mock-interviews') {
+    try {
+      const session = await requireAuth(req);
+      sendJson(res, 200, { ok: true, ...(await listMockInterviews(session.user)) });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url === '/api/student/mock-interview/start') {
+    try {
+      assertSameOriginRequest(req);
+      const session = await requireAuth(req);
+      const body = await readJsonBody(req);
+      const result = await startMockInterview(
+        session.user,
+        body,
+        deps.callLlm ? { callLlmFn: deps.callLlm } : undefined
+      );
+      sendJson(res, 200, { ok: true, ...result });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+    return true;
+  }
+
+  const mockMatch = /^\/api\/student\/mock-interview\/([0-9a-f-]{8,64})\/(turn|finish|abandon)$/i.exec(
+    url
+  );
+  if (req.method === 'POST' && mockMatch) {
+    const [, interviewId, action] = mockMatch;
+    try {
+      assertSameOriginRequest(req);
+      const session = await requireAuth(req);
+      const llmOpts = deps.callLlm ? { callLlmFn: deps.callLlm } : undefined;
+      if (action === 'turn') {
+        const body = await readJsonBody(req);
+        sendJson(
+          res,
+          200,
+          { ok: true, ...(await submitMockInterviewTurn(session.user, interviewId, body, llmOpts)) }
+        );
+      } else if (action === 'finish') {
+        sendJson(
+          res,
+          200,
+          { ok: true, ...(await finishMockInterview(session.user, interviewId, llmOpts)) }
+        );
+      } else {
+        sendJson(res, 200, await abandonMockInterview(session.user, interviewId));
+      }
     } catch (err) {
       handleRouteError(res, err);
     }
