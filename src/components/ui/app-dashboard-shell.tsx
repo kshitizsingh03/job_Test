@@ -860,9 +860,9 @@ function Workspace({
                 }}
               >
                 {aiOpen ? (
-                  <ChevronDown size={20} />
+                  <ChevronDown size={22} />
                 ) : (
-                  <AIOrbAvatar size="md" shape="circle" preset="ember" />
+                  <AIOrbAvatar size="lg" shape="circle" preset="ember" />
                 )}
               </motion.button>
 
@@ -1724,9 +1724,9 @@ function Workspace({
             }}
           >
             {aiOpen ? (
-              <ChevronDown size={20} />
+              <ChevronDown size={22} />
             ) : (
-              <AIOrbAvatar size="md" shape="circle" preset="ember" />
+              <AIOrbAvatar size="lg" shape="circle" preset="ember" />
             )}
           </motion.button>
         </div>

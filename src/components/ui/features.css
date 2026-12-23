@@ -132,16 +132,16 @@
   display:inline-flex;
   align-items:center;
   width:fit-content;
-  margin-left:10px;
-  margin-bottom:4px;
+  margin-left:12px;
+  margin-bottom:18px;
 }
 .jr .collapsed .rail .jr-ai-rail-wrap{
   display:flex;
   margin-inline:auto;
 }
 .jr .jr-ai-circle-btn{
-  width:42px;
-  height:42px;
+  width:54px;
+  height:54px;
   padding:0;
   border:0;
   border-radius:9999px;
@@ -186,7 +186,7 @@
 .jr .jr-ai-popover{
   position:fixed;
   left:calc(var(--rail) + 14px);
-  bottom:16px;
+  bottom:24px;
   z-index:20;
   width:min(365px,calc(100vw - var(--rail) - 28px));
   max-height:min(560px,calc(100dvh - 32px));
@@ -235,16 +235,16 @@
   .jr .jr-ai-mobile-wrap{
     display:inline-flex;
     position:fixed;
-    left:16px;
-    bottom:16px;
+    left:18px;
+    bottom:26px;
     z-index:21;
   }
   .jr .jr-ai-popover{
     left:12px;
     right:12px;
-    bottom:68px;
+    bottom:90px;
     width:auto;
-    max-height:calc(100dvh - 88px);
+    max-height:calc(100dvh - 108px);
   }
 }
 
