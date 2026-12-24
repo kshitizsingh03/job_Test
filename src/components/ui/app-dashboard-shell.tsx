@@ -65,7 +65,9 @@ import { Kpis, Chart } from "./charts";
 import { Assistant, Catalogue, ReportSuite, ServiceInfo, ServiceMenu } from "./features";
 import "./dashboard.css";
 import {useSteps} from '../../useSteps.js';
-import {ClientPayments,ClientSettings,PaymentNotice} from '../../commerce/Panels.jsx';
+import { StudentPlans, PlanBadge } from './StudentPlans';
+import { rosterPlans } from '../../../data/studentPlans.js';
+import {ClientPayments,ClientSettings,PaymentNotice,date as paymentDate} from '../../commerce/Panels.jsx';
 import AdminProfile,{useMailProfile} from '../../pages/admin/AdminProfile.jsx';
 import AdminSettingsPage from '../../pages/admin/AdminSettingsPage.jsx';
 import { PlacementDesk, TeamAccess } from './PlacementDesk.jsx';
@@ -377,6 +379,7 @@ function Workspace({
   const page:Page=tool?'Products':audit?'Settings':(Object.keys(routes) as Page[]).find(p=>routes[p]===path)||initialPage;
   const jobOpen=!!tool;
   const batch=params.get('batch')||'';
+  const planFilter=page==="Users" ? rosterPlans.find(p=>p.id===params.get('plan'))?.id || '' : '';
   const trends=params.get('trends')==='1';
   const setTrends=(enabled:boolean)=>enabled?change({trends:1},false,'trends'):close('trends');
   const view=(params.get('metric') || (page==="Analytics"?"Active users":"Overview")) as View;
@@ -388,7 +391,7 @@ function Workspace({
   }
   const setTool=(next:string)=>openTool(next,batch);
   useEffect(()=>{setMenu("");setQuery("");setOffset(0);setStatus("All students");
-    window.scrollTo(0,0)},[path,batch]);
+    window.scrollTo(0,0)},[path,batch,planFilter]);
 
   const pref = "jobready:"+(data.commerce?.slug||"main")+":" + data.user.email + ":";
   function saved(key: string) {
@@ -473,6 +476,7 @@ function Workspace({
   );
   const filtered = roster.filter(
     (s) =>
+      (!planFilter || (s.planId || "free") === planFilter) &&
       (status === "All students" ||
         (status === "Active today"
           ? s.lastActive === data.today
@@ -589,6 +593,19 @@ function Workspace({
   const slider = (
     <BatchSlider batches={data.batches} value={batch} select={filter} />
   );
+  const planPanel = <StudentPlans students={roster} selected={planFilter} home={page==="Home"}
+    batchName={data.batches.find(b=>b.id===batch)?.name}
+    choose={plan=>{
+      if(page==="Users"){
+        setQuery("");setOffset(0);setStatus("All students");
+        change({plan});
+      }else{
+        const next=new URLSearchParams();
+        if(batch)next.set("batch",batch);
+        if(plan)next.set("plan",plan);
+        visit(routes.Users+(next.size?"?"+next:""));
+      }
+    }}/>;
   const avatar = data.user.picture ? (
     <img
       className="avatar"
@@ -714,6 +731,7 @@ function Workspace({
         "Student ID",
         "Name",
         "Email",
+        "Current plan","Latest receipt (INR)","Discount (INR)","Plan expiry",
         "Phone","College","Stream",
         "Batch",
         "Signed up",
@@ -724,6 +742,7 @@ function Workspace({
         s.id,
         s.name,
         s.email,
+        s.planName || "Free",String(s.paidAmountInr ?? ""),String(s.discountInr ?? ""),s.planExpiresAt,
         s.onboarding?.phone,s.onboarding?.college,s.onboarding?.stream,
         data.batches.find((b) => b.id === s.batchId)?.name,
         s.signedUp,
@@ -1103,7 +1122,7 @@ function Workspace({
                       >
                         <GraduationCap />
                         {s.name}
-                        <small>{s.id.slice(0, 8)}</small>
+                        <PlanBadge student={s}/><small>{s.id.slice(0, 8)}</small>
                       </button>
                     ))}
                     {!foundBatches.length && !foundStudents.length && (
@@ -1241,6 +1260,7 @@ function Workspace({
                 past={past}
                 open={(k) => setView(metricMap[k])}
               />
+              {page==="Home" && planPanel}
               <div className="filters between">
                 {slider}
                 <div className="modes row">
@@ -1310,6 +1330,7 @@ function Workspace({
                 <button className="btn" onClick={()=>openTool("invite",batch)}>Add student / invite</button>
               </div>
               {slider}
+              {planPanel}
               <section className="panel roster">
                 <div className="between sectionhead">
                   <label className="search row">
@@ -1347,6 +1368,7 @@ function Workspace({
                     <thead>
                       <tr>
                         <th>Student</th>
+                        <th>Current plan</th>
                         <th>Batch</th>
                         <th>Signed up</th>
                         <th>Enrolment</th>
@@ -1361,6 +1383,10 @@ function Workspace({
                               {s.name}
                               <small>{s.email}</small>
                             </button>
+                          </td>
+                          <td>
+                            <PlanBadge student={s}/>
+                            {s.paidAmountInr!=null && <small>Received {rupees(s.paidAmountInr*100)}</small>}
                           </td>
                           <td>
                             {data.batches.find((b) => b.id === s.batchId)?.name}
@@ -1513,6 +1539,7 @@ function Workspace({
             {student.name}
           </h2>
           <p>{student.email}</p>
+          <div className="between"><small>Current plan</small><PlanBadge student={student}/></div>
           <div className="between">
             <small>Student ID</small>
             <b className="mono">{student.id}</b>
@@ -1543,6 +1570,10 @@ function Workspace({
             )}
           </div>
           {[
+            ...(student.paidAmountInr!=null?[["Amount received",rupees(student.paidAmountInr*100)]]:[]),
+            ...(student.discountInr?[["Discount",rupees(student.discountInr*100)]]:[]),
+            ...(student.paidAt?[["Payment date",paymentDate(student.paidAt)]]:[]),
+            ...(student.planExpiresAt?[["Plan expires",paymentDate(student.planExpiresAt)]]:[]),
             ["Signed up", dateLabel(student.signedUp, true)],
             [
               "Enrolled",

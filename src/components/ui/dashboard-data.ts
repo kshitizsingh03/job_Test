@@ -9,6 +9,12 @@ export type Student = {
   name: string;
   email: string;
   batchId: string;
+  planId?: string;
+  planName?: string;
+  planExpiresAt?: string | null;
+  paidAmountInr?: number | null;
+  discountInr?: number | null;
+  paidAt?: string | null;
   signedUp: string;
   enrolled: string | null;
   lastActive: string | null;

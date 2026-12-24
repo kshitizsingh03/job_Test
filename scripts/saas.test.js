@@ -1,3 +1,5 @@
+import {countPlans} from '../data/studentPlans.js';
+import {getJobReadyAdminSnapshot} from '../server/services/adminService.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
@@ -67,6 +69,9 @@ test('Owner, workspace isolation and live ledger rules',async t=>{
    await assert.rejects(()=>pay(10),/confirmed/);
    await pay();await pay();
    const bill=await tenant(billingView);
+   const roster=(await tenant(()=>getJobReadyAdminSnapshot(user))).students;
+   assert.deepEqual(countPlans(roster),{free:0,starter_150:1,growth_300:0,pro_400:1});
+   assert.equal(roster.find(r=>r.id===s.id).paidAmountInr,280);
    assert.equal(Number(bill.balance),463000);assert.equal(bill.sales.length,2);assert.equal(bill.sales[0].batch,'Unassigned');
  });
  await t.test('61st account, monthly fee, arrears, access and recovery',async()=>{
@@ -158,6 +163,56 @@ test('Owner HTTP gate and Google workspace journeys',async t=>{
     assert.equal((await send('admin/dashboard',headers)).data.commerce.rates.pro_400,400);
     assert.equal((await send('admin/dashboard',h)).data.commerce.retail.pro_400,995);
   }
+  await t.test('Individual manual receipts, plan counts and wallet debits',async()=>{
+    const batchId=newId();
+    await inCampus('north',()=>query("INSERT INTO admin_batches(id,name) VALUES($1,'Year 2')",[batchId]));
+    const url='admin/billing/admit';
+    const form={batchId,name:'Learner',email:'learner@test.invalid',phone:'9876543210',college:'North',stream:'BSc',
+      planId:'pro_400',amountReceived:650,expectedCost:400,expectedFee:0,expectedRetail:799};
+    const read=async()=> (await send('admin/dashboard',admin)).data;
+    await send(url,sh,form,403);
+    await send(url,admin,form,402);
+    await send('owner/action',h,{action:'credit',slug:'north',amount:4000,ref:'deposit-north'});
+    for(const amountReceived of [-5,800,5.5,'',false,[],null,'1e2','   ']){
+      await send(url,admin,{...form,amountReceived},400);
+    }
+    await send(url,admin,{...form,expectedCost:0},409);
+    await send(url,admin,{...form,expectedRetail:999},409);
+    await send(url,admin,{...form,expectedFee:2500},409);
+    const before=await read();
+    assert.equal(before.students.length,1);
+    assert.equal(Number(before.commerce.balance),400000);
+    const {data:receipt}=await send(url,admin,form);
+    assert.equal(receipt.discountInr,149);
+    await send(url,admin,form,409);
+    await send('admin/billing/settings',admin,{action:'retail',prices});
+    const saved=await read();
+    const student=saved.students.find(s=>s.email===form.email);
+    assert.equal(student.planName,'JobReady Pro');
+    assert.equal(student.paidAmountInr,650);
+    assert.equal(student.discountInr,149);
+    assert.ok(student.planExpiresAt);
+    assert.equal(saved.commerce.sales[0].amount_inr,650);
+    assert.equal(Number(saved.commerce.balance),360000);
+    assert.equal(saved.commerce.journal.filter(r=>r.kind==='Manual activation').length,1);
+    assert.deepEqual(countPlans(saved.students),{free:1,starter_150:0,growth_300:0,pro_400:1});
+    assert.equal((await send('admin/dashboard',h)).data.students.length,0);
+    const existing=before.students[0];
+    await send(url,admin,{...form,email:existing.email,studentId:existing.id,amountReceived:0,expectedRetail:995});
+    const waived=await read();
+    assert.equal(waived.students.find(s=>s.id===existing.id).paidAmountInr,0);
+    assert.equal(Number(waived.commerce.balance),320000);
+    await inCampus('north',()=>query("UPDATE users SET subscription_expires_at=now()-interval '1 hour' WHERE id=$1",[student.id]));
+    const expired=await read();
+    assert.equal(expired.students.find(s=>s.id===student.id).paidAmountInr,null);
+    assert.equal(countPlans(expired.students).free,1);
+    const free={...form,planId:'free',expectedRetail:0,expectedCost:0,email:'free@test.invalid'};
+    await send(url,admin,{...free,amountReceived:1},400);
+    await send(url,admin,{...free,amountReceived:0});
+    const final=await read();
+    assert.equal(Number(final.commerce.balance),320000);
+    assert.deepEqual(countPlans(final.students),{free:2,starter_150:0,growth_300:0,pro_400:1});
+  });
   await send('admin/onboardings/0/mark-paid',admin,{},410);
   await send('cron/billing',{},null,403);
   await send('cron/billing',{authorization:'Bearer '+process.env.CRON_SECRET});

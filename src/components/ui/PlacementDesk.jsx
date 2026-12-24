@@ -121,7 +121,7 @@ function Invites({batch,selector,data,move,mail,openProfile}){
           <h2>Existing student</h2>
           <label>Student<select disabled={busy||!batch} value={student?.id||''} onChange={e=>choose(e.target.value)} required>
             <option value="">Choose a student</option>
-            {data.students.filter(s=>s.batchId!==batch?.id).map(s=><option key={s.id} value={s.id}>{s.name} · {s.email}</option>)}
+            {data.students.filter(s=>s.batchId!==batch?.id).map(s=><option key={s.id} value={s.id}>{s.name} · {s.planName||'Free'} · {s.email}</option>)}
           </select></label>
           <button disabled={busy||!student||!batch} className="btn">Assign to batch</button>
           <small>Move a registered student directly without using an email credit.</small>

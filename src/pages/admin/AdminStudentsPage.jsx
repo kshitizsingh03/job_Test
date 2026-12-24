@@ -155,7 +155,7 @@ export default function AdminStudentsPage() {
                     onClick={() => openStudentDetail(st.id)}
                     className="hover:bg-[#F8FAFC] dark:hover:bg-[#252A30] cursor-pointer"
                   >
-                    <td className="px-4 py-2.5 font-semibold text-[#0A66C2]">{st.name}</td>
+                    <td className="px-4 py-2.5 font-semibold text-[#0A66C2]">{st.name}<small className="block text-xs text-slate-500">{st.planName}</small></td>
                     <td className="px-4 py-2.5">{st.email}</td>
                     <td className="px-4 py-2.5">{st.batch}</td>
                     <td className="px-4 py-2.5">{st.resumeStatus}</td>

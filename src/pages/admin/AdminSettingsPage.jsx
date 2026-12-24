@@ -169,7 +169,7 @@ export default function AdminSettingsPage() {
                 ) : (
                   students.map((st) => (
                     <tr key={st.id}>
-                      <td className="px-4 py-2 font-medium">{st.name}</td>
+                      <td className="px-4 py-2 font-medium">{st.name}<small className="block text-xs text-slate-500">{st.planName}</small></td>
                       <td className="px-4 py-2">{st.email}</td>
                       <td className="px-4 py-2">{st.batch}</td>
                       <td className="px-4 py-2">{st.atsScore ?? '—'}</td>

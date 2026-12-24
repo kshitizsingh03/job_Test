@@ -125,3 +125,33 @@ form.co-sale .co-row{align-items:end}
  .commerce :is(input,select):not([hidden]),.jr .commerce :is(input,select):not([hidden]){font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){.commerce *,.commerce{animation:none!important;transition:none!important}}
+
+/* Manual enrolment */
+.jr .co-enrol fieldset{border:0;padding:0;margin:0;min-inline-size:0}
+.jr .desk .co-enrol label{margin:0;display:flex}
+.jr .desk .co-enrol p{margin:0}
+.jr .co-enrol .co-grid{align-items:start;gap:18px 16px}
+.jr .co-enrol .co-wallet{display:inline-flex;align-items:center;gap:8px;background:#eef8f4;color:#126651;padding:8px 13px;border-radius:12px;font-size:13px}
+.jr .co-enrol .co-amount{display:grid;gap:7px;min-width:0}
+.jr .co-enrol .co-amount .co-line{gap:3px 8px}
+.jr .co-enrol .co-amount input[aria-invalid=true]:not([hidden]){border-color:#b83b1d}
+.jr .co-enrol .co-amount input[aria-invalid=true]+small,.jr .co-enrol .co-shortfall{color:#a33a17}
+.jr .co-enrol .co-amount input:disabled{background:#f7f8fa}
+.jr .co-reset{font:600 12px/1.4 JRInter,system-ui;color:#b14211}
+.jr .co-reset:hover{text-decoration:underline}
+.jr .co-review{display:grid;grid-template-columns:1.4fr repeat(4,1fr);border-radius:14px;border:1px solid var(--co-rule);padding:16px 0;row-gap:14px;background:#f8fafc;font-variant-numeric:tabular-nums}
+.jr .co-review>div{display:flex;flex-direction:column;justify-content:space-between;gap:4px;padding:0 clamp(10px,1.35vw,21px);min-width:0}
+.jr .co-review>div+div{border-left:1px solid var(--co-rule)}
+.jr .co-review strong{font-size:17px;letter-spacing:-.025em}
+.jr .co-received strong{color:#07735b}
+@container main (max-width:820px){
+ .jr .co-enrol .co-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .jr .co-enrol .co-grid:first-child label:last-child{grid-column:1/-1}
+ .jr .co-review{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .jr .co-review>div:first-child{grid-column:1/-1;padding-bottom:10px;border-bottom:1px solid var(--co-rule)}
+ .jr .co-review>div:nth-child(even){border:0}
+}
+@container main (max-width:540px){
+ .jr .co-enrol .co-grid{grid-template-columns:1fr}
+ .jr .co-enrol .co-btn{width:100%}
+}

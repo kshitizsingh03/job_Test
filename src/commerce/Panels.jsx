@@ -6,6 +6,7 @@ import {checkoutSubscription} from '../services/paymentService.js';
 import {useApp} from '../context/AppContext.jsx';
 import {useConfirm} from '../components/ui/ConfirmAction.jsx';
 import {PAID_PLAN_LIST} from '../../data/plans.js';
+import {receiptAmount,rosterPlans} from '../../data/studentPlans.js';
 import './commerce.css';
 
 export const plans=PAID_PLAN_LIST;
@@ -59,37 +60,90 @@ export function Manual({batch,selector,data,refresh}){
   const b=data.commerce;
   const [run,busy,msg]=useTask();
   const [plan,setPlan]=useState(''),[id,choose]=useState('');
+  const [custom,setCustom]=useState(null);
   const ask=useConfirm();
   const selected=data.students.find(s=>s.id===id);
+  const hasPlan=selected?.planId && selected.planId!=='free';
+  const name=rosterPlans.find(p=>p.id===plan)?.name;
   const cost=b.rates[plan]||0;
+  const retail=b.retail[plan]||0;
+  const raw=custom??(plan?String(retail):'');
+  const amount=receiptAmount(raw,retail);
+  const discount=amount===null?null:retail-amount;
   const fee=!id&&b.active_count===60&&(!b.due||Date.parse(b.due)<=Date.now())?2500:0;
-  return <section className="commerce co-card co-stack">
-    <div className="co-line"><div><h2>Manual enrolment</h2><p>Activate a plan after collecting payment directly. The student signs in with Google.</p></div><strong>{cash(b.available)} available</strong></div>
-    <form className="co-stack" onSubmit={async e=>{
-      e.preventDefault();const body=values(e);
-      if(!batch||!plan||!await ask('Add '+body.email+' to '+batch.name+'? Your wallet will be charged '+cash(cost+fee)+(fee?' including the monthly platform fee.':'.'),'Confirm enrolment'))return;
-      const form=e.target;
-      run(async()=>{
-        await post('admin/billing/admit',{...body,studentId:id,batchId:batch.id,planId:plan,expectedCost:cost});
-        form.reset();choose('');setPlan('');await refresh();return 'Added to '+batch.name+'. Share your student sign-in link with '+body.email+'.';
-      });
-    }}>
-      <div className="co-grid">
-        {selector}
-        <label>Student<select value={id} onChange={e=>choose(e.target.value)}><option value="">New student</option>
-          {data.students.map(s=><option key={s.id} value={s.id}>{s.name} · {s.email}</option>)}</select></label>
-        <label>Monthly plan<select required value={plan} onChange={e=>setPlan(e.target.value)}><option value="">Choose a plan</option><option value="free">Free</option>
-          {plans.map(p=><option key={p.id} value={p.id}>{p.name} · {cash(b.retail[p.id])}</option>)}</select></label>
-      </div>
-      <div key={id} className="co-grid">{[['name','Full name'],['email','Email address'],['phone','Phone number'],['college','College'],['stream','Stream']].map(([key,label])=>
-        <label key={key}>{label}<input required readOnly={key==='email'&&!!id} name={key} type={key==='email'?'email':key==='phone'?'tel':'text'}
-          defaultValue={selected?.[key]||selected?.onboarding?.[key]||''} maxLength={key==='email'?254:100}/></label>)}</div>
-      <div className="co-line">
-        <p>{plan?'Plan cost '+cash(cost)+(cost?' · 1 month':'')+' · Balance after '+cash(b.balance/100-cost-fee):'Select a plan to review the wallet deduction.'}
-        {fee>0&&<small>Includes a ₹2,500 platform fee for student 61.</small>}</p>
-        <button className="co-btn" disabled={busy||!plan||!batch||b.paused||b.balance<0||cost>b.available}>Add student <ArrowRight/></button>
-      </div>
-      {plan&&cost>b.available&&<Link to="/admin/payments">Recharge your wallet to activate this plan →</Link>}
+  const after=b.balance/100-cost-fee;
+  const blocked=busy||!batch||!plan||hasPlan||b.paused||b.balance<0||cost>b.available||amount===null;
+
+  async function submit(e){
+    e.preventDefault();
+    if(blocked)return;
+    const form=e.currentTarget;
+    const body=values(e);
+    const review='Activate '+name+(cost?' for one month':'')+' for '+body.email+' in '+batch.name+'? '+
+      'Received '+cash(amount)+(discount?' after a '+cash(discount)+' discount':'')+'. '+
+      'Wallet debit '+cash(cost)+(fee?' plus the '+cash(fee)+' platform fee':'')+'. Balance after '+cash(after)+'.';
+    if(!await ask(review,'Confirm enrolment'))return;
+    run(async()=>{
+      await post('admin/billing/admit',{...body,studentId:id,batchId:batch.id,planId:plan,
+        amountReceived:amount,expectedRetail:retail,expectedCost:cost,expectedFee:fee});
+      form.reset();choose('');setPlan('');setCustom(null);
+      const note=name+' activated for '+body.email+' in '+batch.name+'. Received '+cash(amount)+'.';
+      try{await refresh()}catch{return note+' Refresh the dashboard to see the updated balance.'}
+      return note+' Share your student sign-in link.';
+    });
+  }
+
+  return <section className="commerce co-card co-stack co-enrol">
+    <div className="co-line"><div><h2>Manual enrolment</h2><p>Record a direct payment and activate a plan. The student signs in with Google.</p></div>
+      <strong className="co-wallet"><Wallet size={16}/>{cash(b.available)} available</strong>
+    </div>
+    <form className="co-stack" onSubmit={submit} aria-busy={busy}>
+      <fieldset className="co-stack" disabled={busy}>
+        <div className="co-grid">
+          {selector}
+          <label>Student<select value={id} onChange={e=>{choose(e.target.value);setCustom(null);setPlan('')}}><option value="">New student</option>
+            {data.students.map(s=><option key={s.id} value={s.id}>{s.name} · {s.planName||'Free'} · {s.email}</option>)}</select></label>
+          <label>Monthly plan<select required value={plan} disabled={!!hasPlan} onChange={e=>{setPlan(e.target.value);setCustom(null)}}>
+            <option value="">{hasPlan?selected.planName+' · Active':'Choose a plan'}</option><option value="free">Free</option>
+            {plans.map(p=><option key={p.id} value={p.id}>{p.name} · {cash(b.retail[p.id])}</option>)}</select></label>
+        </div>
+        {hasPlan?<div className="co-alert" role="status">{selected.name} already has {selected.planName}. Use Assign to batch below to move them without another charge.</div>:<>
+          <div key={id} className="co-grid">
+            {[['name','Full name'],['email','Email address'],['phone','Phone number'],['college','College'],['stream','Stream']].map(([key,label])=>
+              <label key={key}>{label}<input required readOnly={key==='email'&&!!id} name={key} type={key==='email'?'email':key==='phone'?'tel':'text'}
+                defaultValue={selected?.[key]||selected?.onboarding?.[key]||''} maxLength={key==='email'?254:100}/></label>)}
+            <div className="co-amount">
+              <div className="co-line">
+                <label htmlFor="enrol-amount">Amount received (₹)</label>
+                {plan&&custom!==null&&amount!==retail&&<button className="co-reset" type="button" onClick={()=>setCustom(null)}>Reset to {cash(retail)}</button>}
+              </div>
+              <input id="enrol-amount" name="amountReceived" required disabled={!plan||plan==='free'}
+                type="text" inputMode="numeric" maxLength={8} value={raw} onChange={e=>setCustom(e.target.value)}
+                placeholder={plan?'Enter whole rupees':'Select a plan first'}
+                aria-invalid={!!plan&&amount===null} aria-describedby="receipt-help"/>
+              <small id="receipt-help">{!plan?'The plan price fills in automatically.':plan==='free'?'Free access has no plan charge.':
+                amount===null?'Enter whole rupees from ₹0 to '+cash(retail)+'.':'Edit for this student only. The wallet cost stays fixed.'}</small>
+            </div>
+          </div>
+          {plan&&<div className="co-review" aria-live="polite">
+            <div><small>{name} · List price</small><strong>{cash(retail)}</strong></div>
+            <div><small>Discount</small><strong>{discount===null?'—':cash(discount)}</strong></div>
+            <div className="co-received"><small>Amount received</small><strong>{amount===null?'—':cash(amount)}</strong></div>
+            <div><small>Wallet debit</small><strong>{cash(cost+fee)}</strong></div>
+            <div><small>Balance after</small><strong>{cash(after)}</strong></div>
+          </div>}
+          <div className="co-line">
+            <div>
+              {!plan?<p>Choose a plan to preview the wallet debit.</p>:
+                <p>{name}{cost?' · 1 month':''} · Wallet cost {cash(cost)}{fee>0&&' + ₹2,500 monthly platform fee'}</p>}
+              {amount!==null&&amount<cost&&<small className="co-shortfall">You cover {cash(cost-amount)} of the plan cost.</small>}
+              {fee>0&&after<0&&<small className="co-shortfall">After the platform fee, recharge to resume admissions.</small>}
+              {plan&&cost>b.available&&<Link to="/admin/payments">Recharge your wallet to activate this plan →</Link>}
+            </div>
+            <button className="co-btn" disabled={!!blocked}>{busy?'Activating…':id?'Activate plan':'Add student'} <ArrowRight/></button>
+          </div>
+        </>}
+      </fieldset>
     </form>{msg}
   </section>;
 }
@@ -178,7 +232,10 @@ export function ClientPayments({data,refresh,assign}){
         {b.sales.length>0&&<input type="search" value={query} onChange={e=>search(e.target.value)} placeholder="Search by student, email or payment ID" aria-label="Search payments"/>}
         {b.sales.filter(s=>[s.email,s.name,s.razorpay_payment_id].join(' ').toLowerCase().includes(query.trim().toLowerCase())).map(s=><div key={s.id} className="co-line co-sale">
           <div><b>{s.name}</b><small>{[s.email,s.phone].filter(Boolean).join(' · ')}</small><small>{s.provider==='manual'?'Manual activation':s.razorpay_payment_id} · {date(s.paid_at)}</small></div>
-          <div><b>{s.plan_name} · {cash(s.amount_inr)}</b><small>Current expiry · {date(s.subscription_expires_at)}</small></div>
+          <div><b>{s.plan_name} · {cash(s.amount_inr)}</b>
+            {s.enrolment?.manualQuote?.orderId===s.id && s.enrolment.manualQuote.listPriceInr>s.amount_inr &&
+              <small>{cash(s.enrolment.manualQuote.listPriceInr-s.amount_inr)} discount · List {cash(s.enrolment.manualQuote.listPriceInr)}</small>}
+            <small>Current expiry · {date(s.subscription_expires_at)}</small></div>
           {s.batch!=='Unassigned'?<span className="co-pill">{s.batch}</span>:!batches.length?<Link to="/admin/learners">Create a batch →</Link>:
             <form className="co-row" onSubmit={async e=>{
               e.preventDefault();const {batch}=values(e);

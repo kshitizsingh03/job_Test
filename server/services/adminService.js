@@ -1,3 +1,4 @@
+import {resolveEffectivePlanId, PLAN_CATALOG} from '../lib/plans.js';
 import { newId, query, queryAll, queryOne, recordAuditLog } from '../db.js';
 import { ApiError, callLlm } from '../lib/llm.js';
 import { revokeAllUserSessions } from '../lib/auth.js';
@@ -18,6 +19,11 @@ function computeActivityStatus(lastActiveAt) {
   const ts = new Date(lastActiveAt || 0).getTime();
   if (!Number.isFinite(ts) || ts <= 0) return 'inactive';
   return Date.now() - ts <= SEVEN_DAYS_MS ? 'active' : 'inactive';
+}
+
+function currentPlan(user) {
+  const planId = resolveEffectivePlanId(user);
+  return {planId, planName:planId === 'free' ? 'Free' : PLAN_CATALOG[planId].name};
 }
 
 async function getAllStudentRows() {
@@ -79,6 +85,7 @@ async function getAllStudentRows() {
       id: u.id,
       name: u.name,
       email: u.email,
+      ...currentPlan(u),
       photoUrl: u.photo_url || '',
       batch: u.batch || 'Unassigned',
       resumeStatus,
@@ -235,6 +242,7 @@ export async function getStudentDetailForAdmin(studentId) {
     id: user.id,
     name: user.name,
     email: user.email,
+    ...currentPlan(user),
     photoUrl: user.photo_url || '',
     batch: user.batch,
     status: computeActivityStatus(user.last_active_at),
@@ -273,6 +281,7 @@ export async function exportStudentsCsv() {
     'Name',
     'Email',
     'Batch',
+    'Current plan',
     'Resume Status',
     'ATS Score',
     'Career Aim',
@@ -288,6 +297,7 @@ export async function exportStudentsCsv() {
         r.name,
         r.email,
         r.batch,
+        r.planName,
         r.resumeStatus,
         r.atsScore ?? '',
         r.careerAim,
@@ -1348,7 +1358,7 @@ export async function getJobReadyAdminSnapshot(adminUser) {
     queryAll(
       `SELECT id, name, email, batch, batch_joined_at, active, linked_onboarding_id, enrolment,
               paid_onboarding_slot, subscription_plan, subscription_status,
-              subscription_started_at, last_active_at, created_at,
+              subscription_started_at, subscription_expires_at, last_active_at, created_at,
               (SELECT json_build_object('phone',i.phone,'college',i.college,'stream',i.stream)
                FROM batch_invitations i WHERE i.email=lower(users.email) AND i.claimed_at IS NOT NULL
                ORDER BY i.claimed_at DESC LIMIT 1) AS onboarding
@@ -1369,10 +1379,11 @@ export async function getJobReadyAdminSnapshot(adminUser) {
        WHERE status = 'paid' AND paid_at IS NOT NULL`
     ),
     queryAll(
-      `SELECT user_id, MIN(paid_at) AS first_sub_at
+      `SELECT DISTINCT ON (user_id) user_id, id, plan_id, provider, amount_inr, paid_at,
+              MIN(paid_at) OVER (PARTITION BY user_id) AS first_sub_at
        FROM subscription_orders
        WHERE provider IS DISTINCT FROM 'instant_checkout' AND status = 'paid' AND paid_at IS NOT NULL
-       GROUP BY user_id`
+       ORDER BY user_id, paid_at DESC, created_at DESC, id DESC`
     ),
     queryAll(
       `SELECT activity_date::text AS activity_date, user_id, page_views
@@ -1446,6 +1457,12 @@ export async function getJobReadyAdminSnapshot(adminUser) {
     const aim = aimByUser.get(u.id);
     const gap = gapByUser.get(u.id);
     const sub = subByUser.get(u.id);
+    // Count current access, including legacy paid programmes. A lapsed order is not current revenue.
+    const {planId,planName} = currentPlan(u);
+    const monthly = resolveEffectivePlanId({...u, linked_onboarding_id:null}) !== 'free';
+    const receipt = monthly && sub?.plan_id === planId && ['manual','razorpay'].includes(sub.provider) ? sub : null;
+    const quote = u.enrolment?.manualQuote;
+    const listPrice = receipt && quote?.orderId === receipt.id ? quote.listPriceInr : null;
 
     const candidateEnrolDates = [
       u.batch_joined_at,
@@ -1468,6 +1485,12 @@ export async function getJobReadyAdminSnapshot(adminUser) {
       name: u.name || u.email.split('@')[0],
       email: u.email,
       onboarding:u.enrolment||u.onboarding,
+      planId,
+      planName,
+      planExpiresAt:monthly ? u.subscription_expires_at : null,
+      paidAmountInr:receipt?.amount_inr ?? null,
+      discountInr:listPrice == null ? null : listPrice - receipt.amount_inr,
+      paidAt:receipt?.paid_at ?? null,
       batchId,
       signedUp,
       enrolled,

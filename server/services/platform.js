@@ -1,3 +1,4 @@
+import {receiptAmount} from '../../data/studentPlans.js';
 import {campus,inCampus,inTransaction,provisionSchema,query,queryOne,queryAll,newId} from '../db.js';
 import {ApiError,callLlm} from '../lib/llm.js';
 import {PAID_PLAN_LIST,PLAN_CATALOG,resolveEffectivePlanId} from '../lib/plans.js';
@@ -84,7 +85,9 @@ export async function activate(row,user,plan,amount,cost,actor,id=newId(),paymen
   await query(`INSERT INTO subscription_orders(id,user_id,plan_id,plan_name,amount_inr,status,provider,
     razorpay_order_id,razorpay_payment_id,paid_at) VALUES($1,$2,$3,$4,$5,'paid',$6,$7,$8,now())`,
     [id,user.id,plan,name,amount,payment?'razorpay':'manual',gateway,payment]);
-  await post(row,payment?'Student payment':'Manual activation',-cost,actor,name+' · '+id,'plan:'+id);
+  const detail=payment ? name+' · '+id :
+    name+' · List ₹'+row.retail[plan]+' · Received ₹'+amount+' · '+id;
+  await post(row,payment?'Student payment':'Manual activation',-cost,actor,detail,'plan:'+id);
   await query(`INSERT INTO notifications(id,user_id,kind,title,body,route)
      VALUES($1,$2,'subscription_active',$3,'Your plan is active. See your subscription for details.','/upgrade')`,
     [newId(),user.id,name+' activated']);
@@ -101,9 +104,16 @@ export async function admit(actor,b){
     check(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&trim(b.name)&&info.college&&info.stream&&/^\+?[\d -]{7,20}$/.test(info.phone),'Enter all student details and a valid phone number.');
     check(batch.name.toLowerCase()!=='unassigned','Select a student batch.');
     const plan=b.planId;
-    check(plan==='free'||Object.hasOwn(row.rates,plan),'Select a plan.');
+    check(typeof plan==='string'&&(plan==='free'||Object.hasOwn(row.rates,plan)),'Select a plan.');
     const cost=plan==='free'?0:row.rates[plan];
     check(cost===b.expectedCost,'Rates changed. Refresh before confirming.',409);
+    const retail=plan==='free'?0:row.retail[plan];
+    if(Object.hasOwn(b,'expectedRetail')){
+      check(b.expectedRetail===retail,'Selling price changed. Refresh and review the amount received.',409);
+    }
+    // Older clients submit no amount. Only an explicit numeric zero waives a paid plan's price.
+    const amount=receiptAmount(Object.hasOwn(b,'amountReceived')?b.amountReceived:retail,retail);
+    check(amount!==null,'Enter the amount received in whole rupees from ₹0 to ₹'+retail+'.');
     if(cost)check((await available(row))>=cost,'Insufficient available credit. Recharge first.',402);
     let user=await queryOne('SELECT * FROM users WHERE email=$1 FOR UPDATE',[email]);
     if(user){
@@ -118,12 +128,18 @@ export async function admit(actor,b){
       user=await queryOne(`INSERT INTO users(id,email,name,role,batch,added_by) VALUES($1,$2,$3,'student',$4,$5) RETURNING *`,
         [newId(),email,trim(b.name),batch.name,actor.email]);
     }
+    const fee=!b.studentId&&row.active_count===60&&(!row.due||new Date(row.due)<=new Date())?2500:0;
+    if(Object.hasOwn(b,'expectedFee')){
+      check(fee===b.expectedFee,'Platform fee changed. Refresh before confirming.',409);
+    }
+    // Link the quote to this exact receipt, so later price edits or renewals cannot reprice it.
+    if(cost)info.manualQuote={orderId:newId(),listPriceInr:retail};
     await query('UPDATE users SET batch=$2,batch_joined_at=now(),enrolment=$3 WHERE id=$1',[user.id,batch.name,info]);
     await query('UPDATE batch_invitations SET revoked_at=now() WHERE email=$1 AND claimed_at IS NULL AND revoked_at IS NULL',[email]);
-    if(cost)await activate(row,user,plan,row.retail[plan],cost,actor.email);
+    if(cost)await activate(row,user,plan,amount,cost,actor.email,info.manualQuote.orderId);
     else await post(row,'Free enrolment',0,actor.email,user.id);
     await applyFee(row);
-    return {studentId:user.id};
+    return {studentId:user.id,planId:plan,amountReceived:amount,discountInr:retail-amount,walletCost:cost};
   });
 }
 // The platform owner may act as a client only in the main workspace via verified Google login.
