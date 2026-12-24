@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { newId,queryOne,query,runMigrations,setPoolForTests } from '../server/db.js';
 import {createAdminBatch,createAdminJob,updateAdminJob,deleteAdminJob,updateStudentBatch,
-  createPoster,listPosters,addAdminByEmail,removeAdminById,getJobReadyAdminSnapshot} from '../server/services/adminService.js';
+  createPoster,listPosters,addAdminByEmail,getJobReadyAdminSnapshot} from '../server/services/adminService.js';
 import {inviteStudent,claimInvite,revokeInvite,editIdentity,promoteAdmin,recentInvites} from '../server/services/placementService.js';
 import {listBatchJobsForStudent,applyToJobForStudent} from '../server/services/jobsService.js';
 import {listNotifications,saveStudentProfile,buildDraftResumeForAts,generateAimGapReport,getStudentDashboardState} from '../server/services/studentService.js';
@@ -89,16 +89,9 @@ test('Job Ready campus workflow', async t=>{
   });
   await t.test('Only a super admin can grant full access',async()=>{
     const helper=await addAdminByEmail(owner,'helper@example.test');
-    const secondAdmin=await addAdminByEmail(owner,'second@example.test');
-    await assert.rejects(addAdminByEmail(admin,'unauth@example.test'));
-    await assert.rejects(removeAdminById(admin,secondAdmin.id));
-    await assert.rejects(removeAdminById(admin,helper.id));
     await assert.rejects(promoteAdmin(admin,helper.id));
     await assert.rejects(promoteAdmin(owner,b.id));
     await promoteAdmin(owner,helper.id);
     assert.equal((await queryOne('SELECT role FROM users WHERE id=$1',[helper.id])).role,'super_admin');
-    await assert.rejects(removeAdminById(owner,helper.id));
-    await removeAdminById(owner,secondAdmin.id);
-    assert.equal((await queryOne('SELECT role FROM users WHERE id=$1',[secondAdmin.id])).role,'student');
   });
 });

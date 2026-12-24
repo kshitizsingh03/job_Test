@@ -11,6 +11,7 @@ export type Student = {
   signedUp: string;
   enrolled: string | null;
   lastActive: string | null;
+  onboarding?: {phone?:string;college?:string;stream?:string};
   atsScore?: number | null;
   careerAim?: string;
   readinessScore?: number | null;

@@ -122,28 +122,20 @@ export async function assertJobApplyQuotaAvailable(user) {
   return quota;
 }
 
-export async function consumeJobApplyQuota(user) {
-  if (!user || user.role === 'admin' || user.role === 'super_admin') return null;
-  const quota = await assertJobApplyQuotaAvailable(user);
-  const currentMonth = new Date().toISOString().slice(0, 7);
-  const nextUsed = quota.used + 1;
-  const nowIso = new Date().toISOString();
-
-  await query(
-    `INSERT INTO student_profiles (user_id, job_apply_count, job_apply_month, updated_at)
-     VALUES ($1, $2, $3, $4)
-     ON CONFLICT (user_id) DO UPDATE
-       SET job_apply_count = EXCLUDED.job_apply_count,
-           job_apply_month = EXCLUDED.job_apply_month,
-           updated_at = EXCLUDED.updated_at`,
-    [user.id, nextUsed, currentMonth, nowIso]
-  );
-
-  return {
-    ...quota,
-    used: nextUsed,
-    remaining: Math.max(0, quota.limit - nextUsed),
-  };
+export async function consumeJobApplyQuota(user,db={query}) {
+  const plan=getPlanForUser(user);
+  const limit=plan.jobApplyMonthlyLimit;
+  if(!limit)throw new ApiError(403,'This plan does not include job applications.');
+  const month=new Date().toISOString().slice(0,7);
+  const stored=await db.query(`INSERT INTO student_profiles(user_id,job_apply_count,job_apply_month,updated_at)
+    VALUES($1,1,$2,now()) ON CONFLICT(user_id) DO UPDATE
+    SET job_apply_count=CASE WHEN student_profiles.job_apply_month=$2 THEN student_profiles.job_apply_count+1 ELSE 1 END,
+        job_apply_month=$2,updated_at=now()
+    WHERE student_profiles.job_apply_month IS DISTINCT FROM $2 OR student_profiles.job_apply_count<$3
+    RETURNING job_apply_count`,[user.id,month,limit]);
+  if(!stored.rows.length)throw new ApiError(403,'You have reached your monthly application limit.',{jobLimitReached:true});
+  const used=stored.rows[0].job_apply_count;
+  return {limit,used,remaining:limit-used,planId:plan.id};
 }
 
 export async function getSubscriptionState(userId) {

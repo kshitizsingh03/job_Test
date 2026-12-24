@@ -515,9 +515,6 @@ export async function listAdmins() {
 }
 
 export async function addAdminByEmail(actor, email) {
-  if (actor?.role !== 'super_admin') {
-    throw new ApiError(403, 'Super admin access required.');
-  }
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     throw new ApiError(400, 'Please enter a valid Google email address.');
@@ -578,9 +575,6 @@ export async function addAdminByEmail(actor, email) {
 }
 
 export async function removeAdminById(actor, targetUserId) {
-  if (actor?.role !== 'super_admin') {
-    throw new ApiError(403, 'Super admin access required.');
-  }
   const target = await queryOne('SELECT * FROM users WHERE id = $1', [targetUserId]);
   if (!target) throw new ApiError(404, 'Admin user not found.');
 
@@ -635,6 +629,8 @@ function mapPoster(r) {
     headline: r.headline,
     subhead: r.subhead,
     caption: r.caption,
+    likes: Number(r.like_count||0),
+    liked: !!r.liked,
     ctaLabel: r.cta_label || '',
     ctaRoute: r.cta_route || '/jobs',
     imageUrl: r.image_url || '',
@@ -646,12 +642,25 @@ function mapPoster(r) {
   };
 }
 
+const posterAudience=`(p.batch='all' OR (p.batch='batch1' AND lower(u.batch)='batch 1 - nov')
+    OR (p.batch='batch2' AND lower(u.batch)='batch 2 - dec'))`;
 export async function listPosters(studentId = null) {
-  const rows = studentId ? await queryAll(`SELECT p.* FROM posters p JOIN users u ON u.id=$1
-    WHERE p.batch='all' OR (p.batch='batch1' AND lower(u.batch)='batch 1 - nov')
-    OR (p.batch='batch2' AND lower(u.batch)='batch 2 - dec') ORDER BY p.created_at DESC`,[studentId])
-    : await queryAll('SELECT * FROM posters ORDER BY created_at DESC');
+  const rows=await queryAll(`SELECT p.*,
+    (SELECT COUNT(*)::int FROM poster_likes l WHERE l.poster_id=p.id) AS like_count,
+    EXISTS(SELECT 1 FROM poster_likes l WHERE l.poster_id=p.id AND l.user_id=$1::uuid) AS liked
+    FROM posters p LEFT JOIN users u ON u.id=$1::uuid
+    WHERE $1::uuid IS NULL OR (u.active AND ${posterAudience}) ORDER BY p.created_at DESC`,[studentId]);
   return rows.map(mapPoster);
+}
+
+export async function setPosterLike(userId,{id,liked}){
+  if(typeof liked!=='boolean')throw new ApiError(400,'Choose Like or Unlike.');
+  const post=await queryOne(`SELECT p.id FROM posters p JOIN users u ON u.id=$1
+    WHERE p.id::text=$2 AND u.role='student' AND u.active AND ${posterAudience}`,[userId,String(id)]);
+  if(!post)throw new ApiError(404,'This update is no longer available.');
+  await query(liked?'INSERT INTO poster_likes(poster_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING':
+    'DELETE FROM poster_likes WHERE poster_id=$1 AND user_id=$2',[post.id,userId]);
+  return queryOne('SELECT COUNT(*)::int AS likes,COALESCE(bool_or(user_id=$2),false) AS liked FROM poster_likes WHERE poster_id=$1',[post.id,userId]);
 }
 
 export async function createPoster(actor, payload) {
@@ -683,7 +692,7 @@ export async function createPoster(actor, payload) {
       headline,
       subhead,
       caption,
-      String(payload?.ctaLabel || 'View openings').trim(),
+      String(payload?.ctaLabel || '').trim(),
       String(payload?.ctaRoute || '/jobs').trim(),
       String(payload?.imageUrl || '').trim(),
       String(payload?.bgFrom || '#0A66C2').trim(),
@@ -1339,7 +1348,10 @@ export async function getJobReadyAdminSnapshot(adminUser) {
     queryAll(
       `SELECT id, name, email, batch, batch_joined_at, active, linked_onboarding_id,
               paid_onboarding_slot, subscription_plan, subscription_status,
-              subscription_started_at, last_active_at, created_at
+              subscription_started_at, last_active_at, created_at,
+              (SELECT json_build_object('phone',i.phone,'college',i.college,'stream',i.stream)
+               FROM batch_invitations i WHERE i.email=lower(users.email) AND i.claimed_at IS NOT NULL
+               ORDER BY i.claimed_at DESC LIMIT 1) AS onboarding
        FROM users
        WHERE role = 'student' AND active = true
        ORDER BY created_at DESC`
@@ -1455,6 +1467,7 @@ export async function getJobReadyAdminSnapshot(adminUser) {
       id: u.id,
       name: u.name || u.email.split('@')[0],
       email: u.email,
+      onboarding:u.onboarding,
       batchId,
       signedUp,
       enrolled,

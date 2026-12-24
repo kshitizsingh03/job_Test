@@ -1,7 +1,8 @@
+import {useConfirm} from '../components/ui/ConfirmAction.jsx';
 import {useSteps} from '../useSteps.js';
 import React,{useState,useEffect} from 'react';
 import {NavLink,Link,useLocation,useNavigate} from 'react-router-dom';
-import {ArrowRight,ArrowUpRight,Bell,BookOpen,BriefcaseBusiness,Check,ChevronRight,CircleUserRound,
+import {Heart,ArrowRight,ArrowUpRight,Bell,BookOpen,BriefcaseBusiness,Check,ChevronRight,CircleUserRound,
   FileText,GraduationCap,House,Layers3,LogOut,MapPin,Mic2,Printer,RefreshCw,Search,Settings2,Target,UploadCloud,X} from 'lucide-react';
 import {useApp} from '../context/AppContext.jsx';
 import {apiFetch} from '../services/apiClient.js';
@@ -46,7 +47,7 @@ export function StudentShell({children}){
     <aside className="campus-nav">
       <Link to="/" className="wordmark"><i>J</i> Job Ready</Link>
       <span className="eyebrow">Student workspace</span>
-      <nav>{menu.map(([to,Icon,text])=><NavLink key={to} to={to}><Icon/>{text}</NavLink>)}</nav>
+      <nav style={subscription.entitlements?.jobPosts===false?{'--nav-items':5}:undefined}>{menu.filter(([to])=>to!=='/jobs'||subscription.entitlements?.jobPosts!==false).map(([to,Icon,text])=><NavLink key={to} to={to}><Icon/>{text}</NavLink>)}</nav>
       <div className="plan"><small>{user.batch||'Your campus'}</small>
         <Link to="/upgrade">{subscription.planName||'My plan'} <ArrowUpRight/></Link>
       </div>
@@ -92,8 +93,28 @@ function Summit(){
 function Next({to,icon:Icon,title,detail}){
   return <Link to={to} className="next"><Icon/><span><b>{title}</b><small>{detail}</small></span><ChevronRight/></Link>
 }
+function PostLike({post}){
+  const {togglePostLike}=useApp();
+  const [busy,setBusy]=useState(false);
+  const [error,fail]=useState('');
+  async function like(){
+    if(busy)return;
+    setBusy(true);fail('');
+    try{await togglePostLike(post.id,!post.liked)}
+    catch(e){fail(e.message)}
+    finally{setBusy(false)}
+  }
+  return <div className="post-like">
+    <button className="bare" aria-pressed={!!post.liked} onClick={like} disabled={busy}>
+      <Heart size={18} fill={post.liked?'currentColor':'none'}/>{post.liked?'Liked':'Like'}
+    </button>
+    <small aria-live="polite">{post.likes||0} {post.likes===1?'like':'likes'}</small>
+    {error&&<small role="alert">{error}</small>}
+  </div>;
+}
+
 export function Home(){
-  const {user,roles,posts,batchJobsData,refreshStudentData,score,appliedJobs}=useInfo();
+  const {user,roles,posts,batchJobsData,refreshStudentData,score,appliedJobs,entitlements}=useInfo();
   const updates=posts.filter(p=>String(p.id).startsWith('poster-'));
   const [status,set]=useState('');
   async function refresh(){set('Refreshing…');set(await refreshStudentData()?'Updated':'Unable to refresh. Try again.')}
@@ -114,15 +135,15 @@ export function Home(){
             <h2>{p.visual.headline}</h2>
             {p.caption!==p.visual.headline&&<p>{p.caption}</p>}
             {p.imageUrl&&/^https:\/\//.test(p.imageUrl)&&<img src={p.imageUrl} alt="" loading="lazy"/>}
-            {p.ctaLabel&&/^\/(?!\/)/.test(p.ctaRoute)&&<Link className="soft" to={p.ctaRoute}>{p.ctaLabel}<ArrowRight/></Link>}
           </div>
+          <PostLike post={p}/>
         </article>)}
       </section>
       <section className="stack">
         <h2>Your progress</h2>
         <div className="paper">
           <div className="score-row"><Score score={score}/><div><h3>Current ATS score</h3><Link className="textlink" to="/resume">View breakdown <ArrowRight/></Link></div></div>
-          <Next to="/jobs" title={batchJobsData.adminPicks.length+' batch openings'} detail={Object.keys(appliedJobs).length+' applications tracked'} icon={BriefcaseBusiness}/>
+          {entitlements.jobPosts!==false&&<Next to="/jobs" title={batchJobsData.adminPicks.length+' batch openings'} detail={Object.keys(appliedJobs).length+' applications tracked'} icon={BriefcaseBusiness}/>}
           <Next to="/practice" title="Mock practice" detail="Practise for your next interview" icon={Mic2}/>
           <Next to="/profile" title="Your profile" detail="Manage GitHub and LinkedIn" icon={CircleUserRound}/>
         </div>
@@ -156,6 +177,7 @@ function Evidence({title,items}){
   return items?.length>0&&<div className="evidence"><h3>{title}</h3>{items.map((item,i)=><p key={i}>{item}</p>)}</div>
 }
 export function Overview(){
+  const {entitlements}=useApp();
   const {intake,roles,profile,gap,refreshStudentData}=useInfo();
   const [working,setWorking]=useState(false);
   const [reviewMessage,review]=useState('');
@@ -197,36 +219,24 @@ export function Overview(){
       </div>
       <div className="stack"><Courses/><section className="paper"><h3>Get ready to apply</h3>
         <Next to="/practice" title="Mock interview" detail="Check your preparation" icon={Mic2}/>
-        <Next to="/jobs" title="Explore jobs" detail="See open applications" icon={BriefcaseBusiness}/></section></div>
+        {entitlements.jobPosts!==false&&<Next to="/jobs" title="Explore jobs" detail="See open applications" icon={BriefcaseBusiness}/>}</section></div>
     </div>
   </>
 }
 
 export function Jobs(){
-  const {user,roles,batchJobsData,appliedJobs,applyToJob,intake,profile,refreshStudentData}=useInfo();
+  const {user,batchJobsData,appliedJobs,applyToJob,refreshStudentData,entitlements,jobApplyQuota}=useInfo();
   const {params,change}=useSteps();
-  const tab=params.get('feed')||'batch';
   const selected=params.get('job');
   const select=id=>change({job:id});
   const [q,search]=useState('');
-  const [live,load]=useState([]);
-  const [role,setRole]=useState(roles[0]||'');
-  const [city,location]=useState(profile.preferredLocations?.[0]||intake.personal?.city||'');
   const [busy,setBusy]=useState(false);
   const [error,fail]=useState('');
   const [opened,setOpened]=useState('');
-  const items=(tab==='batch'?batchJobsData.adminPicks:live)
+  if(entitlements.jobPosts===false)return <Empty title="Job openings aren’t part of Career Builder"><Link className="textlink" to="/upgrade?plan=pro_400">See JobReady Pro <ArrowRight/></Link></Empty>;
+  const items=batchJobsData.adminPicks
     .filter(j=>[j.title,j.location,j.company,...(j.requiredSkills||[])].join(' ').toLowerCase().includes(q.trim().toLowerCase()));
   const job=items.find(j=>j.id===selected)||items[0];
-  async function lookup(e){
-    e.preventDefault();setBusy(true);fail('');load([]);select('');search('');
-    try{
-      const data=await apiFetch('/api/jobs/search',{method:'POST',body:JSON.stringify({role,location:city||'India',skills:intake.skills?.technical||[]})});
-      const jobs=(data.jobs||[]).filter(j=>j.source==='real' && /^https?:\/\//i.test(j.applyUrl));
-      load(jobs);
-      if(!jobs.length)fail(data.configured===false?'External job search is unavailable. Check your batch openings.':data.statusMessage||'No openings found.');
-    }catch(e){fail(e.message)}finally{setBusy(false)}
-  }
   async function record(){
     setBusy(true);fail('');
     try{await applyToJob(job)}catch(e){fail(e.message)}finally{setBusy(false)}
@@ -234,34 +244,27 @@ export function Jobs(){
   return <>
     <Head tag={user.batch||'Career centre'} title="Job openings"><button className="soft" onClick={async()=>{fail(await refreshStudentData()?'':'Could not refresh.')}}><RefreshCw/>Refresh</button></Head>
     <div className="job-filter">
-      {[['batch','My batch'],['external','External jobs']].map(([id,title])=><button className="soft" key={id} disabled={busy} aria-pressed={tab===id} onClick={()=>{change({feed:id,job:null});search('');fail('')}}>{title}</button>)}
-      {tab==='batch'&&<label className="job-search"><Search/><input aria-label="Filter jobs" placeholder="Title, company or city" value={q} onChange={e=>search(e.target.value)}/></label>}
+      <label className="job-search"><Search/><input aria-label="Filter jobs" placeholder="Title, company or city" value={q} onChange={e=>search(e.target.value)}/></label>
     </div>
-    {tab==='external'&&<form className="job-filter" onSubmit={lookup}>
-      <input className="field" aria-label="Role" required placeholder="Job title" value={role} onChange={e=>setRole(e.target.value)} list="roles"/>
-      <datalist id="roles">{roles.map(r=><option key={r} value={r}/>)}</datalist>
-      <input className="field" aria-label="Location" placeholder="India" value={city} onChange={e=>location(e.target.value)}/>
-      <button className="cta" disabled={busy}><Search/>Search</button>
-    </form>}
     {error&&<p role="alert">{error}</p>}
-    {!job?<Empty title={busy?'Searching…':q?'No matching jobs':tab==='external'?'Search by role and city':'No open drives yet'}>
-      <p>{tab==='batch'?'Your placement team’s openings for this batch will appear here.':'Choose a role to find open positions.'}</p></Empty>:
+    {!job?<Empty title={busy?'Searching…':q?'No matching jobs':'No open drives yet'}>
+      <p>Your placement team’s openings for this batch will appear here.</p></Empty>:
     <div className="jobs-layout">
       <div className="job-list">{items.map(j=><button key={j.id} className="paper" aria-pressed={j.id===job.id} onClick={()=>{select(j.id);fail('')}}>
         <span className="byline"><i>{j.company?.slice(0,2).toUpperCase()}</i><span><b>{j.title}</b><small>{j.company}</small></span></span>
         <small>{j.location} · {j.jobType}{appliedJobs[j.id]?' · Applied':''}</small>
       </button>)}</div>
       <section className="paper stack job-detail">
-        <span className="eyebrow">{tab==='batch'?'Campus drive':'External application'}</span>
+        <span className="eyebrow">Campus drive</span>
         <h2>{job.title}</h2><h3>{job.company}</h3>
         <div className="flexline"><MapPin/>{job.location}</div>
         <Tags items={[job.jobType,job.salary,job.experienceLevel]}/>
         <div className="flexline">
-          {/^https?:\/\//i.test(job.applyUrl)?
+          {!appliedJobs[job.id]&&jobApplyQuota?.remaining===0?<Link className="soft" to="/upgrade">Application limit reached · View plans</Link>:/^https?:\/\//i.test(job.applyUrl)?
           <a className="cta" href={job.applyUrl} rel="noopener noreferrer" target="_blank" onClick={()=>setOpened(job.id)}>Apply now <ArrowUpRight/></a>:
           <p>Ask your placement team for the application link.</p>}
           {appliedJobs[job.id]?<span className="flexline"><Check/>Applied</span>:
-            <button className="soft" onClick={record} disabled={busy}>Mark as applied</button>}
+            <button className="soft" onClick={record} disabled={busy||jobApplyQuota?.remaining===0}>Mark as applied</button>}
         </div>
         <small>{opened===job.id?'Finish the employer’s form in the new tab. ':''}Marking a job as applied updates your tracker only.</small>
         <hr/><h3>About the role</h3><p className="job-copy">{job.description}</p>
@@ -272,6 +275,7 @@ export function Jobs(){
 }
 
 export function Resume(){
+  const ask=useConfirm();
   const {profile,intake,score,refreshStudentData,user,resumeQuota,openUpgradeModal}=useInfo();
   const [zoom,setZoom]=useState(()=>typeof window!=='undefined'&&window.innerWidth<700?65:95);
   const [busy,setBusy]=useState('');
@@ -286,8 +290,8 @@ export function Resume(){
   async function update(file){
     if(!file&&!profile.intake)return;
     if(!file && !resumeQuota?.unlimited && resumeQuota?.remaining===0){openUpgradeModal('resume');return}
-    if(!file && !confirm('Generate a new resume using your saved details? This uses one generation from your plan.'))return;
-    if(file && profile.resume && !confirm('Replace your current resume with this PDF?'))return;
+    if(!file && !await ask('This uses one generation from your plan and your saved resume details.','Regenerate resume'))return;
+    if(file && profile.resume && !await ask('Replace your current resume with this PDF?','Replace resume'))return;
     setBusy(file?'Checking your PDF…':'Rewriting your resume…');fail('');notify('');
     try{
       const result=file?await importResumePdf(file):await generateResumeWithAI(intake,user.id,true);

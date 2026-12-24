@@ -235,8 +235,8 @@ export function AppProvider({ children }) {
           bgTo: p.bgTo || '#064584',
         },
         caption: p.caption || p.subhead || p.headline,
-        likes: 0,
-        liked: false,
+        likes: Number(p.likes||0),
+        liked: Boolean(p.liked),
         saved: false,
         comments: [],
       }));
@@ -469,14 +469,10 @@ export function AppProvider({ children }) {
     });
   }, []);
 
-  const togglePostLike = useCallback((postId) => {
-    setPosts((prev) =>
-      prev.map((p) =>
-        p.id === postId
-          ? { ...p, liked: !p.liked, likes: p.liked ? p.likes - 1 : p.likes + 1 }
-          : p
-      )
-    );
+  const togglePostLike = useCallback(async (postId,liked) => {
+    const result=await apiFetch('/api/student/posters/like',{method:'POST',
+      body:JSON.stringify({id:postId.replace(/^poster-/,''),liked})});
+    setPosts(prev=>prev.map(p=>p.id===postId?{...p,liked:result.liked,likes:result.likes}:p));
   }, []);
 
   const togglePostSave = useCallback((postId) => {

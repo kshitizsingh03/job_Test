@@ -1,4 +1,5 @@
 import React from 'react';
+import {ConfirmActions} from './components/ui/ConfirmAction.jsx';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { Loader2 } from 'lucide-react';
@@ -113,7 +114,7 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <AppProvider>
         <BrowserRouter>
-          <AppRoutes />
+          <ConfirmActions><AppRoutes /></ConfirmActions>
         </BrowserRouter>
       </AppProvider>
     </MotionConfig>

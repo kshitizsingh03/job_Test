@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {Copy,Download,QrCode,RefreshCw,Share2,CreditCard,CheckCircle2} from 'lucide-react';
+import {useConfirm} from '../../components/ui/ConfirmAction.jsx';
 import {useSteps} from '../../useSteps.js';
 import { apiFetch } from '../../services/apiClient.js';
 
@@ -16,6 +17,7 @@ function buildSlotOptions() {
 }
 
 export default function AdminOnboardingPage() {
+  const ask=useConfirm();
   const slotOptions = useMemo(() => buildSlotOptions(), []);
   const [config, setConfig] = useState({ configured: false, missing: [], defaultAmountInr: 4999 });
   const [onboardings, setOnboardings] = useState([]);
@@ -245,8 +247,8 @@ export default function AdminOnboardingPage() {
               <a className="btn" target="_blank" rel="noreferrer" href={buildWhatsAppHref(record)}><Share2/>WhatsApp</a>
             </div></>}
           {record.status!=='paid'&&<div className="desk-bar">
-            <button className="link" disabled={!!actionBusyId||!config.configured} onClick={()=>{if(confirm('Replace this payment link?'))handleRowAction(record,'regenerate')}}>Regenerate</button>
-            {record.status==='pending'&&<button className="link" disabled={!!actionBusyId||!config.configured} onClick={()=>{if(confirm('Cancel this payment link?'))handleRowAction(record,'cancel')}}>Cancel link</button>}
+            <button className="link" disabled={!!actionBusyId||!config.configured} onClick={async()=>{if(await ask('Replace this payment link?','Regenerate link'))handleRowAction(record,'regenerate')}}>Regenerate</button>
+            {record.status==='pending'&&<button className="link" disabled={!!actionBusyId||!config.configured} onClick={async()=>{if(await ask('Students will no longer be able to pay using this link.','Cancel link',true))handleRowAction(record,'cancel')}}>Cancel link</button>}
           </div>}
         </>:<><div className="receipt-symbol"><QrCode size={40}/></div><h2>Payment preview</h2><small>Create a link or select a record below to see its status and sharing options.</small></>}
       </section>
@@ -264,8 +266,8 @@ export default function AdminOnboardingPage() {
           <b>{money(row.amountInr)}</b><span className="pay-badge" data-state={row.status}>{row.status}</span>
           {row.paidAt&&<small>{new Date(row.paidAt).toLocaleDateString('en-IN')}</small>}
           <button className="btn" onClick={()=>select(row)}>{row.status==='pending'?'View QR':'Details'}</button>
-          {row.status!=='paid'&&<button className="btn" disabled={!!actionBusyId} onClick={()=>{
-            if(confirm('Confirm receipt of '+money(row.amountInr)+' offline from '+row.studentEmail+'? This grants paid access.'))handleRowAction(row,'mark-paid',{note:'Paid offline (cash/bank)'});
+          {row.status!=='paid'&&<button className="btn" disabled={!!actionBusyId} onClick={async()=>{
+            if(await ask('Confirm receipt of '+money(row.amountInr)+' offline from '+row.studentEmail+'? This grants paid access.','Mark paid offline'))handleRowAction(row,'mark-paid',{note:'Paid offline (cash/bank)'});
           }}><CheckCircle2/>Mark paid offline</button>}
         </div>)}
     </section>

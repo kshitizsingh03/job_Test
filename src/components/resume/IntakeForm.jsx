@@ -994,7 +994,7 @@ export default function IntakeForm({
               Resume limit reached
             </div>
             <p className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
-              Upgrade to ₹150/mo (10 resumes), ₹300/mo (30 resumes + practice), or ₹400/mo (Unlimited resumes).
+              Upgrade to ₹150/mo (3 resumes), ₹300/mo (10 resumes + practice), or ₹400/mo (20 resumes).
             </p>
             {onOpenUpgrade && (
               <button

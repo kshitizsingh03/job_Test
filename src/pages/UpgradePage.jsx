@@ -12,7 +12,7 @@ export default function UpgradePage({suggested,onClose}){
   const [busy,setBusy]=useState(false);
   const [error,fail]=useState('');
   const [receipt,complete]=useState(null);
-  const selected=SUBSCRIPTION_PLANS.find(p=>p.id===(params.get('plan')||suggested))||SUBSCRIPTION_PLANS[1];
+  const selected=SUBSCRIPTION_PLANS.find(p=>p.id===(params.get('plan')||suggested||planId))||SUBSCRIPTION_PLANS[1];
   const customer=studentDashboard?.user;
   const fields=studentDashboard?.profile?.intake?.personal;
   useEffect(()=>{
@@ -31,18 +31,23 @@ export default function UpgradePage({suggested,onClose}){
       <h2>{onClose?'Choose a plan':'Plans & payments'}</h2></div>
       {onClose&&<button type="button" className="soft" disabled={busy} aria-label="Close plans" onClick={onClose}><X/></button>}
     </div>
+    {!onClose&&<div className="plan-title"><h1>Get ready for your <em>dream role.</em></h1>
+      <p>Build your resume, practice your skills, and plan your next step.</p>
+      <span className="eyebrow">Compare monthly plans · Prices in INR</span></div>}
     <div className="plan-list">
       {SUBSCRIPTION_PLANS.map(p=><button className="paper" aria-pressed={p===selected} key={p.id} disabled={busy}
         onClick={()=>{fail('');complete(null);if(p!==selected)onClose?change({plans:p.id,plan:null},true,'plans'):change({plan:p.id})}}>
         <span className="split"><b>{p.name}</b>{p===selected&&<Check size={17}/>}</span>
         <strong>₹{p.priceInr}</strong> / month
-        <small>{planId===p.id?'Current plan':p.resumeMonthlyLimit? p.resumeMonthlyLimit+' resumes per month':'Unlimited resumes'}</small>
+        <small>{onClose?p.resumeMonthlyLimit+' resumes per month':planId===p.id?'Current plan':'Monthly plan'}</small>
+        {!onClose&&<span className="feature-lines"><b>{p.tagline}</b>{p.features.map(f=><span key={f}><Check size={14}/>{f}</span>)}</span>}
       </button>)}
     </div>
     <div className="paper stack">
-      <h3>What’s included in {selected.name}</h3>
-      <ul>{selected.features.map(item=><li key={item}><Check size={16}/>{item}</li>)}</ul>
-      <div className="split"><b>{selected.jobApplyMonthlyLimit} applications / month</b>
+      <h3>{onClose?'What’s included in ':'Selected plan · '}{selected.name}</h3>
+      {onClose&&<ul>{selected.features.map(item=><li key={item}><Check size={16}/>{item}</li>)}</ul>}
+      <div className="split"><b>{selected.resumeMonthlyLimit} resumes / month</b>
+        {!selected.entitlements.jobPosts&&<small>Job Ready job posts are not included.</small>}
         {!!selected.mockInterviewMonthlyLimit&&<b>{selected.mockInterviewMonthlyLimit} AI interviews / month</b>}
       </div>
       {error&&<p role="alert">{error}</p>}{receipt&&<p role="status">Payment verified. {receipt.planName} is active.</p>}
@@ -52,6 +57,7 @@ export default function UpgradePage({suggested,onClose}){
         </button>
       </div>
     </div>
+    <small>ATS scores are estimates. Applications do not guarantee interviews or offers.</small>
     {!onClose&&<section className="paper stack"><h3>Payment history</h3>
       {!orders.length&&!error&&<p>No payments yet.</p>}
       {orders.map(o=><div key={o.id} className="split"><span>{o.planName} · ₹{o.amountInr}</span>

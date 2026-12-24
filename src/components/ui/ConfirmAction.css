@@ -1,0 +1,17 @@
+.jr-confirm{margin:auto;padding:0;width:min(430px,calc(100vw - 32px));background:white;color:#182032;border:1px solid #e5e7eb;border-radius:22px;box-shadow:0 20px 64px #1020302b;font:14px/1.5 JRInter,Inter,sans-serif}
+.jr-confirm[open]{animation:jr-confirm-in .18s ease-out}
+.jr-confirm::backdrop{background:#10192863;backdrop-filter:blur(3px)}
+.jr-confirm>div{padding:25px}
+.jr-confirm .decision-top,.jr-confirm .decision-controls{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.jr-confirm .decision-top span{background:#fff1e6;color:#be4e12;display:grid;place-items:center;border-radius:14px;width:44px;height:44px}
+.jr-confirm button{cursor:pointer;border-radius:10px;padding:10px 14px;font-weight:600}
+.jr-confirm button:focus-visible{outline:2px solid #ce6029;outline-offset:3px}
+.jr-confirm .decision-top button{padding:8px;color:#6b7384}
+.jr-confirm h2{font-size:21px;font-weight:660;letter-spacing:-.03em;margin:18px 0 6px}
+.jr-confirm p{color:#556071;overflow-wrap:anywhere}
+.jr-confirm .decision-controls{margin-top:26px;justify-content:flex-end}
+.jr-confirm .decision-controls button{border:1px solid #e1e5e9}
+.jr-confirm .decision-controls button:last-child{color:white;background:#bd4c13;border-color:transparent}
+.jr-confirm .decision-controls button[data-danger=true]{background:#af3434}
+@keyframes jr-confirm-in{from{transform:translateY(7px);opacity:0}}
+@media(prefers-reduced-motion:reduce){.jr-confirm[open]{animation:none}}

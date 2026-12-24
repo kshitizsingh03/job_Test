@@ -9,31 +9,34 @@ const audit = (actor, action, target, details = {}) => recordAuditLog({
   actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action, target, details
 });
 
-export async function getAudience(id) {
-  const batch = await queryOne(`SELECT id,name FROM admin_batches WHERE workspace_id='default'
+export async function getAudience(id,one=queryOne) {
+  const batch = await one(`SELECT id,name FROM admin_batches WHERE workspace_id='default'
     AND id::text=$1 AND lower(name)<>'unassigned'`, [String(id || '')]);
   if (!batch) throw new ApiError(400, 'Choose an existing batch.');
   return batch;
 }
 
-export async function inviteStudent(actor, payload) {
-  const batch = await getAudience(payload.batch);
+export async function inviteStudent(actor, payload, one=queryOne) {
+  const batch = await getAudience(payload.batch,one);
   const email = String(payload.email || '').trim().toLowerCase();
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ApiError(400, 'Enter a student email.');
   const token = randomBytes(32).toString('hex');
   // One pending row per email. A reissue rotates its ID and token atomically.
-  const row = await queryOne(`INSERT INTO batch_invitations(id,batch_id,email,token_hash,created_by)
-    VALUES ($1,$2,$3,$4,$5)
+  const row = await one(`INSERT INTO batch_invitations(id,batch_id,email,token_hash,created_by,student_name,phone,college,stream)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
     ON CONFLICT (email) WHERE claimed_at IS NULL AND revoked_at IS NULL
     DO UPDATE SET id=excluded.id,batch_id=excluded.batch_id,token_hash=excluded.token_hash,
-      created_by=excluded.created_by,created_at=now(),expires_at=excluded.expires_at
-    RETURNING id,expires_at`, [newId(),batch.id,email,digest(token),actor.id]);
-  await audit(actor,'BATCH_INVITE_CREATED',email,{batch:batch.id});
+      student_name=$6,phone=$7,college=$8,stream=$9,created_by=excluded.created_by,created_at=now(),expires_at=excluded.expires_at
+    RETURNING id,expires_at`, [newId(),batch.id,email,digest(token),actor.id,payload.name||null,payload.phone||null,payload.college||null,payload.stream||null]);
+  await one(`INSERT INTO audit_logs(id,actor_user_id,actor_email,actor_role,action,target,details_json,created_at)
+    VALUES($1,$2,$3,$4,'BATCH_INVITE_CREATED',$5,$6::jsonb,now()) RETURNING id`,
+    [newId(),actor.id,actor.email,actor.role,email,JSON.stringify({batch:batch.id})]);
   return { ...row, token };
 }
 
 export async function recentInvites() {
-  return queryAll(`SELECT i.id,i.email,b.name,i.batch_id,i.expires_at,
+  return queryAll(`SELECT i.id,i.email,i.student_name,i.phone,i.college,i.stream,b.name,i.batch_id,i.expires_at,
+    EXISTS(SELECT 1 FROM invitation_mail m WHERE m.invite_id=i.id) AS sent,
     CASE WHEN claimed_at IS NOT NULL THEN 'Joined' WHEN revoked_at IS NOT NULL THEN 'Revoked'
     WHEN expires_at <= now() THEN 'Expired' ELSE 'Pending' END AS status
     FROM batch_invitations i JOIN admin_batches b ON i.batch_id=b.id

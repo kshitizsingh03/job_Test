@@ -68,6 +68,21 @@ export async function closePool() {
   }
 }
 
+export async function inTransaction(work) {
+  const pool=getPool();
+  if(!pool.connect)return pool.transaction(work); // Local PGlite tests
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const result=await work(client);
+    await client.query('COMMIT');
+    return result;
+  }catch(error){
+    await client.query('ROLLBACK').catch(()=>{});
+    throw error;
+  }finally{client.release()}
+}
+
 export async function query(sql, params = []) {
   const pool = getPool();
   return pool.query(sql, params);

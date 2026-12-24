@@ -1,9 +1,10 @@
+import {campusTrends} from './practiceAnalysis.js';
 import {getPracticeHistory} from './practiceService.js';
 import crypto from 'node:crypto';
-import { newId, query, queryAll, queryOne } from '../db.js';
+import { inTransaction, newId, query, queryAll, queryOne } from '../db.js';
 import { ApiError, callLlm, getLlmConfig, parseLlmJsonSafely } from '../lib/llm.js';
 import { scoreResume } from '../atsScorer.js';
-import { getPlanForUser, INDUSTRY_DEMAND_UPDATES, resolveEffectivePlanId } from '../lib/plans.js';
+import { getPlanForUser, resolveEffectivePlanId } from '../lib/plans.js';
 import { getResumeQuotaForUser, getJobApplyQuotaForUser } from './subscriptionService.js';
 
 export { getResumeQuotaForUser };
@@ -52,51 +53,26 @@ export async function assertResumeQuotaAvailable(user) {
   if (quota.remaining <= 0) {
     const msg =
       quota.tier === 'free'
-        ? "You've used your 2 free resumes. Upgrade to ₹150/mo (10 resumes), ₹300/mo (30 resumes), or ₹400/mo (Unlimited)."
-        : `You've reached your ${quota.limit} monthly resumes on the ${quota.planName}. Upgrade to unlock more resumes.`;
+        ? "You've used your 2 free resumes. Upgrade to ₹150/mo (3 resumes), ₹300/mo (10 resumes), or ₹400/mo (20 resumes)."
+        : `You've used all ${quota.limit} resumes on ${quota.planName} this month.`;
     throw new ApiError(403, msg, { limitReached: true, upgradeRequired: true, quota });
   }
   return quota;
 }
 
-export async function consumeResumeQuota(user) {
-  const quota = await assertResumeQuotaAvailable(user);
-  if (quota.unlimited) {
-    // Still track usage count for analytics without blocking unlimited users
-    if (user?.id) {
-      const currentMonth = new Date().toISOString().slice(0, 7);
-      const nextUsed = (quota.used || 0) + 1;
-      const nowIso = new Date().toISOString();
-      await query(
-        `INSERT INTO student_profiles (user_id, resume_gen_count, resume_gen_month, updated_at)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (user_id) DO UPDATE
-           SET resume_gen_count = EXCLUDED.resume_gen_count,
-               resume_gen_month = EXCLUDED.resume_gen_month,
-               updated_at = EXCLUDED.updated_at`,
-        [user.id, nextUsed, currentMonth, nowIso]
-      );
-    }
-    return quota;
-  }
-
-  const currentMonth = new Date().toISOString().slice(0, 7);
-  const nextUsed = quota.used + 1;
-  const nowIso = new Date().toISOString();
-  await query(
-    `INSERT INTO student_profiles (user_id, resume_gen_count, resume_gen_month, updated_at)
-     VALUES ($1, $2, $3, $4)
-     ON CONFLICT (user_id) DO UPDATE
-       SET resume_gen_count = EXCLUDED.resume_gen_count,
-           resume_gen_month = EXCLUDED.resume_gen_month,
-           updated_at = EXCLUDED.updated_at`,
-    [user.id, nextUsed, currentMonth, nowIso]
-  );
-  return {
-    ...quota,
-    used: nextUsed,
-    remaining: Math.max(0, quota.limit - nextUsed),
-  };
+export async function consumeResumeQuota(user,db={query}) {
+  const plan=getPlanForUser(user);
+  if(['admin','super_admin'].includes(user.role))return {unlimited:true};
+  const month=new Date().toISOString().slice(0,7);
+  const result=await db.query(`INSERT INTO student_profiles(user_id,resume_gen_count,resume_gen_month,updated_at)
+    VALUES($1,1,$2,now()) ON CONFLICT(user_id) DO UPDATE
+    SET resume_gen_count=CASE WHEN $3 OR student_profiles.resume_gen_month=$2 THEN student_profiles.resume_gen_count+1 ELSE 1 END,
+        resume_gen_month=$2,updated_at=now()
+    WHERE (NOT $3 AND student_profiles.resume_gen_month IS DISTINCT FROM $2) OR student_profiles.resume_gen_count<$4
+    RETURNING resume_gen_count`,[user.id,month,plan.id==='free',plan.resumeMonthlyLimit]);
+  if(!result.rows.length)throw new ApiError(403,plan.id==='free'?'You have used both free resumes.':'You have reached your monthly limit of '+plan.resumeMonthlyLimit+' resumes on '+plan.name+'.',{limitReached:true,upgradeRequired:true});
+  const used=result.rows[0].resume_gen_count;
+  return {limit:plan.resumeMonthlyLimit,used,remaining:plan.resumeMonthlyLimit-used,unlimited:false,planId:plan.id};
 }
 
 function getIstDateString(date = new Date()) {
@@ -288,7 +264,7 @@ export async function getStudentDashboardState(userId) {
     },
     resumeQuota,
     jobApplyQuota,
-    industryDemands: INDUSTRY_DEMAND_UPDATES,
+    campusTrends: await campusTrends(user),
     studyGuide,
     bestProgramSuggestion,
     profile: {
@@ -349,7 +325,8 @@ export async function getStudentDashboardState(userId) {
 
 export async function saveStudentProfile(
   userId,
-  { intake = null, resume = null, atsReport = null, tokenDelta = null }
+  { intake = null, resume = null, atsReport = null, tokenDelta = null },
+  generationUser=null
 ) {
   const profile = await getOrCreateProfileRow(userId);
   const now = new Date().toISOString();
@@ -370,36 +347,41 @@ export async function saveStudentProfile(
     ? accumulateTokens(profile?.token_usage_json, tokenDelta)
     : asJson(profile?.token_usage_json, { inputTokens: 0, outputTokens: 0, totalTokens: 0 });
 
-  await query(
-    `UPDATE student_profiles
-     SET intake_json = $1::jsonb,
-         resume_json = $2::jsonb,
-         ats_report_json = $3::jsonb,
-         ats_score = $4,
-         token_usage_json = $5::jsonb,
-         updated_at = $6
-     WHERE user_id = $7`,
-    [
-      nextIntake ? JSON.stringify(nextIntake) : null,
-      nextResume ? JSON.stringify(nextResume) : null,
-      nextReport ? JSON.stringify(nextReport) : null,
-      nextScore,
-      JSON.stringify(nextTokens),
-      now,
-      userId,
-    ]
-  );
-
-  const studentName = nextIntake?.personal?.name?.trim();
-  if (studentName) {
-    await query('UPDATE users SET name = $1, last_active_at = $2 WHERE id = $3', [
-      studentName,
-      now,
-      userId,
-    ]);
-  } else {
-    await query('UPDATE users SET last_active_at = $1 WHERE id = $2', [now, userId]);
+  async function persist(db){
+    if(generationUser)await consumeResumeQuota(generationUser,db);
+    await db.query(
+      `UPDATE student_profiles
+       SET intake_json = $1::jsonb,
+           resume_json = $2::jsonb,
+           ats_report_json = $3::jsonb,
+           ats_score = $4,
+           token_usage_json = $5::jsonb,
+           updated_at = $6
+       WHERE user_id = $7`,
+      [
+        nextIntake ? JSON.stringify(nextIntake) : null,
+        nextResume ? JSON.stringify(nextResume) : null,
+        nextReport ? JSON.stringify(nextReport) : null,
+        nextScore,
+        JSON.stringify(nextTokens),
+        now,
+        userId,
+      ]
+    );
+  
+    const studentName = nextIntake?.personal?.name?.trim();
+    if (studentName) {
+      await db.query('UPDATE users SET name = $1, last_active_at = $2 WHERE id = $3', [
+        studentName,
+        now,
+        userId,
+      ]);
+    } else {
+      await db.query('UPDATE users SET last_active_at = $1 WHERE id = $2', [now, userId]);
+    }
   }
+  if(generationUser)await inTransaction(persist);
+  else await persist({query});
 
   return getStudentDashboardState(userId);
 }
@@ -2534,15 +2516,16 @@ async function syncAutomaticStudentNotifications(user, userId) {
 }
 
 export async function listNotifications(userId) {
+  const account=await queryOne('SELECT * FROM users WHERE id=$1',[userId]);
   const rows = await queryAll(
-    `SELECT n.* FROM notifications n WHERE n.user_id=$1 AND (
+    `SELECT n.* FROM notifications n WHERE n.user_id=$1 AND ($2::boolean OR (n.kind<>'new_job' AND coalesce(n.route,'')<>'/jobs')) AND (
        n.kind<>'new_job' OR EXISTS (
          SELECT 1 FROM job_posts j JOIN admin_batches b ON j.batch=b.id::text AND b.workspace_id='default'
          JOIN users u ON u.id=$1 AND lower(trim(u.batch))=lower(b.name)
          WHERE n.dedupe_key='job:'||j.id::text AND j.source='admin'
        )
      ) ORDER BY n.created_at DESC LIMIT 40`,
-    [userId]
+    [userId,getPlanForUser(account).entitlements.jobPosts]
   );
   return rows.map((r) => ({
     id: r.id,

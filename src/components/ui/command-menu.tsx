@@ -307,7 +307,7 @@ export function CommandMenu({
           {
             id: "qa-upgrade",
             label: "Jump to Upgrade Plans",
-            description: "Unlock unlimited resumes & AI coaching",
+            description: "Unlock 20 resumes per month & AI coaching",
             group: "Quick Actions",
             icon: Crown,
             keywords: ["subscribe", "pro", "pay"],

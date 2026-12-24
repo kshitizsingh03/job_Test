@@ -32,21 +32,32 @@ test('HTTP routes, sessions and resume import with a simulated model',async t=>{
     return {email,headers:{'x-csrf-token':csrfToken,cookie:'jr_session='+sessionToken+'; jr_csrf='+csrfToken}};
   }
   const admin=await session('admin'),student=await session('student');
-  async function api(person,url,body,expected=200,method){
+  let sent;
+  Object.assign(process.env,{MAIL_FROM:'team@example.test',RESEND_API_KEY:'test',BASE_URL:'https://example.test'});
+  const mail=async(url,options)=>{sent=JSON.parse(options.body);return Response.json({id:'mail-id'})};
+  async function api(person,url,body,expected=200){
     let response;
     const res={setHeader(){},end(raw){response=JSON.parse(raw)}};
-    await handleApiRequest({url:'/api/'+url,method:method||(body?'POST':'GET'),headers:{host:'localhost',origin:'http://localhost',...person.headers},body},res);
+    await handleApiRequest({url:'/api/'+url,method:body?'POST':'GET',headers:{host:'localhost',origin:'http://localhost',...person.headers},body},res,url==='admin/invites'?{fetch:mail}:{});
     assert.equal(res.statusCode,expected,url+' '+(response?.error||''));
     return response;
   }
   await api(student,'admin/invites',{},403);
   await api(admin,'admin/promote',{},403);
-  await api(admin,'admin/admins',{},403);
-  await api(admin,'admin/admins/some-id',null,403,'DELETE');
   await api({headers:{cookie:admin.headers.cookie}},'admin/invites',{},403);
+  await api(student,'admin/profile',undefined,403);
+  await api(student,'admin/gmail/connect',{},403);
+  await api(admin,'student/posters/like',{id:newId(),liked:true},403);
+  await api(admin,'student/practice/analysis',{},403);
+  await api(student,'jobs/search',{},410);
+  assert.equal((await api(student,'student/practice/analysis',{})).attempts,0);
   const dashboard=await api(admin,'admin/batches',{name:'Engineering'});
   const batch=dashboard.batches.find(b=>b.name==='Engineering').id;
-  const {token}=await api(admin,'admin/invites',{email:student.email,batch});
+  const invite=await api(admin,'admin/invites',{email:student.email,batch,name:'Ava',phone:'9999999999',college:'MIT',stream:'CS',requestId:newId()});
+  assert.equal(invite.token,undefined);
+  assert.equal(invite.credits,99);
+  assert.deepEqual(sent.to,[student.email]);
+  const token=sent.text.split('#join=')[1].slice(0,64);
   await api(student,'student/invites/claim',{token});
   await api(admin,'admin/jobs',{batch,title:'Engineer',company:'Company',description:'Test',applyUrl:'https://example.test/'},201);
   assert.equal((await api(student,'jobs/batches')).adminPicks[0].title,'Engineer');

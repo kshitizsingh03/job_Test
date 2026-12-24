@@ -1,5 +1,6 @@
 import React,{useState,useEffect} from 'react';
-import {ArrowRight,BookOpenCheck,CheckCircle2,ChevronRight,Code2,Timer,History,Mic2,Calculator,Cpu,LockKeyhole,Monitor,Target} from 'lucide-react';
+import PracticeAnalysis from '../components/practice/PracticeAnalysis.jsx';
+import {ChartNoAxesCombined,ArrowRight,BookOpenCheck,CheckCircle2,ChevronRight,Code2,Timer,History,Mic2,Calculator,Cpu,LockKeyhole,Monitor,Target} from 'lucide-react';
 import {PRACTICE_TRACKS,exerciseSet} from '../../data/practice.js';
 import {useSteps} from '../useSteps.js';
 import {useApp} from '../context/AppContext.jsx';
@@ -9,7 +10,7 @@ import MockInterviewArena from '../components/practice/MockInterviewArena.jsx';
 import {AIOrbAvatar} from '../components/ui/ai-orb-avatar.tsx';
 import '../student/practice.css';
 
-const sections=[['practice',BookOpenCheck,'Practice'],['live',Monitor,'Company test'],['interview',Mic2,'AI interview'],['history',History,'History']];
+const sections=[['practice',BookOpenCheck,'Practice'],['live',Monitor,'Company test'],['interview',Mic2,'AI interview'],['analysis',ChartNoAxesCombined,'Analysis'],['history',History,'History']];
 const icons={coding:Code2,aptitude:Calculator,cs:Cpu};
 const names={quick:'Role readiness',company:'Company test',interview:'AI interview',...Object.fromEntries(PRACTICE_TRACKS.map(t=>[t.id,t.title]))};
 const timeLabel=n=>new Date(n).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'});
@@ -148,6 +149,7 @@ export default function PracticePage(){
     {tab==='interview'&&<section className="lab-interview">
       <MockInterviewArena defaultRole={role} onUpgrade={()=>openUpgradeModal('mock_interview','pro_400')} onToast={addToast} onSessionCompleted={refreshStudentData}/>
     </section>}
+    {tab==='analysis'&&<PracticeAnalysis history={history} names={names} practice={()=>switchTab('practice')}/>}
     {tab==='history'&&(report?<Result result={report} title={names[report.track]} done={()=>close('attempt')}/>:
       <section className="paper stack"><h2>Attempt history</h2>
         {!history.length?<div className="empty-state"><History/><h3>No completed sessions yet</h3><p>Your first result will appear here.</p><button className="soft" onClick={()=>switchTab('practice')}>Explore practice</button></div>:

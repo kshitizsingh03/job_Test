@@ -1,4 +1,6 @@
-# Job Ready · Admin and student workspaces
+# Job Ready · Campus update
+
+Use this complete source package in place of Job-Ready-Polished.zip. Merge any more recent local changes first. Keep your existing secrets and deployment settings. Start with a development database and an address that you control.
 
 This is the updated project source from the uploaded Job Ready folder. Use this ZIP as the handoff to a coding tool. The local Mac project, GitHub repository and live database were left untouched.
 
@@ -29,13 +31,50 @@ Migration `010_practice.sql` stores scored attempts for each student. It also re
 
 The app keeps the original single workspace and one current batch per student. A transfer changes the student's current feed. It does not duplicate their account. Membership continues to list locked services. The Products menu uses server-provided purchases.
 
+Migration `011_campus.sql` adds the admin profile, invitation fields and sent records, shared email balance, post likes and cached AI feedback. Run the normal database command before using this build. Applying the migrations again preserves the balance. No student import or database reset is required.
+
+## Configure email
+
+Set `BASE_URL` to the public HTTPS origin of this deployment. Use a separate development origin only for local testing. Set the following variables in the server environment, without the Vite prefix. Only the selected mail provider needs to be configured. The dashboard still supports direct batch transfers without email.
+
+### Job Ready sender
+
+1. Verify the sending domain in Resend. Set `MAIL_FROM` to a plain mailbox on this domain and `RESEND_API_KEY` to a sending key. Use the provider's DNS records for SPF and DKIM and configure a suitable DMARC policy.
+2. In Profile, save your details and select Job Ready. Select Email credits next to Total credit to open onboarding. The workspace has a one-time balance of 100 emails shared by its admins. This is an app allowance. The provider's own charges and limits still apply.
+3. Test with a mailbox you control. One credit is spent when the provider accepts an invitation. Rejected requests preserve the previous link and balance. Repeated submissions with the same successful request ID are counted once. Sent means accepted by the provider. Check its logs for bounces. Inbox placement cannot be guaranteed.
+4. Once the balance is exhausted, use a connected Gmail account. There is no automatic paid top-up.
+
+### Admin Gmail
+
+1. Enable Gmail API for your Google Cloud project. Configure the existing web OAuth client and add a second authorized redirect URI using the same public origin followed by `/api/admin/gmail/callback`. Keep the existing sign-in redirect. Allow the `openid`, `email` and `https://www.googleapis.com/auth/gmail.send` scopes on the consent screen. Complete Google's consent and verification requirements for your deployment.
+2. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Generate a random secret once with `openssl rand -base64 32` and store it as `MAIL_TOKEN_KEY` in the deployment secret manager. Use the same key across server instances and restarts. Losing it requires reconnecting Gmail.
+3. Save the admin details in Profile first. Choose Connect Gmail and grant permission using the desired mailbox. The verified Google account is the sender. Editing the profile contact address never changes the login or grants mailbox access.
+4. Own-Gmail invitations leave the shared balance unchanged. Disconnect Gmail removes the stored connection from Job Ready. Google account access can also be revoked in the Google account's third-party connections.
+5. Use Profile → Sign out to end the admin session. Each admin manages their own sender connection.
+
+Provider references include [Resend email sending](https://resend.com/docs/api-reference/emails/send-email), [Gmail sending](https://developers.google.com/workspace/gmail/api/guides/sending), [Google OAuth web server flow](https://developers.google.com/identity/protocols/oauth2/web-server) and [Gmail sender guidelines](https://support.google.com/mail/answer/81126).
+
+## Student pricing and analysis
+
+The shared catalog in `data/plans.js` controls both the student screens and server quotas. Open Plans & payments from the sidebar or Profile → Plan and usage.
+
+| Monthly plan | Resume generations | Access |
+| --- | ---: | --- |
+| Resume Starter · ₹150 | 3 | ATS feedback, role gaps and resume guidance |
+| Career Builder · ₹300 | 10 | Targeted practice, weekly progress and batch hiring trends. Job Ready posts and applications are disabled on this plan. |
+| JobReady Pro · ₹400 | 20 | Up to 25 applications, 25 AI mock interviews, AI coaching, test reports, study and program guidance |
+
+Existing free and Starter batch permissions are preserved. The existing monthly counters carry across plan changes during a calendar month. Test checkout using a Razorpay test account before going live.
+
+In Mock practice → Analysis, the chart compares the same track and role. AI feedback uses actual results and is cached until a different attempt or role is reviewed. An AI service outage leaves the underlying scores and missed topics visible. Weekly summaries use the last seven days. Skill and role counts use the last 30 days of batch openings. They do not include employer details or application links.
+
 ## Check the main flows
 
 - Open Products → Job Ready. Choose View students, Onboarding link or Post a job. The job form, edit and delete controls stay inside the current dashboard. The old job and poster URLs now open the matching tool here. Paid onboarding opens the payment link form, QR preview and payment records inside this same admin dashboard. Access and audit history also use this navigation.
-- Create a batch, then choose Learners → Add student or Users → Add student / invite. Select an existing student or enter an email. Choose Copy link or Open email draft and send the message in the email app. No automatic outbound email service is configured.
+- Create a batch. In Onboarding link, choose the batch and enter the student's name, email, phone, college and stream. Send to email creates and sends the invitation. The student joins after opening the link and signing in with the same email. For a registered student, use Assign to batch and confirm inside the dashboard. Claimed details appear in the student record and admin CSV export.
 - Invite links expire in seven days, work once and require the invited email. Issuing a new link for the same email invalidates the old one. Only the hash is stored. Create another link if the original is lost. Manual reassignment cancels outstanding links.
-- Post a job with a company application URL. Sign in as students in two different batches. Only the target batch should see the role. Apply now opens the employer form. Mark as applied updates the tracker after the student submits that form. The optional external jobs tab needs the existing Adzuna configuration.
-- Choose Post an update. Set the headline, text and colour. Check both student home feeds after refresh. Student analytics and revenue reports remain in Analytics.
+- Post a job with a company application URL. Sign in as students in two different batches. Only the target batch should see the role. Apply now opens the employer form. Mark as applied updates the tracker after the student submits that form. The Jobs page only shows batch openings.
+- Go to Post a job → Post an update. Students can like or unlike each update. Verify the count after refresh. Set the headline, text and colour. Check both student home feeds after refresh. Student analytics and revenue reports remain in Analytics.
 - Under Settings, a super admin can add an admin by Google email and confirm Make super admin for an active admin. The promoted user must sign in again with Google. The new super admin is protected from removal by the existing UI.
 - For a new student, upload a PDF up to 2 MB and 3 pages. Check the estimated ATS score, select two or three roles, then visit Home and Overview. The first role drives the skills review. A manual details form is also available.
 - ATS score shows the structured resume rebuilt from parsed data. The original PDF layout is not retained. Regeneration uses the existing plan quota and the configured AI provider. Use Resume editor to supply missing phone, city, education, target role or project data. Check generated content before exporting. The previous version shortcut lasts until you leave that screen. Use Refresh skills review after changing a resume.
@@ -48,6 +87,6 @@ The app keeps the original single workspace and one current batch per student. A
 
 ## Verification
 
-The three automated test files use isolated PGlite databases, a memory router and a JavaScript test harness. They cover migrations, invitations, transfers, jobs, notifications, role checks, profile edits, resume import, ATS scoring and regeneration. The HTTP test uses a synthetic PDF and simulated model responses. The working copy passed 16 tests, including empty data, payment handling, scoring and navigation. All 72 frontend source files transformed, all CSS parsed and 42 React server-render checks passed. Full Vite production build and interactive browser verification remain pending because the uploaded modules were built for macOS and the test host lacks the Linux Rollup package and browser runtime. Live OAuth, AI, payments and external job feeds were not exercised.
+All 25 automated tests passed in isolated databases and test harnesses, including email credit accounting, mock Google consent, invitation redemption, likes, role checks, paid plan limits, job eligibility, AI feedback and navigation. The source check transformed 75 frontend modules and parsed the CSS. A separate local React server-render check passed 52 screen assertions. Production build and interactive browser checks remain pending because this host lacks the Linux Rollup binary and a browser runtime. No live OAuth, email, AI or payment requests were made during testing.
 
 The interface uses the existing Lucide package, the project's animated orb, bundled fonts and original vector artwork. No paid icon assets or credentials are bundled.

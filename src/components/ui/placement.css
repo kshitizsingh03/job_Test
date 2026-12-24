@@ -41,3 +41,17 @@
 .jr .pay-badge[data-state=paid]{background:#22996618;color:var(--blk-success)}
 .jr .pay-filters{display:grid;grid-template-columns:2fr 1fr 1fr auto;align-items:center;gap:12px;margin:20px 0}
 @media(max-width:1060px){.jr .pay-layout{grid-template-columns:minmax(0,1fr)}.jr .pay-filters{grid-template-columns:1fr 1fr}}
+
+.jr .tools .jr-mail-credit{padding:6px 9px;border:1px solid var(--bjork-border);border-radius:10px;background:var(--bjork-panel);cursor:pointer}
+.jr .tools .jr-mail-credit:hover{border-color:var(--bjork-accent)}
+.jr .sender-grid button.panel{display:grid;gap:7px;padding:18px;text-align:left;overflow-wrap:anywhere}
+.jr .sender-grid span{display:flex;align-items:center;gap:8px;font-weight:600}
+.jr .sender-grid button[aria-pressed=true] span{color:var(--blk-accent-ink)}
+.jr .invite-grid{gap:30px}
+.jr .invite-grid form{min-width:0;display:grid;gap:10px}
+.jr .invite-grid fieldset{border:0;padding:0;margin:0;min-width:0}
+.jr .invite-grid .link{justify-self:start}
+.jr .invite-grid .btn{margin-top:4px}
+.jr .invite-grid .btn:disabled,.jr .sender-grid button:disabled{opacity:.64}
+@media(max-width:1120px){.jr .tools .jr-mail-credit span{display:none}}
+@media(max-width:480px){.jr .tools .jr-mail-credit{padding:5px 6px}}

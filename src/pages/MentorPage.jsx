@@ -123,7 +123,7 @@ export default function MentorPage() {
               <span>AI Job-Ready Assistant is part of JobReady Pro (₹400/month)</span>
             </div>
             <p className="text-[11px] text-white/80">
-              Upgrade to ₹400/month for 1-on-1 AI coaching, unlimited resumes, test-based study guide, and 25 job &amp; internship applications.
+              Upgrade to ₹400/month for 1-on-1 AI coaching, 20 resumes per month, test-based study guide, and 25 job &amp; internship applications.
             </p>
           </div>
           <button

@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   House,
+  CircleUserRound, Mail as MailCredit,
   Package,
   Crown,
   BookOpen,
@@ -65,6 +66,7 @@ import { Assistant, Catalogue, ReportSuite, ServiceInfo, ServiceMenu } from "./f
 import "./dashboard.css";
 import {useSteps} from '../../useSteps.js';
 import AdminOnboardingPage from '../../pages/admin/AdminOnboardingPage.jsx';
+import AdminProfile,{useMailProfile} from '../../pages/admin/AdminProfile.jsx';
 import AdminSettingsPage from '../../pages/admin/AdminSettingsPage.jsx';
 import { PlacementDesk, TeamAccess } from './PlacementDesk.jsx';
 
@@ -75,6 +77,7 @@ const pages = [
   ["Learners", BookOpen],
   ["Users", Users],
   ["Analytics", ChartNoAxesCombined],
+  ["Profile",CircleUserRound],
   ["Settings", Settings],
 ] as const;
 export type Page = (typeof pages)[number][0];
@@ -347,7 +350,7 @@ function Workspace({
   const [data, setData] = useState(initial);
   const {location, params, change, visit, close, back}=useSteps();
   const routes:Record<Page,string>={Home:'/admin',Products:'/admin/products',Membership:'/admin/membership',
-    Learners:'/admin/learners',Users:'/admin/students',Analytics:'/admin/analytics',Settings:'/admin/settings'};
+    Learners:'/admin/learners',Users:'/admin/students',Analytics:'/admin/analytics',Profile:'/admin/profile',Settings:'/admin/settings'};
   const tools:Record<string,string>={desk:'/admin/job-ready',jobs:'/admin/jobs',posts:'/admin/announcements',
     invite:'/admin/invite',paid:'/admin/onboarding'};
   const path=location.pathname.replace(/\/$/,'');
@@ -411,7 +414,8 @@ function Workspace({
   const [offset, setOffset] = useState(0);
   const student=data.students.find(s=>s.id===params.get('student'))||null;
   const setStudent=(s:Student|null)=>s?change({student:s.id},false,'student'):close('student');
-  const name = displayName(data.user);
+  const mail=useMailProfile();
+  const name = mail.profile?.name||displayName(data.user);
   const initials = name
     .split(/\s+/)
     .slice(0, 2)
@@ -692,6 +696,7 @@ function Workspace({
         "Student ID",
         "Name",
         "Email",
+        "Phone","College","Stream",
         "Batch",
         "Signed up",
         "Enrolled",
@@ -701,6 +706,7 @@ function Workspace({
         s.id,
         s.name,
         s.email,
+        s.onboarding?.phone,s.onboarding?.college,s.onboarding?.stream,
         data.batches.find((b) => b.id === s.batchId)?.name,
         s.signedUp,
         s.enrolled,
@@ -753,6 +759,7 @@ function Workspace({
     Learners: "Learners",
     Users: "Users",
     Analytics: trends ? "Advanced Analytics" : "Analytics Suite",
+    Profile: "Profile",
     Settings: "Settings",
   };
   const subtitles: Record<Page, string> = {
@@ -771,6 +778,7 @@ function Workspace({
     Analytics: trends
       ? "Compare learning activity and acquisition over time."
       : "Track enrollments, batches, and student activity across your platform.",
+    Profile: "Manage your details and the email address used for student invitations.",
     Settings: "Your account and dashboard preferences.",
   };
   const nav = (drawer = false) => {
@@ -999,6 +1007,14 @@ function Workspace({
               <span>Total credit</span>
               <b>{rupees(data.creditPaise)}</b>
             </div>
+            {hasJob&&<button className="balance row jr-mail-credit" title="Email credits · Invite a student"
+              aria-label={'Email credits '+(mail.profile?.credits??'')+'. Send onboarding email'}
+              onClick={()=>{
+                if(tool!=='invite')openTool('invite',batch);
+                else {const node=document.getElementById('send-invitation');node?.focus();node?.scrollIntoView({block:'center'})}
+              }}>
+              <MailCredit size={15}/><span>Email credits</span><b>{mail.profile?.credits??'—'}</b>
+            </button>}
             {hasJob && (
               <div
                 className={
@@ -1256,7 +1272,7 @@ function Workspace({
           )}
           {tool==="paid" && hasJob && <AdminOnboardingPage/>}
           {page === "Products" && jobOpen && tool!=="paid" && hasJob && (
-            <PlacementDesk data={data} tool={tool} setTool={setTool} initialBatch={batch}
+            <PlacementDesk mail={mail} openProfile={()=>go("Profile")} data={data} tool={tool} setTool={setTool} initialBatch={batch}
               createBatch={()=>launch("add")} students={()=>go("Users",batch)}
               move={async (id:string,target:string)=>{
                 if (!source.updateStudentBatch) throw new Error("Batch assignments are unavailable.");
@@ -1381,6 +1397,7 @@ function Workspace({
             </>
           )}
 
+          {page==="Profile"&&<AdminProfile mail={mail} onSignOut={onSignOut} invite={hasJob?()=>openTool('invite'):null}/>}
           {audit && <AdminSettingsPage/>}
           {page === "Settings" && !audit && (
             <div className="pair">
@@ -1512,6 +1529,9 @@ function Workspace({
               "Last active",
               student.lastActive ? dateLabel(student.lastActive, true) : "—",
             ],
+            ...(student.onboarding?.phone?[["Phone",student.onboarding.phone]]:[]),
+            ...(student.onboarding?.college?[["College",student.onboarding.college]]:[]),
+            ...(student.onboarding?.stream?[["Stream",student.onboarding.stream]]:[]),
             ...(student.careerAim ? [["Career aim", student.careerAim]] : []),
             ...(typeof student.atsScore === "number"
               ? [["ATS score", `${student.atsScore}/100`]]

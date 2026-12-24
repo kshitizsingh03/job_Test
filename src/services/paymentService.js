@@ -5,65 +5,7 @@ import { apiFetch } from './apiClient.js';
  * Aligned with server/lib/plans.js (INR 150 / 300 / 400 per month).
  */
 
-export const SUBSCRIPTION_PLANS = [
-  {
-    id: 'starter_150',
-    name: 'Resume Starter',
-    priceInr: 150,
-    periodLabel: 'month',
-    tagline: 'Build your resume with ATS feedback & dream-role weak points',
-    badge: 'Starter',
-    bestValue: false,
-    resumeMonthlyLimit: 5,
-    jobApplyMonthlyLimit: 5,
-    mockInterviewMonthlyLimit: 0,
-    features: [
-      'Create up to 5 resumes per month with AI optimization',
-      'Get an ATS score estimate & tips to improve it',
-      'See weak points for your target role',
-      'Learn how to write a stronger resume',
-    ],
-  },
-  {
-    id: 'growth_300',
-    name: 'Career Builder',
-    priceInr: 300,
-    periodLabel: 'month',
-    tagline: 'Practice weak points, weekly progress report & role updates',
-    badge: 'Popular',
-    bestValue: false,
-    resumeMonthlyLimit: 10,
-    jobApplyMonthlyLimit: 10,
-    mockInterviewMonthlyLimit: 0,
-    features: [
-      'Create up to 10 resumes per month with AI optimization',
-      'Practice the skills you need to improve',
-      'Get a weekly progress report & 4-week tracker',
-      'Access the JobReady platform',
-      'Get updates on in-demand skills and job roles',
-    ],
-  },
-  {
-    id: 'pro_400',
-    name: 'JobReady Pro',
-    priceInr: 400,
-    periodLabel: 'month',
-    tagline: 'Unlimited resumes, study guide, 25 jobs and AI mock interviews',
-    badge: 'Best Value',
-    bestValue: true,
-    resumeMonthlyLimit: null,
-    jobApplyMonthlyLimit: 25,
-    mockInterviewMonthlyLimit: 25,
-    features: [
-      'Create unlimited resumes & JD-tailored versions',
-      'AI Mock Interviews inside Practice Arena (Tech, HR & Resume)',
-      'Get weekly reports based on your test results + study guide',
-      'Apply to up to 25 jobs & internships per month',
-      'Get program recommendations suited to your goals',
-      'Get updates on in-demand skills and job roles',
-    ],
-  },
-];
+export { PAID_PLAN_LIST as SUBSCRIPTION_PLANS } from '../../data/plans.js';
 
 export const RAZORPAY_CONFIG = {
   currency: 'INR',

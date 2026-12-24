@@ -1,3 +1,4 @@
+import {useConfirm} from './ConfirmAction.jsx';
 import {useSteps} from '../../useSteps.js';
 import React, { useEffect, useState } from 'react';
 import { ArrowUpRight, BriefcaseBusiness, Copy, Link2, Mail, Megaphone, PencilLine, Plus, ShieldCheck, Trash2, UsersRound } from 'lucide-react';
@@ -32,7 +33,7 @@ function useList(path) {
   return [list,load,error && <p role="alert">{error} <button className="link" onClick={load}>Retry</button></p>];
 }
 
-export function PlacementDesk({data, initialBatch, createBatch, students, paid, move, tool, setTool}) {
+export function PlacementDesk({mail,openProfile,data, initialBatch, createBatch, students, paid, move, tool, setTool}) {
   const batches = data.batches.filter(b=>b.name.toLowerCase()!=='unassigned');
   const {params,change}=useSteps();
   const choice=params.get('batch')||initialBatch;
@@ -40,10 +41,10 @@ export function PlacementDesk({data, initialBatch, createBatch, students, paid, 
   const batch = batches.find(b=>b.id===choice);
   const selector = <label>Batch<select required value={batch?.id || ''} name="batch" onChange={e=>select(e.target.value)}>
     <option value="">Choose a batch</option>
-    {batches.map(b=><option value={b.id} key={b.id}>{b.name} · {data.students.filter(s=>s.batchId===b.id).length} students</option>)}
+    {batches.map(b=><option value={b.id} key={b.id}>{b.name} · {data.students.filter(s=>s.batchId===b.id).length} enrolled</option>)}
   </select></label>;
   const cards = [
-    [UsersRound,'View students',data.students.length+' students · '+batches.length+' batches','students'],
+    [UsersRound,'View students',data.students.length+' student'+(data.students.length===1?'':'s')+' · '+batches.length+' batch'+(batches.length===1?'':'es'),'students'],
     [Link2,'Onboarding link','Invite one student or move an existing student','invite'],
     [BriefcaseBusiness,'Post a job','Choose the batch for each opening','jobs']
   ];
@@ -55,69 +56,94 @@ export function PlacementDesk({data, initialBatch, createBatch, students, paid, 
       </button>)}</div>
     <div className="desk-bar">
       <button className="btn" onClick={createBatch}><Plus/>Create batch</button>
-      <button className="btn" aria-pressed={tool==='posts'} onClick={()=>setTool('posts')}><Megaphone/>Post an update</button>
+      {(tool==='jobs'||tool==='posts')&&<>
+        <button className="btn" aria-pressed={tool==='jobs'} onClick={()=>setTool('jobs')}><BriefcaseBusiness/>Job openings</button>
+        <button className="btn" aria-pressed={tool==='posts'} onClick={()=>setTool('posts')}><Megaphone/>Post an update</button>
+      </>}
       <button className="link" onClick={paid}>Paid onboarding</button>
     </div>
-    {tool==='invite' && <Invites {...{batch,selector,data,move}}/>}
+    {tool==='invite' && <Invites {...{batch,selector,data,move,mail,openProfile}}/>}
     {(tool==='jobs'||tool==='posts') && <Publisher key={tool} jobs={tool==='jobs'} {...{selector,batch,batches,select}}/>}
   </div>;
 }
 
-function Invites({batch,selector,data,move}) {
-  const [list,load,problem] = useList('invites');
-  const [run,busy,feedback] = useAction();
-  const [issued,setIssued] = useState();
-  const [id,choose] = useState('');
-  const student = data.students.find(s=>s.id===id && s.batchId!==batch?.id);
-  async function issue(email) {
-    const {token,id} = await request('invites',{email,batch:batch.id});
-    setIssued({email,id,url:location.origin+'/#join='+token,batch:batch.name});
+function Invites({batch,selector,data,move,mail,openProfile}){
+  const [list,load,problem]=useList('invites');
+  const [run,busy,feedback]=useAction();
+  const [id,choose]=useState('');
+  const [attempt,setAttempt]=useState(null);
+  const ask=useConfirm();
+  const student=data.students.find(s=>s.id===id&&s.batchId!==batch?.id);
+  const p=mail?.profile;
+  const own=p?.sender==='gmail';
+  const available=own?p?.gmail&&p.gmailReady:p?.platformReady&&p.credits>0;
+  const rows=list.filter(i=>!batch||i.batch_id===batch.id);
+  async function issue(form){
+    const body={...values(form),batch:batch.id};
+    const signature=JSON.stringify(body);
+    const requestId=attempt?.signature===signature?attempt.requestId:crypto.randomUUID();
+    setAttempt({signature,requestId});
+    const sent=await request('invites',{...body,requestId});
+    mail.setProfile({...p,credits:sent.credits});
+    setAttempt(null);
+    form.reset();
     await load();
-    return 'Link created. Share it with the student below.';
+    return 'Invitation sent to '+body.email+'. They join '+batch.name+' after signing in with that address.';
   }
   return <>
     <section className="panel">
-      <h2>Add a student</h2><small>Choose a batch first. New links replace any pending invitation for this email.</small>
+      <h2 id="send-invitation" tabIndex={-1}>Add a student</h2>
+      <small>Choose a batch. Each invitation is valid for seven days and replaces any previous link for that address.</small>
       {selector}
-      <div className="desk-grid">
-        <form onSubmit={e=>{e.preventDefault(); const {email}=values(e.currentTarget); run(()=>issue(email.trim()))}}>
-          <label>Student email<input type="email" name="email" placeholder="student@college.edu" required/></label>
-          <button className="btn primary" disabled={busy||!batch}><Link2/>Create link</button>
+      <div className="desk-grid invite-grid">
+        <form onSubmit={e=>{e.preventDefault();const form=e.currentTarget;run(()=>issue(form))}}>
+          <h2>New student</h2>
+          <fieldset disabled={busy}>
+            <label>Full name<input name="name" maxLength={100} required autoComplete="off" placeholder="Student name"/></label>
+            <label>Email address<input type="email" name="email" required autoComplete="off" placeholder="student@college.edu"/></label>
+            <label>Phone number<input type="tel" name="phone" maxLength={22} required placeholder="+91" autoComplete="off"/></label>
+            <label>College<input name="college" maxLength={150} required placeholder="College or university"/></label>
+            <label>Stream<input name="stream" maxLength={110} required placeholder="Degree or specialisation"/></label>
+          </fieldset>
+          <button className="btn primary" disabled={busy||!batch||!available}><Mail/>Send to email</button>
+          {p&&<small>From {own?p.gmail:'Job Ready'} · {own?'No credits used':p.credits+' of 100 credits left'}</small>}
+          {!available&&<small>{mail?.error||(!p?'Checking your sender…':!own&&!p.credits?'No free emails left. Connect Gmail to continue.':'Finish sender setup before sending.')}</small>}
+          <button className="link" type="button" onClick={openProfile}>Manage sender <ArrowUpRight size={14}/></button>
         </form>
-        <form onSubmit={e=>{e.preventDefault(); if (confirm('Move '+student.email+' to '+batch.name+'?')) run(async()=>{
-          await move(id,batch.id); choose(''); return 'Student added to '+batch.name;
-        })}}>
-          <label>Existing student<select disabled={!batch} value={student?.id||''} onChange={e=>choose(e.target.value)} required>
+        <form onSubmit={async e=>{
+          e.preventDefault();
+          if(!student||!batch)return;
+          if(await ask('Move '+student.name+' ('+student.email+') to '+batch.name+'? This changes the openings they can see.','Assign to batch'))
+            run(async()=>{await move(id,batch.id);choose('');await load();return 'Student added to '+batch.name+'.'});
+        }}>
+          <h2>Existing student</h2>
+          <label>Student<select disabled={busy||!batch} value={student?.id||''} onChange={e=>choose(e.target.value)} required>
             <option value="">Choose a student</option>
             {data.students.filter(s=>s.batchId!==batch?.id).map(s=><option key={s.id} value={s.id}>{s.name} · {s.email}</option>)}
           </select></label>
           <button disabled={busy||!student||!batch} className="btn">Assign to batch</button>
+          <small>Move a registered student directly without using an email credit.</small>
         </form>
       </div>
       {feedback}
-      {issued && <div className="desk-share">
-        <b>{issued.email} · {issued.batch}</b>
-        <small>One use · Valid for 7 days · The student must sign in with this email.</small>
-        <input readOnly aria-label="Invitation link" value={issued.url} onFocus={e=>e.target.select()}/>
-        <div className="desk-bar">
-          <button className="btn" onClick={()=>run(async()=>{await navigator.clipboard.writeText(issued.url);return 'Link copied.'})}><Copy/>Copy link</button>
-          <a className="btn" href={'mailto:'+encodeURIComponent(issued.email)+'?subject='+encodeURIComponent('Join '+issued.batch+' on Job Ready')+'&body='+encodeURIComponent('Open this link and sign in with '+issued.email+' within 7 days to join '+issued.batch+'.\n\n'+issued.url)}><Mail/>Open email draft</a>
-        </div>
-      </div>}
     </section>
-    <section className="panel"><h2>Recent invitations</h2>{problem}
-      {list.filter(i=>!batch||i.batch_id===batch.id).map(i=><div className="desk-item" key={i.id}>
-        <span>{i.email}<small>{i.name}</small></span><span>{i.status}</span>
-        {i.status==='Pending' && <button className="link" disabled={busy} onClick={()=>run(async()=>{
-          await request('invites/revoke',{id:i.id});if(i.id===issued?.id)setIssued(null);await load();return 'Link revoked.';
-        })}>Revoke</button>}
+    <section className="panel"><h2>Recent invitations </h2>{problem}
+      {rows.map(i=><div className="desk-item" key={i.id}>
+        <span><b>{i.student_name||i.email}</b><small>{[i.student_name&&i.email,i.phone].filter(Boolean).join(' · ')}</small>
+          <small>{[i.name,i.college,i.stream].filter(Boolean).join(' · ')}</small></span>
+        <span>{i.sent&&i.status==='Pending'?'Sent · Awaiting student':i.status}</span>
+        {i.status==='Pending'&&<button className="link" disabled={busy} onClick={async()=>{
+          if(await ask('The link sent to '+i.email+' will stop working.','Revoke invitation',true))
+            run(async()=>{await request('invites/revoke',{id:i.id});await load();return 'Link revoked.'});
+        }}>Revoke</button>}
       </div>)}
-      {!list.length && <small>No invitations yet.</small>}
+      {!rows.length&&!problem&&<small>No invitations yet.</small>}
     </section>
   </>;
 }
 
 function Publisher({jobs,selector,batch,batches}) {
+  const ask=useConfirm();
   const path=jobs?'jobs':'posters';
   const [rows,load,problem]=useList(path);
   const [run,busy,feedback]=useAction();
@@ -183,7 +209,7 @@ function Publisher({jobs,selector,batch,batches}) {
       {visible.map(r=><div className="desk-item" key={r.id}>
         <span><b>{r.title||r.headline}</b><small>{jobs?r.company+' · '+(batches.find(b=>b.id===r.batch)?.name||'Unknown batch'):'All batches'} · {new Date(r.createdAt).toLocaleDateString('en-IN')}</small></span>
         <button className="btn" disabled={busy} onClick={()=>change(r)}><PencilLine/>Edit</button>
-        <button className="btn" disabled={busy} aria-label={'Delete '+(r.title||r.headline)} onClick={()=>{if(confirm('Remove this listing permanently?'))run(async()=>{
+        <button className="btn" disabled={busy} aria-label={'Delete '+(r.title||r.headline)} onClick={async()=>{if(await ask('Remove this listing permanently?','Delete post',true))run(async()=>{
           await request(path+'/'+r.id,null,'DELETE');if(editing?.id===r.id)change();await load();return 'Removed.';
         })}}><Trash2/></button>
       </div>)}
@@ -192,34 +218,24 @@ function Publisher({jobs,selector,batch,batches}) {
 }
 
 export function TeamAccess() {
+  const ask=useConfirm();
   const [list,load,problem]=useList('admins');
   const [run,busy,feedback]=useAction();
   return <div className="desk"><section className="panel">
     <h2>Admin permissions</h2><small>Super admins can manage access for everyone. New admins sign in with Google.</small>
-    <form onSubmit={e=>{e.preventDefault();const form=e.currentTarget;const {email}=values(form);
-      if (confirm('Give '+email+' administrator access?'))run(async()=>{await request('admins',{email});form.reset();await load();return 'Admin added.'})}}>
+    <form onSubmit={async e=>{e.preventDefault();const form=e.currentTarget;const {email}=values(form);
+      if (await ask('Give '+email+' administrator access?','Add admin'))run(async()=>{await request('admins',{email});form.reset();await load();return 'Admin added.'})}}>
       <label>Google account<input type="email" name="email" required placeholder="admin@college.edu"/></label>
       <button disabled={busy} className="btn">Add admin</button>
     </form>
     {problem}{feedback}
     {list.filter(a=>a.active).map(a=><div key={a.id} className="desk-item">
       <span>{a.email}<small>{a.role==='super_admin'?'Super admin':'Admin'}</small></span>
-      {a.role==='admin' ? (
-        <div className="desk-bar">
-          <button className="btn" disabled={busy} onClick={()=>{
-            if(confirm('Give '+a.email+' full super admin access? This account will be signed out and protected from removal.'))run(async()=>{
-              await request('promote',{id:a.id});await load();return 'Super admin access granted.';
-            });
-          }}><ShieldCheck/>Make super admin</button>
-          <button className="btn" disabled={busy} aria-label={'Remove '+a.email} onClick={()=>{
-            if(confirm('Remove admin access for '+a.email+'?'))run(async()=>{
-              await request('admins/'+encodeURIComponent(a.id),null,'DELETE');await load();return 'Admin access removed.';
-            });
-          }}><Trash2/>Remove</button>
-        </div>
-      ) : (
-        <small>Protected</small>
-      )}
+      {a.role==='admin' && <button className="btn" disabled={busy} onClick={async()=>{
+        if(await ask('Give '+a.email+' full super admin access? This account will be signed out and protected from removal.','Make super admin'))run(async()=>{
+          await request('promote',{id:a.id});await load();return 'Super admin access granted.';
+        });
+      }}><ShieldCheck/>Make super admin</button>}
     </div>)}
   </section></div>;
 }

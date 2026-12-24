@@ -29,10 +29,10 @@ export async function savePractice(userId,{id,track,answers={},outputs={},second
 }
 
 export async function getPracticeHistory(userId){
-  return queryAll(`SELECT id,track,score,completed_at AS date,duration_seconds AS seconds,review,NULL::text AS role
+  return queryAll(`SELECT id,track,score,completed_at AS date,duration_seconds AS seconds,review,NULL::text AS role,NULL::jsonb AS weak_topics
     FROM practice_runs WHERE user_id=$1 UNION ALL
-    SELECT id,'quick',score,created_at,NULL,NULL,role_label FROM test_attempts WHERE user_id=$1 UNION ALL
-    SELECT id,'interview',overall_score,completed_at,duration_seconds,NULL,target_role
+    SELECT id,'quick',score,created_at,NULL,NULL,role_label,weak_topics_json FROM test_attempts WHERE user_id=$1 UNION ALL
+    SELECT id,'interview',overall_score,completed_at,duration_seconds,NULL,target_role,weak_topics_json
     FROM mock_interviews WHERE user_id=$1 AND status='completed' AND overall_score IS NOT NULL
-    ORDER BY date DESC`,[userId]);
+    ORDER BY date DESC,id DESC`,[userId]);
 }

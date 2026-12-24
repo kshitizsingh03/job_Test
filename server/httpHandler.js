@@ -1,5 +1,8 @@
+import {analysePractice} from './services/practiceAnalysis.js';
 import { savePractice } from './services/practiceService.js';
-import { inviteStudent, recentInvites, revokeInvite, claimInvite, promoteAdmin, editIdentity } from './services/placementService.js';
+import {getAdminProfile,saveAdminProfile,startGmail,completeGmail,disconnectGmail,sendInvitation} from './services/campusMail.js';
+import {setPosterLike} from './services/adminService.js';
+import { recentInvites, revokeInvite, claimInvite, promoteAdmin, editIdentity } from './services/placementService.js';
 import { buildDraftResumeForAts } from './services/studentService.js';
 import { loadServerEnv } from './env.js';
 import {
@@ -39,7 +42,6 @@ import {
 import {
   getStudentDashboardState,
   assertResumeQuotaAvailable,
-  consumeResumeQuota,
   saveStudentProfile,
   saveJobPreferences,
   analyzeResumeAndSuggest,
@@ -68,7 +70,6 @@ import {
 } from './services/mockInterviewService.js';
 import {
   listBatchJobsForStudent,
-  searchRealJobs,
   applyToJobForStudent,
 } from './services/jobsService.js';
 import {
@@ -694,29 +695,17 @@ export async function handleApiRequest(req, res, deps = {}) {
 
   if (req.method === 'POST' && url === '/api/resume/generate') {
     try {
-      const session = await getSessionFromRequest(req);
-      verifyCsrfIfSession(req,session);
+      const session = await requireAuth(req);
       const body = await readJsonBody(req);
       const intake = body.intake || body;
-      const userKey = session ? session.user.id : getClientUserKey(req, body.userId);
-
-      // Enforce role / paid / free limit BEFORE calling LLM; increment only on success
-      if (session) {
-        await assertResumeQuotaAvailable(session.user);
-      }
-
-      const result = await generateAndOptimizeResume(intake, userKey, {
-        bypassCache: Boolean(session && body.regenerate === true),
+      await assertResumeQuotaAvailable(session.user);
+      const result = await generateAndOptimizeResume(intake, session.user.id, {
+        bypassCache: body.regenerate === true,
       });
-      if (session) {
-        await saveStudentProfile(session.user.id, {
-          intake,
-          resume: result.resume,
-          atsReport: result.atsReport,
-          tokenDelta: result.meta?.tokenLog || null,
-        });
-        await consumeResumeQuota(session.user);
-      }
+      await saveStudentProfile(session.user.id, {
+        intake, resume:result.resume, atsReport:result.atsReport,
+        tokenDelta:result.meta?.tokenLog||null,
+      },session.user);
       sendJson(res, 200, { ok: true, ...result });
     } catch (err) {
       handleRouteError(res, err, 'Unexpected server error while generating resume.');
@@ -1009,6 +998,14 @@ export async function handleApiRequest(req, res, deps = {}) {
     return true;
   }
 
+  if (req.method==='POST' && url==='/api/student/posters/like') {
+    try{
+      assertSameOriginRequest(req);
+      const {user}=await requireRole(req,['student']);
+      sendJson(res,200,{ok:true,...await setPosterLike(user.id,await readJsonBody(req))});
+    }catch(e){handleRouteError(res,e)}
+    return true;
+  }
   if (req.method === 'GET' && url === '/api/posters') {
     try {
       const session = await requireAuth(req);
@@ -1040,6 +1037,16 @@ export async function handleApiRequest(req, res, deps = {}) {
     } catch (err) {
       handleRouteError(res, err);
     }
+    return true;
+  }
+
+  if(req.method==='POST' && url==='/api/student/practice/analysis'){
+    try{
+      assertSameOriginRequest(req);
+      const {user}=await requireRole(req,['student']);
+      const report=await analysePractice(user,deps.callLlm);
+      sendJson(res,200,{ok:true,...report});
+    }catch(err){handleRouteError(res,err)}
     return true;
   }
 
@@ -1151,14 +1158,7 @@ export async function handleApiRequest(req, res, deps = {}) {
   }
 
   if (req.method === 'POST' && url === '/api/jobs/search') {
-    try {
-      const session = await requireAuth(req);
-      const body = await readJsonBody(req);
-      const result = await searchRealJobs(session.user.id, body, deps.fetch);
-      sendJson(res, 200, result);
-    } catch (err) {
-      handleRouteError(res, err);
-    }
+    sendJson(res,410,{ok:false,error:'External search has been retired. See your batch openings.'});
     return true;
   }
 
@@ -1177,6 +1177,29 @@ export async function handleApiRequest(req, res, deps = {}) {
   // -------------------------------------------------------------------------
   // Admin Routes (Server-side role guard: admin OR super_admin)
   // -------------------------------------------------------------------------
+  if(req.method==='GET'&&url==='/api/admin/gmail/callback'){
+    try{
+      const session=await requireRole(req,['admin','super_admin']);
+      await completeGmail(session,parsedUrl.searchParams);
+      sendRedirect(res,'/admin/profile?mail=connected');
+    }catch{sendRedirect(res,'/admin/profile?mail=error')}
+    return true;
+  }
+  if((req.method==='GET'&&url==='/api/admin/profile')||
+     (req.method==='POST'&&['/api/admin/profile','/api/admin/gmail/connect','/api/admin/gmail/disconnect'].includes(url))){
+    try{
+      if(req.method==='POST')assertSameOriginRequest(req);
+      const session=await requireRole(req,['admin','super_admin']);
+      const {user}=session;
+      if(url.endsWith('/connect'))sendJson(res,200,{ok:true,url:await startGmail(session)});
+      else {
+        const profile=req.method==='GET'?await getAdminProfile(user):url.endsWith('/disconnect')?
+          await disconnectGmail(user):await saveAdminProfile(user,await readJsonBody(req));
+        sendJson(res,200,{ok:true,profile});
+      }
+    }catch(e){handleRouteError(res,e)}
+    return true;
+  }
   if (req.method === 'POST' && ['/api/student/invites/claim','/api/student/identity',
       '/api/admin/promote','/api/admin/invites','/api/admin/invites/revoke'].includes(url)) {
     try {
@@ -1190,7 +1213,7 @@ export async function handleApiRequest(req, res, deps = {}) {
       if (url === '/api/student/invites/claim') result = await claimInvite(user,body.token);
       if (url === '/api/student/identity') await editIdentity(user,body);
       if (url === '/api/admin/promote') await promoteAdmin(user,body.id);
-      if (url === '/api/admin/invites') result = await inviteStudent(user,body);
+      if (url === '/api/admin/invites') result = await sendInvitation(user,body,deps.fetch);
       if (url === '/api/admin/invites/revoke') await revokeInvite(user,body.id);
       sendJson(res,200,{ok:true,...result});
     } catch (err) { handleRouteError(res,err); }
