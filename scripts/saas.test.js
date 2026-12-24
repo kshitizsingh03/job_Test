@@ -114,7 +114,14 @@ test('Owner HTTP gate and Google workspace journeys',async t=>{
   await send('owner/overview',h);
   await send('owner/action',{cookie:h.cookie},{action:'defaults',prices},403);
   await send('owner/action',{...h,origin:'https://wrong.invalid'},{action:'defaults',prices},403);
-  await send('admin/billing/settings',h,{action:'retail',prices},403);
+  assert.equal(data.user.canSetPricing,true);
+  assert.equal(password.data.user.canSetPricing,false);
+  await send('admin/billing/settings',password.headers,{action:'retail',prices},403);
+  await send('admin/billing/settings',h,{action:'retail',prices});
+  await send('owner/action',h,{action:'retail',slug:'main',prices},400);
+  const main=(await send('admin/dashboard',h)).data.commerce;
+  assert.deepEqual(main.retail,prices);
+  assert.equal(main.rates.pro_400,400);
   await send('owner/action',h,{action:'create',slug:'north',name:'College',email:'admin@test.invalid'});
   const campusHeaders={'x-campus':'north'};
   await send('admin/dashboard',{...campusHeaders,...h},null,401);
@@ -134,10 +141,28 @@ test('Owner HTTP gate and Google workspace journeys',async t=>{
   const dash=(await send('student/dashboard',sh)).data;
   assert.equal((dash.dashboard||dash).branding.plans.find(p=>p.id==='pro_400').priceInr,995);
   await send('admin/billing',sh,null,403);
+  await send('admin/billing/settings',sh,{action:'retail',prices},403);
+  await tenantAdminTest();
+  async function tenantAdminTest(){
+    await inCampus('north',()=>query("INSERT INTO users(id,email,name,role) VALUES($1,'staff@test.invalid','Staff','admin')",[newId()]));
+    const staff=await send('auth/google',campusHeaders,google('staff@test.invalid'));
+    const headers={...campusHeaders,...staff.headers};
+    assert.equal(staff.data.user.canSetPricing,true);
+    assert.equal(staff.data.user.canEditBranding,false);
+    const newPrices={...prices,pro_400:799};
+    await send('admin/billing/settings',headers,{action:'retail',prices:newPrices,slug:'main'});
+    await send('admin/billing/settings',headers,{action:'logo',logo:''},403);
+    await send('admin/billing/settings',headers,{action:'retail',prices:{...newPrices,pro_400:-1}},400);
+    const current=(await send('student/subscription',sh)).data;
+    assert.equal(current.plans.find(p=>p.id==='pro_400').priceInr,799);
+    assert.equal((await send('admin/dashboard',headers)).data.commerce.rates.pro_400,400);
+    assert.equal((await send('admin/dashboard',h)).data.commerce.retail.pro_400,995);
+  }
   await send('admin/onboardings/0/mark-paid',admin,{},410);
   await send('cron/billing',{},null,403);
   await send('cron/billing',{authorization:'Bearer '+process.env.CRON_SECRET});
   process.env.OWNER_ONLY='true';
+  await send('admin/billing/settings',h,{action:'retail',prices},403);
   await send('admin/dashboard',h,null,403);
   await send('owner/overview',h);
   await send('auth/logout',h,{});

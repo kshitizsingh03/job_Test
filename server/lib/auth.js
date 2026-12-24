@@ -1,4 +1,4 @@
-import {OWNER,newStudent} from '../services/platform.js';
+import {OWNER,newStudent,canSetPricing} from '../services/platform.js';
 import {campus} from '../db.js';
 const scoped=name=>campus()==='main'?name:name+'_'+campus();
 import crypto from 'node:crypto';
@@ -542,7 +542,8 @@ export async function requireRole(req, allowedRoles = []) {
 export function serializeUserForClient(user) {
   if (!user) return null;
   return {
-    canSetPricing: user.role==='super_admin'&&user.email!==OWNER,
+    canSetPricing: canSetPricing(user),
+    canEditBranding: user.role==='super_admin'&&!user.owner&&user.email!==OWNER,
     owner: Boolean(user.owner),
     ownerOnly: Boolean(user.ownerOnly),
     id: user.id,

@@ -29,7 +29,7 @@ export function Prices({rates,other,save,button,disabled=false}){
   const [run,busy,msg]=useTask();
   return <form className="co-stack" onSubmit={e=>{
     e.preventDefault();const p=values(e);
-    run(async()=>{await save(p);return 'New prices saved.'});
+    run(async()=>{await save(p);return other?null:'New prices saved.'});
   }}>
     <div className="co-grid">{plans.map(p=><label key={p.id}>{p.name}
       <input aria-label={p.name} required disabled={disabled||busy} type="number" min="1" max="10000000" name={p.id} defaultValue={rates[p.id]}/>
@@ -105,19 +105,25 @@ export function ClientSettings({data,refresh}){
   const {authUser}=useApp();
   const [run,busy,msg]=useTask();
   const b=data.commerce;
+  const [saved,setSaved]=useState(false);
   if(!b)return null;
-  const canEdit=authUser?.canSetPricing===true&&data.user.role==='super_admin';
+  const canEdit=authUser?.canSetPricing===true;
+  const canBrand=authUser?.canEditBranding===true;
   async function save(body){await post('admin/billing/settings',body);await refresh()}
   function upload(file){run(async()=>{await save({action:'logo',logo:file?await logo(file):''});return 'Student branding updated.'})}
   return <div className="commerce co-stack">
-    <section className="co-card co-stack">
+    <section className="co-card co-stack" onChange={()=>setSaved(false)}>
       <h2>Student pricing</h2><p>Set your monthly selling prices in INR. Only your wallet cost goes to Job Ready.</p>
-      <Prices key={JSON.stringify(b.retail)} rates={b.retail} other={b.rates} disabled={!canEdit} button="Save student prices" save={prices=>save({action:'retail',prices})}/>
-      {!canEdit&&<small>Only your institution’s super admin can change these prices.</small>}
+      <Prices key={JSON.stringify(b.retail)} rates={b.retail} other={b.rates} disabled={!canEdit} button="Save student prices" save={async prices=>{
+        await save({action:'retail',prices});
+        setSaved(true);
+      }}/>
+      {saved&&<small role="status">Student prices saved. Your wallet costs are unchanged.</small>}
+      {!canEdit&&<small>Use Google sign-in with your client admin account to edit prices.</small>}
     </section>
     <section className="co-card co-stack"><h2>Student branding</h2>
       <div className="co-line"><div>{b.logo?<StudentLogo branding={b}/>:<Building2/>}<p>Displayed on the student dashboard and welcome screen. Admin pages keep the Job Ready logo.</p></div>
-        {canEdit&&<div className="co-row"><label className="co-btn"><ImagePlus/>Upload logo<input hidden type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={e=>{if(e.target.files[0])upload(e.target.files[0]);e.target.value=''}}/></label>
+        {canBrand&&<div className="co-row"><label className="co-btn"><ImagePlus/>Upload logo<input hidden type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={e=>{if(e.target.files[0])upload(e.target.files[0]);e.target.value=''}}/></label>
         {b.logo&&<button className="co-btn quiet" disabled={busy} onClick={()=>upload(null)}>Remove</button>}</div>}</div>{msg}
       <small>Student sign-in</small><code>{typeof window!=='undefined'&&window.location?.origin}{b.slug==='main'?'':'/c/'+b.slug}/login</code>
     </section>

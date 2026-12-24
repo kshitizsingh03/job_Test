@@ -14,12 +14,25 @@ export default function UpgradePage({suggested,onClose}){
   const [busy,setBusy]=useState(false);
   const [error,fail]=useState('');
   const [receipt,complete]=useState(null);
-  const plans=subscription.plans||SUBSCRIPTION_PLANS;
+  const [currentPlans,setCurrentPlans]=useState(null);
+  const plans=currentPlans||subscription.plans||SUBSCRIPTION_PLANS;
   const selected=plans.find(p=>p.id===(params.get('plan')||suggested||planId))||plans[1];
   const customer=studentDashboard?.user;
   const fields=studentDashboard?.profile?.intake?.personal;
   useEffect(()=>{
-    if(!onClose)apiFetch('/api/student/subscription').then(r=>setOrders(r.orders||[])).catch(e=>fail(e.message));
+    let alive=true,sequence=0;
+    const refresh=async()=>{
+      const request=++sequence;
+      try{
+        const r=await apiFetch('/api/student/subscription');
+        if(!alive||request!==sequence)return;
+        if(r.plans?.length)setCurrentPlans(r.plans);
+        setOrders(r.orders||[]);
+      }catch(e){if(alive&&request===sequence)fail(e.message)}
+    };
+    refresh();
+    window.addEventListener('focus',refresh);
+    return ()=>{alive=false;window.removeEventListener('focus',refresh)};
   },[planId,!!onClose]);
   async function pay(){
     if(busy)return;

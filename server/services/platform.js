@@ -126,6 +126,14 @@ export async function admit(actor,b){
     return {studentId:user.id};
   });
 }
+// The platform owner may act as a client only in the main workspace via verified Google login.
+export function canSetPricing(actor){
+  if(!['admin','super_admin'].includes(actor?.role)||actor.ownerOnly)return false;
+  if(actor.owner||actor.email===OWNER){
+    return actor.owner===true&&actor.email===OWNER&&campus()==='main'&&process.env.OWNER_ONLY!=='true';
+  }
+  return true;
+}
 export async function settings(actor,b){
   return inTransaction(async()=>{
     const row=await client(true);
@@ -135,13 +143,14 @@ export async function settings(actor,b){
       check(result,'A request is already pending.',409);
       await post(row,'Recharge requested',0,actor.email,'₹'+b.amount);
     }else{
-      check(actor.role==='super_admin'&&!actor.owner&&actor.email!==OWNER,'Only a client super admin can edit these settings.',403);
       if(b.action==='logo'){
+        check(actor.role==='super_admin'&&!actor.owner&&actor.email!==OWNER,'Only a client super admin can edit branding.',403);
         check(typeof b.logo==='string'&&(!b.logo||(/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(b.logo)&&b.logo.length<190000)),'Choose a smaller logo.');
         await query('UPDATE jr_control.clients SET logo=$2 WHERE slug=$1',[campus(),b.logo]);
         await post(row,'Student logo updated',0,actor.email);
       }else{
         check(b.action==='retail','Unknown setting.');
+        check(canSetPricing(actor),'Sign in as a client admin to edit student prices.',403);
         const retail=prices(b.prices);
         await query('UPDATE jr_control.clients SET retail=$2 WHERE slug=$1',[campus(),retail]);
         await post(row,'Student prices updated',0,actor.email,Object.values(retail).join(' / '));

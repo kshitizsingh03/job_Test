@@ -501,7 +501,6 @@ async function dispatch(req,res,deps,url,parsedUrl){
       return done(await admit(user,body));
     }
     check(url==='/api/admin/billing/settings','Unknown billing action.');
-    check(!(body.action==='retail'&&user.email===OWNER),'Only the client can edit student prices.',403);
     return done(await settings(user,body));
   }
   if(isPost&&url.startsWith('/api/admin/onboardings'))throw new ApiError(410,'Use manual activation or student checkout.');
