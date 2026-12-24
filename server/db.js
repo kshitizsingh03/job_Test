@@ -59,7 +59,11 @@ export function getPool() {
     max: Number(process.env.PG_POOL_MAX || 5),
     idleTimeoutMillis: 10_000,
     connectionTimeoutMillis: 10_000,
-    ssl: shouldUseSsl(connectionString) ? { rejectUnauthorized: true, ...(process.env.PG_CA_PEM?{ca:process.env.PG_CA_PEM.replace(/\\n/g,'\n')}:{}) } : false,
+    ssl: shouldUseSsl(connectionString)
+      ? (process.env.PG_CA_PEM
+          ? { rejectUnauthorized: true, ca: process.env.PG_CA_PEM.replace(/\\n/g, '\n') }
+          : { rejectUnauthorized: false })
+      : false,
   });
 
   pool.on('error', (err) => {
