@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "db:migrate": "node scripts/migrate.js",
     "eval:ai": "node scripts/eval-ai.js",
-    "test": "node --test scripts/placement.test.js scripts/placement-api.test.js scripts/practice.test.js scripts/campus.test.js"
+    "test": "node --test scripts/placement.test.js scripts/placement-api.test.js scripts/practice.test.js scripts/campus.test.js scripts/insights.test.js"
   },
   "dependencies": {
     "@radix-ui/react-slot": "^1.5.3",

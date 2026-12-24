@@ -1,15 +1,16 @@
-import React,{useEffect,useRef,useState} from 'react';
-import {ArrowRight,Check,Flag,Play,Clock3,ChevronLeft} from 'lucide-react';
+import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {ArrowRight,Check,Flag,Play,Clock3,ChevronLeft,ChartNoAxesCombined} from 'lucide-react';
 import {useSteps} from '../../useSteps.js';
 import {apiFetch} from '../../services/apiClient.js';
 import {exerciseSet,passes} from '../../../data/practice.js';
+import {questionTimer} from './questionTimer.js';
 import {runSolution} from './runSolution.js';
 
 const clock=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 const display=v=>JSON.stringify(v)??'No output';
 const starter=q=>'function '+q.fn+'('+q.args+') {\n  // Write your solution here\n\n}';
 
-export function Result({result,title,done}){
+export function Result({result,title,done,analyse}){
   const questions=exerciseSet(result.track);
   return <div className="paper stack">
     <div className="split"><div><span className="eyebrow">Completed · {title}</span><h2>Session review</h2></div>
@@ -22,14 +23,19 @@ export function Result({result,title,done}){
       const choice=row.choice??row.selectedIndex;
       return <details key={q.id} className="review-item">
         <summary><b>{i+1}. {q.title?.replace(/^\d+\. /,'')||q.topic}</b>
-          <span data-ok={correct}>{row.total?row.passed+' / '+row.total+' cases':correct?'Correct':'Review'}</span></summary>
-        <p>{q.statement||q.question}</p>
+          <span data-ok={correct}>{row.total?row.passed+' / '+row.total+' cases':correct?'Correct':row.choice===null||row.selectedIndex===-1?'Skipped':'Incorrect'}</span></summary>
+        {row.timeMs>0&&<small>Time on question · {Math.max(.1,Math.round(row.timeMs/100)/10)} sec</small>}
+        {q.question||q.statement?<p>{q.statement||q.question}</p>:
+          <p>{choice!=null?'Selected option '+(choice+1):'No answer selected'}</p>}
         {q.options&&<><p>Your answer · {q.options[choice]||'Unanswered'}</p><b>Correct answer · {q.options[q.correctIndex]}</b><p>{q.explanation}</p></>}
         {q.fn&&q.inputs.map((input,n)=><p key={n}>{display(input)} → {display(q.expected[n])}</p>)}
       </details>
     })}
     {result.notes?.length>0&&<><h3>Interview notes</h3>{result.notes.map(note=><details className="review-item" key={note.id}><summary>{note.question}</summary><p>{note.text||'No response'}</p><p>{note.hint}</p></details>)}</>}
-    <button className="cta" onClick={done}>Attempt history <ArrowRight/></button>
+    <div className="flexline">
+      {analyse&&<button className="cta" onClick={analyse}><ChartNoAxesCombined/>View track analysis</button>}
+      <button className="soft" onClick={done}>Attempt history <ArrowRight/></button>
+    </div>
   </div>;
 }
 
@@ -48,6 +54,19 @@ export default function LiveCompanyTest({session,onComplete}){
   const locked=remaining===0;
   const saving=useRef(false);
   const current=useRef(draft);
+  const timer=useRef(null);
+  useLayoutEffect(()=>{
+    session.timeMs ??= {};
+    const clock=questionTimer(session.timeMs,seconds==null?Infinity:started+seconds*1000);
+    timer.current=clock;
+    const sync=()=>clock.visit(document.hidden||review||locked||saving.current?null:q.id);
+    sync();
+    document.addEventListener('visibilitychange',sync);
+    return ()=>{
+      clock.pause();
+      document.removeEventListener('visibilitychange',sync);
+    };
+  },[session,q.id,review,locked,started,seconds]);
   function patch(next){
     const value={...current.current,...next};
     current.current=value;
@@ -88,13 +107,15 @@ export default function LiveCompanyTest({session,onComplete}){
   }
   async function submit(){
     if(saving.current)return;
+    timer.current?.pause();
     saving.current=true;setBusy(true);fail('');
     const {answers,code,runs}=current.current;
     try{
-      const used=Math.min(seconds??2700,Math.floor((Date.now()-started)/1000));
+      const used=Math.max(0,Math.min(seconds??86400,Math.floor((Date.now()-started)/1000)));
+      const timeMs={...session.timeMs};
       let result;
       if(kind==='quick'){
-        const row=await apiFetch('/api/student/quick-test/submit',{method:'POST',body:JSON.stringify({roleKey:session.roleKey,answers})});
+        const row=await apiFetch('/api/student/quick-test/submit',{method:'POST',body:JSON.stringify({roleKey:session.roleKey,answers,seconds:used,timeMs})});
         result={...row,track:'quick',seconds:used};
       }else{
         const outputs={};
@@ -106,7 +127,7 @@ export default function LiveCompanyTest({session,onComplete}){
           }
         }
         const row=await apiFetch('/api/student/practice',{method:'POST',body:JSON.stringify({
-          id,track:kind,seconds:used,outputs,answers:Object.fromEntries(Object.entries(answers).filter(([,v])=>typeof v==='number'))
+          id,track:kind,seconds:used,timeMs,outputs,answers:Object.fromEntries(Object.entries(answers).filter(([,v])=>typeof v==='number'))
         })});
         result={...row.attempt,seconds:row.attempt.duration_seconds,switches:kind==='company'?switches:null,
           notes:questions.filter(item=>item.hint).map(item=>({...item,text:answers[item.id]}))};

@@ -1,8 +1,12 @@
-import React,{useState,useEffect,useRef} from 'react';
-import {ArrowRight,ChartNoAxesCombined,RefreshCw,Send,Target} from 'lucide-react';
+import React,{useState,useEffect,useRef,useMemo} from 'react';
+import {ArrowRight,ChartNoAxesCombined,RefreshCw,Send,ChevronDown} from 'lucide-react';
 import {AIOrbAvatar} from '../ui/ai-orb-avatar.tsx';
 import {apiFetch} from '../../services/apiClient.js';
 import {useApp} from '../../context/AppContext.jsx';
+
+import {testGroups,practiceInsights} from '../../../data/practiceInsights.js';
+import {ProgressCharts} from './ProgressCharts.jsx';
+import {useSteps} from '../../useSteps.js';
 
 const post=(path,body={})=>apiFetch('/api/student/'+path,{method:'POST',body:JSON.stringify(body)});
 function WeeklySummary({history,names}){
@@ -53,58 +57,79 @@ function CoachQuestion(){
   </form>;
 }
 
-export default function PracticeAnalysis({history,names,practice}){
-  const {entitlements}=useApp();
-  const [report,show]=useState(null);
+function PerformanceReview({history,selected,names,groups,choose,practice,requests}){
+  const [answer,show]=useState(null);
   const [error,fail]=useState('');
   const [round,retry]=useState(0);
-  const pending=useRef(null);
-  const key=history[0]?.id;
+  const metrics=useMemo(()=>practiceInsights(history,selected),[history,selected]);
+  const key=selected.id;
   useEffect(()=>{
-    if(!key)return;
     let mounted=true;
     fail('');show(null);
-    const request=key+'-'+round;
-    if(pending.current?.request!==request)
-      pending.current={request,result:post('practice/analysis')};
-    pending.current.result.then(r=>{if(mounted)show(r)}).catch(e=>{if(mounted)fail(e.message)});
+    // Keep fast track switches and React Strict Mode from submitting duplicate reviews.
+    const cache=requests.current;
+    if(!cache.has(key))cache.set(key,post('practice/analysis',{groupId:key}));
+    cache.get(key).then(report=>{
+      if(!report.advice)cache.delete(key);
+      if(mounted)show(report);
+    }).catch(err=>{
+      cache.delete(key);
+      if(mounted)fail(err.message);
+    });
     return ()=>{mounted=false};
-  },[key,round]);
-  const again=<button className="soft" onClick={()=>retry(n=>n+1)}><RefreshCw/>Retry analysis</button>;
+  },[key,round,requests]);
+  const title=row=>names[row.track]+(row.role?' · '+row.role:'');
+  const busy=!answer&&!error;
+  const advice=answer?.advice;
+  const wrong=metrics.topics.find(t=>t.wrong);
+  const gaps=metrics.topics.filter(t=>t.skipped>0);
+  const focus=wrong?.topic||gaps[0]?.topic||metrics.focus[0]?.topic;
+  const fallback=wrong?'Review '+wrong.topic+' first. Try a similar question and explain each step before you check the answer.':
+    focus?'Try a question on '+focus+' again before your next timed test.':
+    metrics.topics.length?'All recorded answers in this breakdown were correct. Try a harder question and check that you can explain the solution.':
+    'Complete another test in the same track to compare your results.';
+  const track=selected.track;
+  return <>
+    <section className="paper coach-card">
+      <div className="split">
+        <div className="flexline"><AIOrbAvatar size="md" thinking={busy}/><span className="eyebrow">Job Ready · Performance review</span></div>
+        {groups.length>1&&<label className="analysis-select">
+          <select value={key} onChange={event=>choose(event.target.value)} aria-label="Choose test for analysis">
+            {groups.map(row=><option key={row.id} value={row.id}>{title(row)}</option>)}
+          </select><ChevronDown size={16}/>
+        </label>}
+      </div>
+      <h2>{title(selected)}</h2>
+      <div className="coach-review" aria-live="polite">
+        {busy?<p role="status">Your AI coach is reviewing your results…</p>:advice?<p>{advice.summary}</p>:
+          <div className="flexline"><small>{error||'AI coaching is unavailable. You can still explore your scores and topics.'}</small>
+            <button className="textlink" onClick={()=>retry(n=>n+1)}><RefreshCw/>Retry analysis</button></div>}
+      </div>
+    </section>
+    <ProgressCharts report={metrics}/>
+    <section className="paper stack">
+      <h2>{advice?'Your AI practice plan':'What to practise next'}</h2>
+      {(advice?.steps||[fallback]).map((step,i)=><div key={i} className="coach-step"><b>{i+1}</b><p>{step}</p></div>)}
+      <div><button className="cta" onClick={()=>practice(track)}>
+        {track==='aptitude'?'Practise aptitude':track==='company'?'Set up company test':track==='interview'?'Open AI interview':'Back to practice'} <ArrowRight/>
+      </button></div>
+    </section>
+  </>;
+}
+
+export default function PracticeAnalysis({history,names,practice}){
+  const {entitlements}=useApp();
+  const {params,change}=useSteps();
+  const requests=useRef(new Map());
+  const groups=useMemo(()=>testGroups(history),[history]);
+  const selected=groups.find(g=>g.id===params.get('analysisFor'))||groups[0];
   return <div className="stack analysis-board">
-    {!history.length||report?.attempts===0?
-      <section className="paper empty-state">
-        <ChartNoAxesCombined/><h2>Take your first test</h2>
-        <p>After you finish, your AI coach can review the result and suggest what to practise next.</p>
-        <button className="cta" onClick={practice}>Choose a test <ArrowRight/></button>
-      </section>:
-      error?<section className="paper stack"><p role="alert">{error}</p><div>{again}</div></section>:
-      !report?<section className="paper flexline" role="status"><AIOrbAvatar size="md" thinking/>Reviewing your results…</section>:
-      <>
-        <section className="paper stack coach-card">
-          <div className="flexline"><AIOrbAvatar size="md"/><span className="eyebrow">Job Ready · Performance review</span></div>
-          <h2>{names[report.track]}{report.role?' · '+report.role:''}</h2>
-          <div className="score-change"><strong>{report.score}%</strong>
-            {report.change==null?'First result for this test':report.change===0?'Same score as last time':
-              (report.change>0?'+':'')+report.change+' percentage points since last time'}</div>
-          {report.advice?<p>{report.advice.summary}</p>:<div>
-            <p>AI advice is currently unavailable. Your recorded results are shown below.</p>{again}</div>}
-          {report.series.length>1&&<div className="score-bars" aria-label="Recent scores, oldest first">
-            {report.series.map(({date,score},i)=><div key={i}>
-              <b>{score}%</b><div><i style={{height:score+'%'}}/></div>
-              <small>{new Date(date).toLocaleDateString('en-IN',{day:'numeric',month:'short'})}</small>
-            </div>)}
-          </div>}
-        </section>
-        <section className="paper stack">
-          <div className="flexline"><Target/><h2>Where to focus</h2></div>
-          {report.focus.length>0?<><small>Topics missed in the last {report.samples} comparable {report.samples===1?'attempt':'attempts'}</small>
-            {report.focus.map(row=><div className="lab-topic" key={row.topic}><b>{row.topic}</b><small>{row.count} of {report.samples}</small></div>)}
-          </>:<p>No weak topics were recorded for these attempts.</p>}
-          {report.advice?.steps.map((step,i)=><div key={i} className="coach-step"><b>{i+1}</b><p>{step}</p></div>)}
-          <div><button className="cta" onClick={practice}>Back to practice <ArrowRight/></button></div>
-        </section>
-      </>}
+    {!selected?<section className="paper empty-state">
+      <ChartNoAxesCombined/><h2>Take your first test</h2>
+      <p>Finish a test to see your score, answer speed and topics to practise.</p>
+      <button className="cta" onClick={()=>practice()}>Choose a test <ArrowRight/></button>
+    </section>:<PerformanceReview key={selected.id} {...{history,names,practice,selected,groups,requests}}
+      choose={id=>change({analysisFor:id})}/>}
     <WeeklySummary history={history} names={names}/>
     {entitlements.aiAssistant&&<CoachQuestion/>}
   </div>;

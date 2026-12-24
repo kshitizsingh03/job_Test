@@ -46,7 +46,7 @@ export const PLAN_CATALOG = {
     jobApplyMonthlyLimit: 5,
     mockInterviewMonthlyLimit: 0,
     features: [
-      'Create up to 3 resumes',
+      '3 resumes',
       'Get an ATS score estimate and tips to improve it',
       'See weak points for your target role',
       'Learn how to write a stronger resume',
@@ -78,7 +78,7 @@ export const PLAN_CATALOG = {
     jobApplyMonthlyLimit: 0,
     mockInterviewMonthlyLimit: 0,
     features: [
-      'Create up to 10 resumes',
+      '10 resumes',
       'Practice the skills you need to improve',
       'Get a weekly progress report',
       'Get updates on in-demand skills and job roles',
@@ -110,14 +110,14 @@ export const PLAN_CATALOG = {
     jobApplyMonthlyLimit: 25,
     mockInterviewMonthlyLimit: 25,
     features: [
-      'Create up to 20 resumes',
+      '20 resumes',
       'Get weekly reports based on your test results',
       'Get guidance on what to study next',
-      'Apply to up to 25 jobs and internships',
+      'Apply for 25 jobs and internships',
       'Get program recommendations suited to your goals',
       'Use an AI assistant to prepare for your target role',
       'Get updates on in-demand skills and job roles',
-      'Practise with AI mock interviews',
+      '25 AI mock interviews',
     ],
     entitlements: {
       jobPosts: true,

@@ -1,7 +1,7 @@
 import {useConfirm} from './ConfirmAction.jsx';
 import {useSteps} from '../../useSteps.js';
 import React, { useEffect, useState } from 'react';
-import { ArrowUpRight, BriefcaseBusiness, Copy, Link2, Mail, Megaphone, PencilLine, Plus, ShieldCheck, Trash2, UsersRound } from 'lucide-react';
+import { ArrowUpRight, BriefcaseBusiness, Heart, RefreshCw, Link2, Mail, Megaphone, PencilLine, Plus, ShieldCheck, Trash2, UsersRound } from 'lucide-react';
 import { apiFetch } from '../../services/apiClient.js';
 import './placement.css';
 
@@ -204,10 +204,18 @@ function Publisher({jobs,selector,batch,batches}) {
       </form>
     </section>
     <section className="panel">
-      <h2>{jobs?'Manage jobs':'Published updates'}</h2>{problem}
+      <div className="between">
+        <h2>{jobs?'Manage jobs':'Published updates'}</h2>
+        {!jobs&&<button className="link" type="button" disabled={busy}
+          onClick={()=>run(async()=>{await load();return ''})}><RefreshCw size={15}/>Refresh likes</button>}
+      </div>{problem}
       {!visible.length && <small>Nothing published yet.</small>}
       {visible.map(r=><div className="desk-item" key={r.id}>
         <span><b>{r.title||r.headline}</b><small>{jobs?r.company+' · '+(batches.find(b=>b.id===r.batch)?.name||'Unknown batch'):'All batches'} · {new Date(r.createdAt).toLocaleDateString('en-IN')}</small></span>
+        {!jobs&&<span className="jr-update-likes" aria-live="polite">
+          <Heart size={15} aria-hidden="true" fill={r.likes?'currentColor':'none'}/>
+          {r.likes||0} {r.likes===1?'like':'likes'}
+        </span>}
         <button className="btn" disabled={busy} onClick={()=>change(r)}><PencilLine/>Edit</button>
         <button className="btn" disabled={busy} aria-label={'Delete '+(r.title||r.headline)} onClick={async()=>{if(await ask('Remove this listing permanently?','Delete post',true))run(async()=>{
           await request(path+'/'+r.id,null,'DELETE');if(editing?.id===r.id)change();await load();return 'Removed.';

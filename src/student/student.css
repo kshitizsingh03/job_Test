@@ -206,9 +206,14 @@
 @media(max-width:660px){.student .plan-list{grid-template-columns:1fr;gap:6px}.student .plan-list button{padding:10px 16px}.student .plan-list strong{font-size:17px;margin:0}.student .plan-list small{display:none}.jr-login-face>.jr-orb-avatar{scale:1.8}.jr-login-face .scan-line{top:calc(50% + 66px)}}
 @media(prefers-reduced-motion:reduce){.jr-login-face *{animation:none!important}}
 
-.student .post-like{display:flex;align-items:center;gap:14px;padding:12px 5px 0;flex-wrap:wrap}
-.student .post-like button{padding:5px 0}
-.student .post-like button[aria-pressed=true]{color:#b84232}
+.student .post-like{display:flex;align-items:center;gap:14px;padding:14px 2px 0;flex-wrap:wrap}
+.student .post-like button{min-width:118px;min-height:44px;padding:9px 16px;background:#f1f7f3;color:var(--green);border:1px solid #dceae1}
+.student .post-like button:hover{border-color:#98beae;color:var(--green)}
+.student .post-like button[aria-pressed=true]{color:#ab3b32;background:#fff1eb;border-color:#f4d4c8}
+.student .post-like button[aria-pressed=true] svg{animation:jr-liked .28s ease-out}
+.student .post-like small{font-size:13px;font-weight:500;font-variant-numeric:tabular-nums}
+.student .post-like small[role=alert]{flex-basis:100%}
+@keyframes jr-liked{0%{transform:scale(.93)}55%{transform:scale(1.2)}100%{transform:scale(1)}}
 .student .post-like button:active svg{transform:scale(.92)}
 .student .plan-title{padding:10px 0;display:grid;gap:10px}
 .student .plan-title h1{font-size:clamp(30px,3vw,44px);line-height:1.15;font-weight:650;letter-spacing:-.05em}

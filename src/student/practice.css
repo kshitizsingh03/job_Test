@@ -78,14 +78,6 @@
 .student .lab h2{font-size:19px}.student .lab .lab-feature h2{font-size:24px}
 }
 
-.student .analysis-board .coach-card{background:linear-gradient(120deg,#fff8ef,#fff 70%);border-color:#efddc8}
-.student .analysis-board .score-change{display:flex;gap:14px;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:14px}
-.student .analysis-board .score-change strong{font-size:36px;color:var(--green);line-height:1.1;letter-spacing:-.055em}
-.student .score-bars{display:flex;gap:12px;margin-top:6px;overflow:auto;align-items:end}
-.student .score-bars>div{display:grid;text-align:center;gap:6px;min-width:56px;flex:1;max-width:98px;font-size:13px}
-.student .score-bars>div>div{background:#f0f3f0;height:92px;display:flex;align-items:end;border-radius:9px}
-.student .score-bars i{display:block;width:100%;background:#82b4a0;border-radius:8px;min-height:2px}
-.student .score-bars>div:last-child i{background:var(--green)}
 .student .coach-step{display:flex;align-items:start;gap:12px}
 .student .coach-step b{display:grid;place-items:center;flex-shrink:0;background:var(--leaf);color:var(--green);border-radius:50%;width:26px;height:26px;font-size:13px}
 .student .coach-answer{white-space:pre-wrap;overflow-wrap:anywhere}

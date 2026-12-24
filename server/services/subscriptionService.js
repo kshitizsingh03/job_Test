@@ -115,7 +115,7 @@ export async function assertJobApplyQuotaAvailable(user) {
   if (quota.remaining <= 0) {
     throw new ApiError(
       403,
-      `You have reached your monthly limit of ${quota.limit} job & internship applications on the ${quota.planName}. Upgrade to JobReady Pro (₹400/mo) for up to 25 applications/month.`,
+      `You have reached your monthly limit of ${quota.limit} job & internship applications on the ${quota.planName}. Upgrade to JobReady Pro (₹400/mo) for 25 applications/month.`,
       { limitReached: true, jobLimitReached: true, jobApplyQuota: quota }
     );
   }

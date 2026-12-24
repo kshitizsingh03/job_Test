@@ -613,7 +613,7 @@ export function AppProvider({ children }) {
   }, []);
 
   const addPracticeAttempt = useCallback((attempt) => {
-    setPracticeHistory((prev) => [...prev, attempt]);
+    setPracticeHistory((prev) => [attempt, ...prev.filter(row=>row.id!==attempt.id)]);
   }, []);
 
   const incrementResumesGenerated = useCallback(() => {

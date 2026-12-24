@@ -1,3 +1,4 @@
+import {questionTimes} from './practiceTiming.js';
 import {campusTrends} from './practiceAnalysis.js';
 import {getPracticeHistory} from './practiceService.js';
 import crypto from 'node:crypto';
@@ -1214,7 +1215,7 @@ Return JSON:
   };
 }
 
-export async function submitQuickTest(userId, { roleKey, answers = {} }) {
+export async function submitQuickTest(userId, { roleKey, answers = {}, timeMs, seconds }) {
   const bankRow = await queryOne('SELECT * FROM mcq_bank WHERE role_key = $1', [roleKey]);
   if (!bankRow) {
     throw new ApiError(404, 'Quick test session not found. Please start the test again.');
@@ -1225,11 +1226,13 @@ export async function submitQuickTest(userId, { roleKey, answers = {} }) {
     throw new ApiError(500, 'Cached test questions are empty.');
   }
 
+  const duration = Number.isInteger(seconds) && seconds >= 0 && seconds <= 86400 ? seconds : null;
+  const times = questionTimes(questions, timeMs, duration);
   let correctCount = 0;
   const topicStats = new Map();
   const review = questions.map((q) => {
     const selectedRaw = answers[q.id] ?? answers[String(q.id)];
-    const selectedIndex = typeof selectedRaw === 'number' ? selectedRaw : -1;
+    const selectedIndex = Number.isInteger(selectedRaw) && selectedRaw >= 0 && selectedRaw < q.options.length ? selectedRaw : -1;
     const isCorrect = selectedIndex === q.correctIndex;
     if (isCorrect) correctCount++;
 
@@ -1240,6 +1243,7 @@ export async function submitQuickTest(userId, { roleKey, answers = {} }) {
 
     return {
       id: q.id,
+      timeMs: times.get(q.id),
       topic: q.topic,
       question: q.question,
       options: q.options,
@@ -1267,7 +1271,15 @@ export async function submitQuickTest(userId, { roleKey, answers = {} }) {
       scorePct,
       questions.length,
       JSON.stringify(weakTopics),
-      JSON.stringify(answers),
+      // Keep numbered choices readable by older clients. Save only the
+      // server-graded evidence, without duplicating the question bank.
+      JSON.stringify({
+        ...Object.fromEntries(review.filter(q=>q.selectedIndex>=0).map(q=>[q.id,q.selectedIndex])),
+        practiceV1: {seconds:duration, review:review.map(q=>({
+          id:q.id, topic:q.topic, choice:q.selectedIndex<0?null:q.selectedIndex,
+          correct:q.isCorrect, timeMs:q.timeMs
+        }))}
+      }),
       now,
     ]
   );
@@ -1276,6 +1288,7 @@ export async function submitQuickTest(userId, { roleKey, answers = {} }) {
 
   return {
     attemptId,
+    completedAt: now,
     roleLabel: bankRow.role_label,
     score: scorePct,
     correctCount,

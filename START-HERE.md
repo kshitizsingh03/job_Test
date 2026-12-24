@@ -1,6 +1,6 @@
-# Job Ready · Campus update
+# Job Ready · Practice analysis
 
-Use this complete source package in place of Job-Ready-Polished.zip. Merge any more recent local changes first. Keep your existing secrets and deployment settings. Start with a development database and an address that you control.
+This package updates Job-Ready-Post-Likes.zip, including its revised student pricing and campus post reactions. If you have already applied migration 011, this update needs no additional migration. Merge any more recent local changes first. Keep your existing secrets and deployment settings. Start with a development database and an address that you control.
 
 This is the updated project source from the uploaded Job Ready folder. Use this ZIP as the handoff to a coding tool. The local Mac project, GitHub repository and live database were left untouched.
 
@@ -56,17 +56,30 @@ Provider references include [Resend email sending](https://resend.com/docs/api-r
 
 ## Student pricing and analysis
 
+The institutional platform fee in the accompanying pricing PDF is a quote. This code update leaves automatic billing unchanged.
+
 The shared catalog in `data/plans.js` controls both the student screens and server quotas. Open Plans & payments from the sidebar or Profile → Plan and usage.
 
 | Monthly plan | Resume generations | Access |
 | --- | ---: | --- |
 | Resume Starter · ₹150 | 3 | ATS feedback, role gaps and resume guidance |
 | Career Builder · ₹300 | 10 | Targeted practice, weekly progress and batch hiring trends. Job Ready posts and applications are disabled on this plan. |
-| JobReady Pro · ₹400 | 20 | Up to 25 applications, 25 AI mock interviews, AI coaching, test reports, study and program guidance |
+| JobReady Pro · ₹400 | 20 | 25 applications, 25 AI mock interviews, AI coaching, test reports, study and program guidance |
 
 Existing free and Starter batch permissions are preserved. The existing monthly counters carry across plan changes during a calendar month. Test checkout using a Razorpay test account before going live.
 
-In Mock practice → Analysis, the chart compares the same track and role. AI feedback uses actual results and is cached until a different attempt or role is reviewed. An AI service outage leaves the underlying scores and missed topics visible. Weekly summaries use the last seven days. Skill and role counts use the last 30 days of batch openings. They do not include employer details or application links.
+## Mock practice → Analysis
+
+Choose View track analysis after submitting a test, or open Analysis before History in Mock practice. When you have results for multiple tests, the selector switches between them. Each group uses the same track and, where recorded, the same target role.
+
+- The score and answer speed graphs use the eight most recent comparable attempts. Select a point to inspect its date and change from the preceding measured result. The speed comparison pairs pace with accuracy and answer counts.
+- Time per answer includes revisits to an answered question. The review screen and hidden tabs add no question time. The exam countdown still runs. In company tests, only MCQs count toward average answer speed. Use the topic controls to review aptitude, CS and coding separately.
+- The topic chart covers the five most recent comparable attempts. It shows correct, incorrect and skipped counts. Accuracy uses answered questions only. Skips still receive zero in the test score. A coding problem counts as correct when all cases pass, while the test score still grants partial credit.
+- The AI coach receives the recorded scores, times and topic outcomes. The graphs use the saved results directly, so they work even when the AI service is offline. The coach is tested with simulated responses. Real coaching requires the existing AI credentials.
+- Older tests keep their saved scores and any recorded duration or topic data. Individual speeds first appear after a timed answer with this version. Take two tests in the same track to see a comparison. Timing is self-reported by the browser and intended for practice.
+- To verify on a development account, finish an aptitude test with one question left blank. Revisit one answered question. Check its combined time, the skipped count and the topic chart. Complete a second attempt, switch tracks, reload and select a point on each graph.
+
+Weekly summaries use the last seven days. Skill and role counts use the last 30 days of batch openings. They do not include employer details or application links.
 
 ## Check the main flows
 
@@ -74,7 +87,7 @@ In Mock practice → Analysis, the chart compares the same track and role. AI fe
 - Create a batch. In Onboarding link, choose the batch and enter the student's name, email, phone, college and stream. Send to email creates and sends the invitation. The student joins after opening the link and signing in with the same email. For a registered student, use Assign to batch and confirm inside the dashboard. Claimed details appear in the student record and admin CSV export.
 - Invite links expire in seven days, work once and require the invited email. Issuing a new link for the same email invalidates the old one. Only the hash is stored. Create another link if the original is lost. Manual reassignment cancels outstanding links.
 - Post a job with a company application URL. Sign in as students in two different batches. Only the target batch should see the role. Apply now opens the employer form. Mark as applied updates the tracker after the student submits that form. The Jobs page only shows batch openings.
-- Go to Post a job → Post an update. Students can like or unlike each update. Verify the count after refresh. Set the headline, text and colour. Check both student home feeds after refresh. Student analytics and revenue reports remain in Analytics.
+- Go to Post a job → Post an update. Set the headline, text and colour, then publish. On Student Home → Campus updates, choose Like post and reload to confirm the reaction was saved. Select Liked to remove your reaction. In the admin dashboard, choose Refresh likes under Published updates to see each post’s current total.
 - Under Settings, a super admin can add an admin by Google email and confirm Make super admin for an active admin. The promoted user must sign in again with Google. The new super admin is protected from removal by the existing UI.
 - For a new student, upload a PDF up to 2 MB and 3 pages. Check the estimated ATS score, select two or three roles, then visit Home and Overview. The first role drives the skills review. A manual details form is also available.
 - ATS score shows the structured resume rebuilt from parsed data. The original PDF layout is not retained. Regeneration uses the existing plan quota and the configured AI provider. Use Resume editor to supply missing phone, city, education, target role or project data. Check generated content before exporting. The previous version shortcut lasts until you leave that screen. Use Refresh skills review after changing a resume.
@@ -87,6 +100,6 @@ In Mock practice → Analysis, the chart compares the same track and role. AI fe
 
 ## Verification
 
-All 25 automated tests passed in isolated databases and test harnesses, including email credit accounting, mock Google consent, invitation redemption, likes, role checks, paid plan limits, job eligibility, AI feedback and navigation. The source check transformed 75 frontend modules and parsed the CSS. A separate local React server-render check passed 52 screen assertions. Production build and interactive browser checks remain pending because this host lacks the Linux Rollup binary and a browser runtime. No live OAuth, email, AI or payment requests were made during testing.
+All 33 automated tests passed in isolated databases and test harnesses, including email credit accounting, mock Google consent, invitation redemption, likes, role checks, paid plan limits, job eligibility, AI feedback and navigation. The source check transformed 77 frontend modules and parsed the CSS. A separate local React server-render check passed 61 screen checks. Production build and interactive browser checks remain pending because this host lacks the Linux Rollup binary and a browser runtime. No live OAuth, email, AI or payment requests were made during testing.
 
 The interface uses the existing Lucide package, the project's animated orb, bundled fonts and original vector artwork. No paid icon assets or credentials are bundled.

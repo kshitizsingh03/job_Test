@@ -1,0 +1,98 @@
+.student .analysis-board {font-variant-numeric:tabular-nums}
+.student .analysis-board .coach-card {
+  background:linear-gradient(115deg,#fff8ef 0%,#fffbf6 40%,#fff 95%);
+  border-color:#efddc8;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)
+}
+.student .coach-card h2{font-size:clamp(22px,2.2vw,28px);letter-spacing:-.045em}
+.student .coach-review p{max-width:84ch;color:#475952}
+.student .analysis-select {display:inline-grid;align-items:center;max-width:100%;position:relative}
+.student .analysis-select select {
+  min-width:0;max-width:100%;width:100%;text-overflow:ellipsis;cursor:pointer;appearance:none;
+  font:inherit;font-size:13px;font-weight:550;background:#fff;border:1px solid var(--line);
+  border-radius:12px;padding:11px 38px 11px 14px;color:var(--ink)
+}
+.student .analysis-select select:focus-visible{outline:3px solid #d8794c;outline-offset:2px}
+.student .analysis-select svg{pointer-events:none;position:absolute;right:14px}
+.student .insight-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.student .insight-trend {
+  --series:#207661;--tint:#e7f4ed;--label:#145143;
+  display:flex;flex-direction:column;gap:12px;min-width:0
+}
+.student .insight-trend:not([data-metric=score]){--series:#ce622d;--tint:#fdefe3;--label:#903c19}
+.student .insight-trend .flexline svg{color:var(--series)}
+.student .insight-trend h3{font-size:16px}
+.student .trend-reading{display:flex;gap:7px;align-items:baseline;flex-wrap:wrap}
+.student .trend-reading strong{font-size:clamp(26px,2.6vw,34px);letter-spacing:-.055em;line-height:1.18}
+.student .trend-reading span{font-weight:600;color:var(--label);background:var(--tint);padding:4px 10px;border-radius:20px;align-self:center;font-size:12px;margin-left:auto}
+.student .trend-plot{height:120px;position:relative;margin:16px 6px 0 58px;color:var(--series)}
+.student .trend-plot>svg{position:absolute;height:100%;width:100%;inset:0;overflow:visible;pointer-events:none}
+.student .trend-plot .trend-guide{position:absolute;width:100%;border-top:1px dashed #dfe7e2}
+.student .trend-guide small{position:absolute;right:calc(100% + 10px);top:0;transform:translateY(-50%);white-space:nowrap;font-size:11px}
+.student .trend-plot button{height:100%;position:absolute;top:0;transform:translateX(-50%);color:var(--series);border-radius:7px;background:transparent;padding:0;min-height:0}
+.student .trend-plot button i{width:12px;height:12px;background:#fff;box-shadow:0 0 0 0 var(--tint);border-radius:50%;border:2.5px solid currentColor;position:absolute;left:50%;transform:translate(-50%,-50%);transition:box-shadow .2s,background .2s}
+.student .trend-plot button:is([aria-pressed=true],:hover,:focus-visible) i{box-shadow:0 0 0 5px var(--tint);background:var(--series)}
+.student .trend-dates{margin:0 0 0 51px;display:flex;justify-content:space-between}
+.student .trend-dates small{font-size:11px}
+.student .trend-dates small:only-child{margin-inline:auto}
+.student .trend-caption{border-top:1px solid var(--line);padding-top:12px;margin-top:auto}
+.student .trend-empty{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;gap:6px;flex-direction:column;background:#f8faf8;border-radius:14px;padding:24px}
+.student .trend-empty svg{color:var(--series);margin-bottom:6px}
+.student .insight-hint{margin:-8px 2px 0}
+.student .insight-hint:empty{display:none}
+.student .pace-context{padding:15px 20px;background:#e9f2eb;border-radius:16px;color:var(--green)}
+.student .lab .pace-context p{font-weight:550;color:var(--green);margin:3px 0}
+.student .topic-summary{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.student .topic-summary>div{border-radius:14px;padding:16px 18px;display:grid;align-content:start;gap:3px;background:#fff3e7}
+.student .topic-summary>div+div{background:#eef5f1}
+.student .topic-summary b{font-size:17px;letter-spacing:-.025em;font-weight:650}
+.student .skill-panel{--correct:#297861;--wrong:#dc7440;--skip:repeating-linear-gradient(120deg,#e0e5e2 0 3px,#f3f5f3 3px 6px)}
+.student .skill-legend,.student .skill-legend span{display:flex;gap:18px;flex-wrap:wrap;align-items:center}
+.student .skill-legend span{font-size:12px;gap:7px;color:#4e625b}
+.student .skill-legend i{display:block;width:10px;height:10px;border-radius:3px}
+.student .skill-legend span:first-child i,.student .skill-bar i:first-child{background:var(--correct)}
+.student .skill-legend span:nth-child(2) i,.student .skill-bar i:nth-child(2){background:var(--wrong)}
+.student .skill-legend span:nth-child(3) i,.student .skill-bar i:nth-child(3){background:var(--skip)}
+.student .skill-legend span:nth-child(3) i{outline:1px solid #ced6d1}
+.student .skill-line{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1.45fr) 80px minmax(90px,.58fr);gap:20px;align-items:center;padding:15px 0;border-bottom:1px solid var(--line)}
+.student .skill-line b{font-weight:620}
+.student .skill-head{font-size:12px;color:var(--muted);padding:0 0 9px}
+.student .skill-head span:nth-child(n+3),.student .topic-percent,.student .topic-pace{text-align:right}
+.student .topic-percent{color:#1d674d}
+.student .topic-percent[data-review=true]{color:#a24421}
+.student .skill-bar,.student .topic-pace>div{display:flex;height:11px;border-radius:8px;overflow:hidden;background:#eef2ef;transform-origin:left}
+.student .topic-pace>div{height:5px;margin-top:5px}
+.student .topic-pace i{border-radius:8px;background:#799e93;transform-origin:left}
+.student .topic-pace small,.student .topic-percent small{display:none}
+@media(max-width:990px){
+  .student .insight-grid{grid-template-columns:minmax(0,1fr)}
+  .student .skill-line{gap:12px}
+}
+@media(max-width:700px){
+  .student .analysis-select{width:100%}
+  .student .analysis-select select{font-size:16px}
+  .student .topic-summary{gap:8px}
+  .student .topic-summary>div{padding:12px}
+  .student .topic-summary b{font-size:14px}
+  .student .skill-head{display:none}
+  .student .skill-line:not(.skill-head){grid-template-columns:minmax(0,1fr) auto auto;gap:10px}
+  .student .skill-bar{grid-row:2;grid-column:1/-1;height:8px}
+  .student .topic-pace small,.student .topic-percent small{display:block;font-size:10px;font-weight:400}
+  .student .topic-pace>div{display:none}
+  .student .skill-line>div:first-child small{font-size:11px}
+  .student .trend-plot{height:100px}
+  .student .skill-legend{gap:12px}
+}
+@media(max-width:440px){
+  .student .topic-summary{grid-template-columns:1fr}
+  .student .coach-card .eyebrow{letter-spacing:.09em;font-size:10px}
+  .student .trend-reading span{padding:4px 7px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .student .trend-plot>svg{animation:jr-plot .68s cubic-bezier(.2,.75,.35,1) both}
+  .student .trend-plot button i{animation:jr-dot .3s .42s both}
+  .student .skill-bar,.student .topic-pace i{animation:jr-grow .58s var(--wait) cubic-bezier(.2,.75,.35,1) both}
+  .student .coach-review p{animation:jr-rise .32s ease-out}
+}
+@keyframes jr-plot{from{clip-path:inset(-10% 102% -10% -5%)}to{clip-path:inset(-10% -5% -10% -5%)}}
+@keyframes jr-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes jr-dot{from{opacity:0;transform:translate(-50%,-50%) scale(.5)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}

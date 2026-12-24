@@ -20,6 +20,7 @@
 .jr .desk [role=status]{color:var(--blk-success)}
 .jr .desk .desk-item{padding:16px 0;border-bottom:1px solid var(--bjork-border)}
 .jr .desk-item span:first-child{flex:1;overflow-wrap:anywhere}
+.jr .desk .jr-update-likes{display:inline-flex;align-items:center;gap:6px;border-radius:10px;background:#fff2eb;color:#a83c2a;padding:7px 11px;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .jr .desk .desk-share{padding:16px;background:var(--bjork-surface-hover);border-radius:14px;display:grid;gap:10px}
 .jr .desk .desk-preview{border-radius:16px;color:white;padding:28px;align-self:stretch;display:flex;flex-direction:column;justify-content:center;gap:15px;white-space:pre-line;overflow-wrap:anywhere}
 .jr .desk-preview strong{font-size:24px}

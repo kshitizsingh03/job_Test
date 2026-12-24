@@ -1044,7 +1044,8 @@ export async function handleApiRequest(req, res, deps = {}) {
     try{
       assertSameOriginRequest(req);
       const {user}=await requireRole(req,['student']);
-      const report=await analysePractice(user,deps.callLlm);
+      const {groupId}=await readJsonBody(req);
+      const report=await analysePractice(user,deps.callLlm,groupId);
       sendJson(res,200,{ok:true,...report});
     }catch(err){handleRouteError(res,err)}
     return true;

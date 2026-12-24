@@ -25,7 +25,7 @@ function Metrics({history}){
 }
 
 export default function PracticePage(){
-  const {studentDashboard:dash,practiceHistory:history,entitlements,openUpgradeModal,refreshStudentData,addToast}=useApp();
+  const {studentDashboard:dash,practiceHistory:history,addPracticeAttempt,entitlements,openUpgradeModal,refreshStudentData,addToast}=useApp();
   const {params,change,close}=useSteps();
   const tab=params.get('tab')||'practice';
   const track=params.get('track')||'';
@@ -43,9 +43,18 @@ export default function PracticePage(){
   const report=history.find(h=>h.id===attemptId);
   const gaps=[...new Set([...(dash?.latestTest?.weakTopics||[]),...(dash?.gapReport?.missingSkills||[]).map(m=>m.skill)].filter(Boolean))].slice(0,4);
 
-  function switchTab(next){
+  function switchTab(next,extra={}){
     fail('');
-    change({tab:next,run:null,q:null,review:null,track:null,attempt:null,room:null,focus:null});
+    change({tab:next,run:null,q:null,review:null,track:null,attempt:null,room:null,focus:null,analysisFor:null,...extra});
+  }
+  function practise(track){
+    if(track==='company')return switchTab('live');
+    if(track==='interview')return switchTab('interview');
+    switchTab('practice',{track:PRACTICE_TRACKS.some(t=>t.id===track)?track:null});
+  }
+  function analyse(row){
+    const latest=history.find(h=>h.track===row.track&&(h.role||'')===(row.role||row.roleLabel||''));
+    switchTab('analysis',{analysisFor:latest?.id});
   }
   async function start(kind){
     setWaiting(true);fail('');
@@ -63,6 +72,15 @@ export default function PracticePage(){
     }catch(err){fail(err.message)}finally{setWaiting(false)}
   }
   const complete=async result=>{
+    // Make the server-confirmed attempt available even before the larger dashboard refresh finishes.
+    const quick=result.track==='quick';
+    addPracticeAttempt({
+      id:quick?result.attemptId:result.id,track:result.track,score:result.score,
+      date:result.completed_at||result.completedAt,seconds:result.seconds,role:result.roleLabel||null,
+      weak_topics:result.weakTopics||null,
+      review:quick?result.review.map(q=>({id:q.id,topic:q.topic,timeMs:q.timeMs,
+        correct:q.isCorrect,choice:q.selectedIndex>=0?q.selectedIndex:null})):result.review
+    });
     save(previous=>({...previous,[runId]:result}));
     remember(previous=>{
       const remaining={...previous};
@@ -72,7 +90,7 @@ export default function PracticePage(){
     await refreshStudentData();
   };
   if(runId){
-    if(completed)return <Result result={completed} title={names[completed.track]} done={()=>switchTab('history')}/>;
+    if(completed)return <Result result={completed} title={names[completed.track]} analyse={()=>analyse(completed)} done={()=>switchTab('history')}/>;
     if(active)return <LiveCompanyTest key={runId} session={active} onComplete={complete}/>;
     return <div className="paper stack"><h2>Practice session closed</h2><p>An unfinished session ends when you reload the page. Completed attempts are in History.</p>
       <button className="soft" onClick={()=>switchTab('history')}>Open history</button></div>;
@@ -149,8 +167,8 @@ export default function PracticePage(){
     {tab==='interview'&&<section className="lab-interview">
       <MockInterviewArena defaultRole={role} onUpgrade={()=>openUpgradeModal('mock_interview','pro_400')} onToast={addToast} onSessionCompleted={refreshStudentData}/>
     </section>}
-    {tab==='analysis'&&<PracticeAnalysis history={history} names={names} practice={()=>switchTab('practice')}/>}
-    {tab==='history'&&(report?<Result result={report} title={names[report.track]} done={()=>close('attempt')}/>:
+    {tab==='analysis'&&<PracticeAnalysis history={history} names={names} practice={practise}/>}
+    {tab==='history'&&(report?<Result result={report} title={names[report.track]} analyse={()=>analyse(report)} done={()=>close('attempt')}/>:
       <section className="paper stack"><h2>Attempt history</h2>
         {!history.length?<div className="empty-state"><History/><h3>No completed sessions yet</h3><p>Your first result will appear here.</p><button className="soft" onClick={()=>switchTab('practice')}>Explore practice</button></div>:
         history.map(h=><div className="lab-topic" key={h.id}>

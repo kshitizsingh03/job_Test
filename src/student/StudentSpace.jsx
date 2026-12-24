@@ -105,10 +105,13 @@ function PostLike({post}){
     finally{setBusy(false)}
   }
   return <div className="post-like">
-    <button className="bare" aria-pressed={!!post.liked} onClick={like} disabled={busy}>
-      <Heart size={18} fill={post.liked?'currentColor':'none'}/>{post.liked?'Liked':'Like'}
+    <button type="button" className="bare" aria-pressed={!!post.liked} aria-busy={busy}
+      aria-label={'Like post · '+post.visual.headline}
+      title={post.liked?'Unlike this post':'Like this post'} onClick={like} disabled={busy}>
+      <Heart size={18} aria-hidden="true" fill={post.liked?'currentColor':'none'}/>
+      {busy?'Saving…':post.liked?'Liked':'Like post'}
     </button>
-    <small aria-live="polite">{post.likes||0} {post.likes===1?'like':'likes'}</small>
+    <small aria-live="polite" aria-atomic="true">{post.likes||0} {post.likes===1?'like':'likes'}</small>
     {error&&<small role="alert">{error}</small>}
   </div>;
 }
