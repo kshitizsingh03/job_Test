@@ -1,3 +1,4 @@
+import {brand} from './platform.js';
 import {questionTimes} from './practiceTiming.js';
 import {campusTrends} from './practiceAnalysis.js';
 import {getPracticeHistory} from './practiceService.js';
@@ -54,7 +55,7 @@ export async function assertResumeQuotaAvailable(user) {
   if (quota.remaining <= 0) {
     const msg =
       quota.tier === 'free'
-        ? "You've used your 2 free resumes. Upgrade to ₹150/mo (3 resumes), ₹300/mo (10 resumes), or ₹400/mo (20 resumes)."
+        ? "You've used your 2 free resumes. Upgrade to a monthly plan with 3, 10 or 20 resumes."
         : `You've used all ${quota.limit} resumes on ${quota.planName} this month.`;
     throw new ApiError(403, msg, { limitReached: true, upgradeRequired: true, quota });
   }
@@ -244,7 +245,9 @@ export async function getStudentDashboardState(userId) {
     existingReason: resolvedGapReport?.skillFlowSuggestion?.reason || '',
   });
 
+  const branding=await brand();
   return {
+    branding,
     user: {
       id: user.id,
       email: user.email,
@@ -257,7 +260,8 @@ export async function getStudentDashboardState(userId) {
     subscription: {
       planId: effectivePlanId,
       planName: activePlan.name,
-      priceInr: activePlan.priceInr,
+      plans:branding.plans,
+      priceInr: branding.plans.find(p=>p.id===activePlan.id)?.priceInr||0,
       status: effectivePlanId === 'free' ? 'free' : 'active',
       startedAt: user.subscription_started_at || null,
       expiresAt: user.subscription_expires_at || null,
@@ -1309,7 +1313,7 @@ export async function askAiMentor(userId, { message = '', history = [] } = {}) {
   if (!plan.entitlements.aiAssistant) {
     throw new ApiError(
       403,
-      'Your 1-on-1 AI Job-Ready Assistant is included in JobReady Pro (₹400/month). Upgrade to unlock personalized mentoring.',
+      'Your 1-on-1 AI Job-Ready Assistant is included in JobReady Pro. Upgrade to unlock personalized mentoring.',
       { upgradeRequired: true, requiredPlan: 'pro_400' }
     );
   }
@@ -2222,7 +2226,7 @@ export async function generateWeeklyReport(userId, { weekNumber = 1 } = {}) {
   if (!plan.entitlements.weeklyReport) {
     throw new ApiError(
       403,
-      'Weekly progress reports are unlocked in the ₹300/month Growth Plan and ₹400/month JobReady Pro plan.',
+      'Weekly progress reports are unlocked in the Career Builder and JobReady Pro plan.',
       { upgradeRequired: true, requiredPlan: 'growth_300' }
     );
   }
@@ -2345,7 +2349,7 @@ Use ONLY the doneTasks, skippedTasks, testScore/testWeakTopics (if present), and
 
 /**
  * Generates a test-driven Weekly Study Guide ("what you want to study") + Best Program suggestion
- * for JobReady Pro (₹400/month) students.
+ * for JobReady Pro students.
  */
 export async function generateStudyGuideFromTests(userId, { studyTopic = '' } = {}) {
   const user = await queryOne('SELECT * FROM users WHERE id = $1', [userId]);
@@ -2353,7 +2357,7 @@ export async function generateStudyGuideFromTests(userId, { studyTopic = '' } = 
   if (!plan.entitlements.studyGuide) {
     throw new ApiError(
       403,
-      'Test-based Weekly Study Guide & Best Program Recommendations are part of JobReady Pro (₹400/month).',
+      'Test-based Weekly Study Guide & Best Program Recommendations are part of JobReady Pro.',
       { upgradeRequired: true, requiredPlan: 'pro_400' }
     );
   }

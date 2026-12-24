@@ -1,15 +1,12 @@
-import crypto from 'node:crypto';
-import { newId, query, queryAll, queryOne, recordAuditLog } from '../db.js';
+import { query, queryAll, queryOne } from '../db.js';
 import { ApiError } from '../lib/llm.js';
 import {
   PLAN_CATALOG,
-  PAID_PLAN_LIST,
   getPlanForUser,
   resolveEffectivePlanId,
 } from '../lib/plans.js';
-import { getRazorpayConfigStatus } from './onboardingPaymentService.js';
-
-const RAZORPAY_API_BASE = 'https://api.razorpay.com/v1';
+import {brand} from './platform.js';
+import {checkout,verify,ready} from './checkout.js';
 
 export async function getResumeQuotaForUser(user) {
   if (!user) {
@@ -115,7 +112,7 @@ export async function assertJobApplyQuotaAvailable(user) {
   if (quota.remaining <= 0) {
     throw new ApiError(
       403,
-      `You have reached your monthly limit of ${quota.limit} job & internship applications on the ${quota.planName}. Upgrade to JobReady Pro (₹400/mo) for 25 applications/month.`,
+      `You have reached your monthly limit of ${quota.limit} job & internship applications on the ${quota.planName}. Upgrade to JobReady Pro for 25 applications/month.`,
       { limitReached: true, jobLimitReached: true, jobApplyQuota: quota }
     );
   }
@@ -144,6 +141,7 @@ export async function getSubscriptionState(userId) {
 
   const effectivePlanId = resolveEffectivePlanId(user);
   const activePlan = PLAN_CATALOG[effectivePlanId] || PLAN_CATALOG.free;
+  const {plans}=await brand();
   const resumeQuota = await getResumeQuotaForUser(user);
   const jobApplyQuota = await getJobApplyQuotaForUser(user);
 
@@ -160,14 +158,14 @@ export async function getSubscriptionState(userId) {
   return {
     planId: activePlan.id,
     planName: activePlan.name,
-    priceInr: activePlan.priceInr,
+    priceInr: plans.find(p=>p.id===activePlan.id)?.priceInr||0,
     status: effectivePlanId === 'free' ? 'free' : 'active',
     startedAt: user.subscription_started_at || null,
     expiresAt: user.subscription_expires_at || null,
     entitlements: activePlan.entitlements,
     resumeQuota,
     jobApplyQuota,
-    plans: PAID_PLAN_LIST,
+    plans,
     orders: orders.map((o) => ({
       id: o.id,
       planId: o.plan_id,
@@ -179,275 +177,18 @@ export async function getSubscriptionState(userId) {
       createdAt: o.created_at,
       paidAt: o.paid_at,
     })),
-    razorpayConfigured: getRazorpayConfigStatus().configured,
+    razorpayConfigured: ready('student'),
   };
 }
 
-async function activatePlanForUser({
-  userId,
-  userEmail,
-  userRole,
-  orderId,
-  plan,
-  paymentId,
-  provider = 'razorpay',
-  razorpayOrderId = '',
-  insertOrder = true,
-}) {
-  const now = new Date();
-  const nowIso = now.toISOString();
-  const expiresIso = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
 
-  if (insertOrder) {
-    await query(
-      `INSERT INTO subscription_orders (
-        id, user_id, plan_id, plan_name, amount_inr, status, provider, razorpay_order_id, razorpay_payment_id, period_days, created_at, paid_at
-      ) VALUES ($1, $2, $3, $4, $5, 'paid', $6, $7, $8, 30, $9, $9)`,
-      [orderId, userId, plan.id, plan.name, plan.priceInr, provider, razorpayOrderId, paymentId, nowIso]
-    );
-  } else {
-    await query(
-      `UPDATE subscription_orders
-       SET status = 'paid', razorpay_payment_id = $1, paid_at = $2
-       WHERE id = $3`,
-      [paymentId, nowIso, orderId]
-    );
-  }
-
-  await query(
-    `UPDATE users
-     SET subscription_plan = $1,
-         subscription_status = 'active',
-         subscription_started_at = $2,
-         subscription_expires_at = $3,
-         last_active_at = $2
-     WHERE id = $4`,
-    [plan.id, nowIso, expiresIso, userId]
-  );
-
-  await query(
-    `INSERT INTO notifications (id, user_id, kind, title, body, route, created_at)
-     VALUES ($1, $2, 'subscription_active', $3, $4, '/upgrade', $5)`,
-    [
-      newId(),
-      userId,
-      `${plan.name} Activated (₹${plan.priceInr}/mo)`,
-      `All ${plan.name} features are now unlocked for 30 days.`,
-      nowIso,
-    ]
-  );
-
-  await recordAuditLog({
-    actorUserId: userId,
-    actorEmail: userEmail,
-    actorRole: userRole,
-    action: 'SUBSCRIPTION_UPGRADED',
-    target: plan.id,
-    details: { orderId, planName: plan.name, amountInr: plan.priceInr, provider, paymentId },
-  });
-
-  return {
-    receipt: {
-      orderId,
-      paymentId,
-      planId: plan.id,
-      planName: plan.name,
-      amountInr: plan.priceInr,
-      subscribedAt: nowIso,
-      expiresAt: expiresIso,
-    },
-    subscription: await getSubscriptionState(userId),
-  };
+export function checkoutSubscriptionPlan(userId,body,custom){
+  return checkout(userId,body,'student',custom);
 }
-
-export async function checkoutSubscriptionPlan(userId, { planId }, customFetch = null) {
-  const cleanPlanId = String(planId || '').trim();
-  const plan = PLAN_CATALOG[cleanPlanId];
-  if (!plan || cleanPlanId === 'free') {
-    throw new ApiError(400, 'Please select a valid paid plan (₹150, ₹300, or ₹400/month).');
-  }
-
-  const user = await queryOne('SELECT * FROM users WHERE id = $1', [userId]);
-  if (!user) throw new ApiError(404, 'Student account not found.');
-
-  const keyId = (process.env.RAZORPAY_KEY_ID || '').trim();
-  const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
-
-  // If Razorpay keys are configured on server, create a real Razorpay Order for live Checkout
-  if (keyId && keySecret) {
-    const orderId = newId();
-    const nowIso = new Date().toISOString();
-    const fetcher = customFetch || fetch;
-    const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
-
-    const res = await fetcher(`${RAZORPAY_API_BASE}/orders`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Basic ${auth}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        amount: Math.round(plan.priceInr * 100),
-        currency: 'INR',
-        receipt: orderId.slice(0, 40),
-        notes: {
-          subscription_order_id: orderId,
-          user_id: userId,
-          plan_id: plan.id,
-        },
-      }),
-    });
-
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data?.id) {
-      throw new ApiError(
-        502,
-        data?.error?.description || `Razorpay order creation failed (${res.status}).`
-      );
-    }
-
-    await query(
-      `INSERT INTO subscription_orders (
-        id, user_id, plan_id, plan_name, amount_inr, status, provider, razorpay_order_id, period_days, created_at
-      ) VALUES ($1, $2, $3, $4, $5, 'pending', 'razorpay', $6, 30, $7)`,
-      [orderId, userId, plan.id, plan.name, plan.priceInr, String(data.id), nowIso]
-    );
-
-    return {
-      mode: 'razorpay',
-      order: {
-        keyId,
-        razorpayOrderId: String(data.id),
-        subscriptionOrderId: orderId,
-        amount: Number(data.amount || plan.priceInr * 100),
-        currency: 'INR',
-        planId: plan.id,
-        planName: plan.name,
-        description: `${plan.name} (₹${plan.priceInr}/month)`,
-        customer: {
-          name: user.name || 'Student',
-          email: user.email || '',
-        },
-      },
-    };
-  }
-
-  throw new ApiError(503,'Online payments are currently unavailable. Contact your placement team.');
+export async function verifyRazorpaySubscriptionPayment(userId,body,custom){
+  const result=await verify(userId,body,'student',custom);
+  return {...result,subscription:await getSubscriptionState(userId)};
 }
-
-export async function verifyRazorpaySubscriptionPayment(
-  userId,
-  { subscriptionOrderId, razorpay_order_id, razorpay_payment_id, razorpay_signature }
-) {
-  const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
-  if (!keySecret) {
-    throw new ApiError(503, 'RAZORPAY_KEY_SECRET is not configured on server.');
-  }
-  if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
-    throw new ApiError(400, 'Missing Razorpay payment verification fields.');
-  }
-
-  const order = subscriptionOrderId
-    ? await queryOne('SELECT * FROM subscription_orders WHERE id = $1 AND user_id = $2', [
-        subscriptionOrderId,
-        userId,
-      ])
-    : await queryOne(
-        'SELECT * FROM subscription_orders WHERE razorpay_order_id = $1 AND user_id = $2',
-        [razorpay_order_id, userId]
-      );
-
-  if (!order) {
-    throw new ApiError(404, 'Matching subscription order not found.');
-  }
-
-  if (order.razorpay_order_id && order.razorpay_order_id !== razorpay_order_id) {
-    throw new ApiError(400, 'Razorpay order ID mismatch.');
-  }
-
-  const expectedSig = crypto
-    .createHmac('sha256', keySecret)
-    .update(`${razorpay_order_id}|${razorpay_payment_id}`)
-    .digest('hex');
-  const sigA = Buffer.from(expectedSig, 'hex');
-  const sigB = Buffer.from(String(razorpay_signature || '').trim(), 'hex');
-  if (sigA.length !== sigB.length || !crypto.timingSafeEqual(sigA, sigB)) {
-    throw new ApiError(401, 'Invalid Razorpay payment signature.');
-  }
-
-  const user = await queryOne('SELECT * FROM users WHERE id = $1', [userId]);
-  const plan = PLAN_CATALOG[order.plan_id];
-  if (!user || !plan) {
-    throw new ApiError(404, 'Plan or user record not found.');
-  }
-
-  if (order.status === 'paid') {
-    return {
-      receipt: {
-        orderId: order.id,
-        paymentId: order.razorpay_payment_id || razorpay_payment_id,
-        planId: plan.id,
-        planName: plan.name,
-        amountInr: plan.priceInr,
-        subscribedAt: order.paid_at,
-        expiresAt: user.subscription_expires_at,
-      },
-      subscription: await getSubscriptionState(userId),
-    };
-  }
-
-  return activatePlanForUser({
-    userId,
-    userEmail: user.email,
-    userRole: user.role,
-    orderId: order.id,
-    plan,
-    paymentId: String(razorpay_payment_id),
-    provider: 'razorpay',
-    razorpayOrderId: String(razorpay_order_id),
-    insertOrder: false,
-  });
-}
-
-export async function activateSubscriptionOrderFromWebhook({
-  orderId,
-  paymentId = 'razorpay_paid',
-  paidPaise = 0,
-}) {
-  const order = await queryOne('SELECT * FROM subscription_orders WHERE id = $1', [orderId]);
-  if (!order) return null;
-
-  if (order.status === 'paid') {
-    return { ok: true, idempotent: true, orderId: order.id };
-  }
-
-  const expectedPaise = Number(order.amount_inr) * 100;
-  if (!Number.isFinite(paidPaise) || paidPaise < expectedPaise) {
-    throw new ApiError(400, `Paid amount mismatch for subscription order ${orderId}.`);
-  }
-
-  const now = new Date();
-  const nowIso = now.toISOString();
-  const expiresIso = new Date(
-    now.getTime() + Number(order.period_days || 30) * 24 * 60 * 60 * 1000
-  ).toISOString();
-
-  await query(
-    `UPDATE subscription_orders
-     SET status = 'paid', razorpay_payment_id = $1, paid_at = $2
-     WHERE id = $3`,
-    [paymentId, nowIso, order.id]
-  );
-
-  await query(
-    `UPDATE users
-     SET subscription_plan = $1,
-         subscription_status = 'active',
-         subscription_started_at = $2,
-         subscription_expires_at = $3
-     WHERE id = $4`,
-    [order.plan_id, nowIso, expiresIso, order.user_id]
-  );
-
-  return { ok: true, orderId: order.id, planId: order.plan_id };
+export async function activateSubscriptionOrderFromWebhook(){
+  throw new ApiError(410,'Use the verified workspace payment endpoint.');
 }

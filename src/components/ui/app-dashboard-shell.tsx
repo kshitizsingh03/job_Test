@@ -65,7 +65,7 @@ import { Kpis, Chart } from "./charts";
 import { Assistant, Catalogue, ReportSuite, ServiceInfo, ServiceMenu } from "./features";
 import "./dashboard.css";
 import {useSteps} from '../../useSteps.js';
-import AdminOnboardingPage from '../../pages/admin/AdminOnboardingPage.jsx';
+import {ClientPayments,ClientSettings,PaymentNotice} from '../../commerce/Panels.jsx';
 import AdminProfile,{useMailProfile} from '../../pages/admin/AdminProfile.jsx';
 import AdminSettingsPage from '../../pages/admin/AdminSettingsPage.jsx';
 import { PlacementDesk, TeamAccess } from './PlacementDesk.jsx';
@@ -77,6 +77,7 @@ const pages = [
   ["Learners", BookOpen],
   ["Users", Users],
   ["Analytics", ChartNoAxesCombined],
+  ["Payments",Wallet],
   ["Profile",CircleUserRound],
   ["Settings", Settings],
 ] as const;
@@ -348,9 +349,26 @@ function Workspace({
   onSignOut?: AppDashboardShellProps["onSignOut"];
 }) {
   const [data, setData] = useState(initial);
+  useEffect(()=>{
+    if(!source.load || !initial.commerce)return;
+    let mounted=true;
+    let loading=false;
+    const sync=async()=>{
+      if(document.hidden||loading)return;
+      loading=true;
+      try{
+        const updated=await source.load();
+        if(mounted)setData(prev=>Number(updated.commerce?.journal?.[0]?.id||0)<Number(prev.commerce?.journal?.[0]?.id||0)?prev:updated);
+      }catch{/* Keep the last verified state on transient failures. */}
+      finally{loading=false}
+    };
+    const timer=window.setInterval(sync,60000);
+    document.addEventListener('visibilitychange',sync);
+    return ()=>{mounted=false;window.clearInterval(timer);document.removeEventListener('visibilitychange',sync)};
+  },[source,initial]);
   const {location, params, change, visit, close, back}=useSteps();
   const routes:Record<Page,string>={Home:'/admin',Products:'/admin/products',Membership:'/admin/membership',
-    Learners:'/admin/learners',Users:'/admin/students',Analytics:'/admin/analytics',Profile:'/admin/profile',Settings:'/admin/settings'};
+    Learners:'/admin/learners',Users:'/admin/students',Analytics:'/admin/analytics',Payments:'/admin/payments',Profile:'/admin/profile',Settings:'/admin/settings'};
   const tools:Record<string,string>={desk:'/admin/job-ready',jobs:'/admin/jobs',posts:'/admin/announcements',
     invite:'/admin/invite',paid:'/admin/onboarding'};
   const path=location.pathname.replace(/\/$/,'');
@@ -372,7 +390,7 @@ function Workspace({
   useEffect(()=>{setMenu("");setQuery("");setOffset(0);setStatus("All students");
     window.scrollTo(0,0)},[path,batch]);
 
-  const pref = "jobready:" + data.user.email + ":";
+  const pref = "jobready:"+(data.commerce?.slug||"main")+":" + data.user.email + ":";
   function saved(key: string) {
     try {
       return localStorage.getItem(pref + key);
@@ -759,6 +777,7 @@ function Workspace({
     Learners: "Learners",
     Users: "Users",
     Analytics: trends ? "Advanced Analytics" : "Analytics Suite",
+    Payments: "Payments",
     Profile: "Profile",
     Settings: "Settings",
   };
@@ -778,6 +797,7 @@ function Workspace({
     Analytics: trends
       ? "Compare learning activity and acquisition over time."
       : "Track enrollments, batches, and student activity across your platform.",
+    Payments: "Wallet, student payments and account history.",
     Profile: "Manage your details and the email address used for student invitations.",
     Settings: "Your account and dashboard preferences.",
   };
@@ -999,14 +1019,14 @@ function Workspace({
             <b>{page}</b>
           </div>
           <div className="row tools">
-            <div
+            <button onClick={()=>go("Payments")}
               className="balance row"
               aria-label={"Total credit " + rupees(data.creditPaise)}
             >
               <Wallet size={15} />
               <span>Total credit</span>
               <b>{rupees(data.creditPaise)}</b>
-            </div>
+            </button>
             {hasJob&&<button className="balance row jr-mail-credit" title="Email credits · Invite a student"
               aria-label={'Email credits '+(mail.profile?.credits??'')+'. Send onboarding email'}
               onClick={()=>{
@@ -1102,7 +1122,7 @@ function Workspace({
                 onClick={() => toggle("bell")}
               >
                 <Bell />
-                {hasJob && !read && <i />}
+                {hasJob && (!read || data.commerce?.balance<0) && <i />}
               </button>
               {menu === "bell" && (
                 <div className="pop notes">
@@ -1121,6 +1141,8 @@ function Workspace({
                     </button>
                   </div>
                   <p>{dateLabel(data.today, true)}</p>
+                  {data.commerce?.journal?.slice(0,3).map((r:any)=>
+                    <button key={r.id} onClick={()=>go("Payments")}>{r.kind}{Number(r.delta)?' · '+rupees(Number(r.delta)):''} <ArrowRight/></button>)}
                   <button onClick={() => go("Analytics")}>
                     {today.signups} sign-ups and {today.enrolments} enrolments
                     today <ArrowRight />
@@ -1150,6 +1172,7 @@ function Workspace({
           </div>
         </header>
         <main>
+          {page!=="Payments"&&data.commerce&&<PaymentNotice billing={data.commerce} open={()=>go("Payments")}/>}
           {(page!=="Home" || batch || params.size>0) && <button className="link jr-back" onClick={()=>back(jobOpen&&tool!=="desk"?tools.desk:"/admin")}><ChevronLeft size={16}/> Back</button>}
           <div className="intro between">
             <div>
@@ -1270,14 +1293,15 @@ function Workspace({
           {(page === "Membership" || (page === "Products" && !jobOpen)) && (
             <Catalogue ownedOnly={page === "Products"} data={data} choose={choose} />
           )}
-          {tool==="paid" && hasJob && <AdminOnboardingPage/>}
+          {(page==="Payments"||tool==="paid")&&<ClientPayments data={data} refresh={async()=>setData(await source.load())}
+            assign={async (id:string,b:string)=>{if(source.updateStudentBatch)setData(await source.updateStudentBatch(id,b))}}/>}
           {page === "Products" && jobOpen && tool!=="paid" && hasJob && (
-            <PlacementDesk mail={mail} openProfile={()=>go("Profile")} data={data} tool={tool} setTool={setTool} initialBatch={batch}
+            <PlacementDesk refresh={async()=>setData(await source.load())} mail={mail} openProfile={()=>go("Profile")} data={data} tool={tool} setTool={setTool} initialBatch={batch}
               createBatch={()=>launch("add")} students={()=>go("Users",batch)}
               move={async (id:string,target:string)=>{
                 if (!source.updateStudentBatch) throw new Error("Batch assignments are unavailable.");
                 setData(await source.updateStudentBatch(id,target));
-              }} paid={()=>setTool("paid")}/>
+              }} paid={()=>go("Payments")}/>
           )}
           {page === "Users" && !restricted && (
             <>
@@ -1399,6 +1423,7 @@ function Workspace({
 
           {page==="Profile"&&<AdminProfile mail={mail} onSignOut={onSignOut} invite={hasJob?()=>openTool('invite'):null}/>}
           {audit && <AdminSettingsPage/>}
+          {page==="Settings"&&!audit&&<ClientSettings data={data} refresh={async()=>setData(await source.load())}/>}
           {page === "Settings" && !audit && (
             <div className="pair">
               <section className="panel details">

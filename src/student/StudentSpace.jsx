@@ -1,3 +1,4 @@
+import {StudentLogo} from '../commerce/Panels.jsx';
 import {useConfirm} from '../components/ui/ConfirmAction.jsx';
 import {useSteps} from '../useSteps.js';
 import React,{useState,useEffect} from 'react';
@@ -45,7 +46,7 @@ export function StudentShell({children}){
   },[pathname,open]);
   return <div className="student campus">
     <aside className="campus-nav">
-      <Link to="/" className="wordmark"><i>J</i> Job Ready</Link>
+      <Link to="/" className="wordmark"><StudentLogo branding={studentDashboard?.branding}/></Link>
       <span className="eyebrow">Student workspace</span>
       <nav style={subscription.entitlements?.jobPosts===false?{'--nav-items':5}:undefined}>{menu.filter(([to])=>to!=='/jobs'||subscription.entitlements?.jobPosts!==false).map(([to,Icon,text])=><NavLink key={to} to={to}><Icon/>{text}</NavLink>)}</nav>
       <div className="plan"><small>{user.batch||'Your campus'}</small>

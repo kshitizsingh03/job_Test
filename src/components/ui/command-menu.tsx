@@ -220,12 +220,12 @@ export function CommandMenu({
     },
     {
       id: "adm-onboarding",
-      label: "Admin Onboarding",
-      description: "Razorpay links, QR codes & payments",
+      label: "Payments",
+      description: "Wallet, student payments and admissions",
       group: "Admin Console",
       icon: CreditCard,
       keywords: ["payments", "razorpay", "qr"],
-      onSelect: () => run(() => onNavigate("/admin/onboarding")),
+      onSelect: () => run(() => onNavigate("/admin/payments")),
     },
     {
       id: "adm-jobs",

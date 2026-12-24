@@ -1,3 +1,5 @@
+import {base} from './services/campus.js';
+import {Entrance,Owner} from './commerce/Owner.jsx';
 import React from 'react';
 import {ConfirmActions} from './components/ui/ConfirmAction.jsx';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
@@ -55,6 +57,8 @@ function AppRoutes() {
 
   return (
     <Routes>
+      <Route path="/enter" element={<AdminWorkspaceGuard><Entrance/></AdminWorkspaceGuard>}/>
+      <Route path="/saas" element={authUser?.owner?<Owner/>:<Navigate to="/admin/login" replace/>}/>
       <Route
         path="/login"
         element={
@@ -73,7 +77,7 @@ function AppRoutes() {
       />
 
       <Route path="/admin/*" element={
-        <AdminWorkspaceGuard><AdminHomePage /></AdminWorkspaceGuard>
+        <AdminWorkspaceGuard>{authUser?.ownerOnly?<Navigate to="/saas" replace/>:<AdminHomePage />}</AdminWorkspaceGuard>
       } />
 
       <Route
@@ -82,7 +86,7 @@ function AppRoutes() {
           !authUser ? (
             <LoginPage />
           ) : authUser.role === 'admin' || authUser.role === 'super_admin' ? (
-            <Navigate to="/admin" replace />
+            <Navigate to={authUser.owner?"/enter":"/admin"} replace />
           ) : !onboardingDone ? (
             <Welcome />
           ) : (
@@ -113,7 +117,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <AppProvider>
-        <BrowserRouter>
+        <BrowserRouter basename={base}>
           <ConfirmActions><AppRoutes /></ConfirmActions>
         </BrowserRouter>
       </AppProvider>

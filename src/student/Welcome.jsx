@@ -1,3 +1,5 @@
+import {campus} from '../services/campus.js';
+import {StudentLogo} from '../commerce/Panels.jsx';
 import {useSteps} from '../useSteps.js';
 import React,{useEffect,useRef,useState} from 'react';
 import { ArrowRight, UploadCloud, Check, LogOut, MailCheck } from 'lucide-react';
@@ -9,7 +11,7 @@ import { AIOrbAvatar } from '../components/ui/ai-orb-avatar.tsx';
 import OnboardingGate from '../components/OnboardingGate.jsx';
 import './student.css';
 
-const inviteKey='jr.batch-invitation';
+const inviteKey='jr.batch-invitation.'+campus;
 export function captureInvite(){
   if(typeof window==='undefined')return '';
   const match=window.location.hash.match(/^#join=([0-9a-f]{64})$/);
@@ -108,7 +110,7 @@ export function Welcome(){
   const first=(intake?.personal?.name||authUser?.name||'there').split(' ')[0];
   const options=[...new Set([...roles,...(intake?.target?.role?[intake.target.role]:[]),...suggestions])];
   return <main className="student welcome">
-    <header>{!busy&&step!==defaultStep?<button className="bare" onClick={()=>back('/')}>← Back</button>:<b className="wordmark"><i>J</i> Job Ready</b>}<button className="bare" disabled={busy} onClick={logout}><LogOut/>Sign out</button></header>
+    <header>{!busy&&step!==defaultStep?<button className="bare" onClick={()=>back('/')}>← Back</button>:<b className="wordmark"><StudentLogo branding={studentDashboard?.branding}/></b>}<button className="bare" disabled={busy} onClick={logout}><LogOut/>Sign out</button></header>
     <section className={'welcome-card'+(step==='score'?' score-popup':'')} aria-live="polite">
       <Orb busy={busy} front={step==='reading'||step==='upload'}/>
       {step==='upload' && <>

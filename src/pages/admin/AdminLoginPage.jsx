@@ -1,3 +1,4 @@
+import {campus} from '../../services/campus.js';
 import React, { useEffect } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { SmokeLogin } from '@/components/ui/smoke-login';
@@ -15,13 +16,13 @@ export default function AdminLoginPage() {
 
   useEffect(() => {
     if (authUser && (authUser.role === 'admin' || authUser.role === 'super_admin')) {
-      navigate('/admin', { replace: true });
+      navigate('/enter', { replace: true });
     }
   }, [authUser, navigate]);
 
   const handleBackupSubmit = async ({ email, password }) => {
     await loginAdminBackup({ email, password });
-    navigate('/admin', { replace: true });
+    navigate('/enter', { replace: true });
   };
 
   const handleProviderSignIn = async (provider) => {
@@ -29,7 +30,7 @@ export default function AdminLoginPage() {
     if (!googleClientId) {
       throw new Error('Google Sign-In is not configured yet (GOOGLE_CLIENT_ID missing on server).');
     }
-    window.location.assign('/api/auth/google/start?portal=admin');
+    window.location.assign('/api/auth/google/start?portal=admin&campus='+campus);
   };
 
   return (
@@ -38,12 +39,12 @@ export default function AdminLoginPage() {
       headline="Guide every batch with precision."
       tagline="Live readiness metrics, weekly progress & instant student alerts."
       title="Admin Portal"
-      subtitle="Sign in with your approved Admin Google account or Super Admin backup password."
+      subtitle="Continue with your approved Google account."
       onSubmit={handleBackupSubmit}
       onProviderSignIn={handleProviderSignIn}
       showAppleProvider={false}
       googleLabel="Continue with Google (Admin)"
-      signUpHref="/login"
+      googleOnly={campus!=="main"}
       externalError={urlError}
       defaultTheme="dark"
       footer={

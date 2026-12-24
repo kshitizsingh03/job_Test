@@ -1,0 +1,145 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
+import {PGlite} from '@electric-sql/pglite';
+import {setPoolForTests,query,queryOne,inCampus,newId,runMigrations} from '../server/db.js';
+import {OWNER,client,settings,ownerAction,ownerView,admit,runBilling} from '../server/services/platform.js';
+import {billingView,checkout,verify,paymentEvent} from '../server/services/checkout.js';
+import {createSession,getSessionFromRequest,authenticateWithVerifiedGoogleUser} from '../server/lib/auth.js';
+const tenant=fn=>inCampus('west',fn);
+const owner={owner:true,email:OWNER};
+const act=(action,o={})=>ownerAction(owner,{action,slug:'west',...o});
+const prices={starter_150:280,growth_300:460,pro_400:995};
+const sig=(key,data)=>createHmac('sha256',key).update(data).digest('hex');
+test('Owner, workspace isolation and live ledger rules',async t=>{
+ const db=new PGlite();setPoolForTests(db);t.after(()=>db.close());
+ await runMigrations();await runMigrations();
+ await act('create',{name:'West',email:'west@example.test'});
+ const user=await tenant(()=>queryOne('SELECT * FROM users'));
+ const batchId=newId();
+ await tenant(()=>query('INSERT INTO admin_batches(id,name) VALUES($1,$2)',[batchId,'Final year']));
+ const info={name:'Student',email:'first@example.test',phone:'9876543210',college:'West',stream:'BSc',batchId,planId:'pro_400',expectedCost:400};
+ await t.test('Tenant scope never falls through to public',async()=>{
+   assert.equal(user.role,'super_admin');
+   assert.equal(await queryOne('SELECT id FROM users WHERE id=$1',[user.id]),null);
+   const session=await tenant(()=>createSession(user.id));
+   const req={headers:{cookie:'jr_session_west='+session.sessionToken+'; jr_session='+session.sessionToken}};
+   assert.equal(await getSessionFromRequest(req),null);
+   assert.equal((await tenant(()=>getSessionFromRequest(req))).user.owner,false);
+   await assert.rejects(()=>ownerAction(user,{action:'pause',slug:'main'}),/Owner/);
+   await assert.rejects(()=>act('retail',{prices}),/Unknown/);
+   await assert.rejects(()=>tenant(()=>settings({...user,owner:true},{action:'retail',prices})),/client/);
+   await assert.rejects(()=>tenant(()=>admit(user,info)),/credit/);
+ });
+ await t.test('Manual request, receipt protection, retail independence and monthly activation',async()=>{
+   await tenant(()=>settings(user,{action:'request',amount:1200}));
+   const [req]=(await ownerView()).requests;
+   await act('approve',{id:req.id,amount:99999,ref:'bank001'});
+   await assert.rejects(()=>act('approve',{id:req.id,ref:'bank002'}),/processed/);
+   await assert.rejects(()=>act('credit',{amount:3000,ref:'bank001'}),/reference/);
+   await tenant(()=>settings(user,{action:'retail',prices}));
+   await tenant(()=>admit(user,info));
+   await assert.rejects(()=>tenant(()=>admit(user,info)),/already/);
+   const b=await tenant(billingView);
+   assert.equal(Number(b.balance),80000);assert.equal(b.sales[0].amount_inr,995);
+   assert.ok(new Date(b.sales[0].subscription_expires_at)>new Date(Date.now()+27*86400000));
+   await act('costs',{prices:{...prices,starter_150:170}});
+   assert.equal((await tenant(client)).retail.starter_150,280);
+   assert.equal((await client()).rates.starter_150,150);
+ });
+ await t.test('Razorpay account separation, minimum and replay protection',async()=>{
+   Object.assign(process.env,{CLIENT_RAZORPAY_JSON:JSON.stringify({west:{keyId:'west',secret:'s',webhook:'events'}}),
+    PLATFORM_RAZORPAY_KEY_ID:'platform',PLATFORM_RAZORPAY_KEY_SECRET:'p',PLATFORM_RAZORPAY_WEBHOOK_SECRET:'funds'});
+   const order=async(url,opt)=>Response.json({id:'order_'+newId(),amount:JSON.parse(opt.body).amount});
+   await assert.rejects(()=>tenant(()=>checkout(user.id,{amount:3999},'wallet',order)),/minimum/);
+   const {order:w}=await tenant(()=>checkout(user.id,{amount:4000},'wallet',order));
+   assert.equal(w.keyId,'platform');
+   const raw=Buffer.from(JSON.stringify({event:'payment.captured',payload:{payment:{entity:{id:'pay_wallet',order_id:w.razorpayOrderId,amount:400000,status:'captured',currency:'INR'}}}}));
+   await assert.rejects(()=>paymentEvent(raw,sig('events',raw),'wallet'),/signature/);
+   await paymentEvent(raw,sig('funds',raw),'wallet');await paymentEvent(raw,sig('funds',raw),'wallet');
+   const s=await tenant(()=>authenticateWithVerifiedGoogleUser({email:'second@example.test',name:'Student',sub:'two'}));
+   const {order:o}=await tenant(()=>checkout(s.id,{planId:'starter_150',priceInr:1},'student',order));
+   assert.equal(o.keyId,'west');assert.equal(o.amount,28000);
+   const retry=await tenant(()=>checkout(s.id,{planId:"starter_150"},"student",order));assert.equal(retry.order.razorpayOrderId,o.razorpayOrderId);
+   const b={subscriptionOrderId:o.subscriptionOrderId,razorpay_order_id:o.razorpayOrderId,razorpay_payment_id:'pay_abc',
+     razorpay_signature:sig('s',o.razorpayOrderId+'|pay_abc')};
+   const pay=(amount=28000)=>tenant(()=>verify(s.id,b,'student',async()=>Response.json({id:'pay_abc',amount,order_id:o.razorpayOrderId,status:'captured',currency:'INR'})));
+   await assert.rejects(()=>pay(10),/confirmed/);
+   await pay();await pay();
+   const bill=await tenant(billingView);
+   assert.equal(Number(bill.balance),463000);assert.equal(bill.sales.length,2);assert.equal(bill.sales[0].batch,'Unassigned');
+ });
+ await t.test('61st account, monthly fee, arrears, access and recovery',async()=>{
+   await tenant(()=>query("INSERT INTO users(id,email,name,role) SELECT gen_random_uuid(),i||'@example.test','S','student' FROM generate_series(1,58) i"));
+   await runBilling();assert.equal((await tenant(client)).due,null);
+   const newcomer=i=>tenant(()=>authenticateWithVerifiedGoogleUser({email:i+'@example.test',name:'S',sub:i}));
+   await newcomer('sixtyone'); await runBilling();
+   assert.equal(Number((await tenant(client)).balance),213000);
+   await query("UPDATE jr_control.clients SET due=now()-interval '1 day' WHERE slug='west'");
+   await runBilling();await runBilling();
+   assert.equal(Number((await tenant(client)).balance),-37000);
+   await assert.rejects(()=>newcomer('blocked'),/Outstanding/);
+   assert.equal((await newcomer('sixtyone')).active,true);
+   await act('credit',{amount:500,ref:'bank003'});
+   await act('pause');await assert.rejects(()=>newcomer('blocked'),/paused/);
+   await act('resume');await newcomer('allowed');
+ });
+});
+
+test('Owner HTTP gate and Google workspace journeys',async t=>{
+  const db=new PGlite();setPoolForTests(db);t.after(()=>db.close());
+  Object.assign(process.env,{DATABASE_URL:'postgres://offline.test/test',ADMIN_EMAIL:OWNER,ADMIN_PASSWORD:newId(),
+    GOOGLE_CLIENT_ID:'test',GOOGLE_CLIENT_SECRET:'test',BASE_URL:'http://localhost',OWNER_ONLY:'false',CRON_SECRET:newId()});
+  const {handleApiRequest,resetBootstrapForTests}=await import('../server/httpHandler.js');
+  resetBootstrapForTests();
+  const send=async(path,headers={},body,expected=200)=>{
+    const responseHeaders={};
+    let data;
+    const res={setHeader(k,v){responseHeaders[k]=v},end(raw){data=raw?JSON.parse(raw):{}}};
+    await handleApiRequest({url:'/api/'+path,method:body?'POST':'GET',headers:{host:'localhost',origin:'http://localhost',...headers},body},res,{
+      verifyGoogleToken:async token=>({sub:'test-'+token,iss:'accounts.google.com',aud:'test',email:token,email_verified:!token.startsWith('unverified'),name:'Test user'})
+    });
+    assert.equal(res.statusCode,expected,path+' '+data?.error);
+    const cookies=responseHeaders['Set-Cookie'];
+    return {data,headers:cookies?{cookie:[cookies].flat().map(c=>c.split(';')[0]).join('; '),'x-csrf-token':data?.csrfToken}:null};
+  };
+  const google=(idToken,portal='admin')=>({portal,idToken});
+  await send('owner/overview',{},null,401);
+  const password=await send('auth/admin/login',{},{email:OWNER,password:process.env.ADMIN_PASSWORD});
+  await send('owner/overview',password.headers,null,403);
+  await send('auth/google',{},google('unverified@test.invalid'),403);
+  const {headers:h,data}=await send('auth/google',{},google(OWNER));
+  assert.ok(data.user.owner);
+  assert.ok((await send('auth/me',h)).data.user.owner);
+  await send('owner/overview',h);
+  await send('owner/action',{cookie:h.cookie},{action:'defaults',prices},403);
+  await send('owner/action',{...h,origin:'https://wrong.invalid'},{action:'defaults',prices},403);
+  await send('admin/billing/settings',h,{action:'retail',prices},403);
+  await send('owner/action',h,{action:'create',slug:'north',name:'College',email:'admin@test.invalid'});
+  const campusHeaders={'x-campus':'north'};
+  await send('admin/dashboard',{...campusHeaders,...h},null,401);
+  const login=await send('auth/google',campusHeaders,google('admin@test.invalid'));
+  const admin={...campusHeaders,...login.headers};
+  assert.equal(login.data.user.canSetPricing,true);
+  await send('owner/overview',admin,null,403);
+  await send('admin/billing/settings',admin,{action:'retail',prices});
+  await send('admin/billing/settings',admin,{action:'costs',prices},400);
+  const snapshot=(await send('admin/dashboard',admin)).data;
+  assert.equal(snapshot.commerce.retail.pro_400,995);
+  assert.equal(snapshot.commerce.rates.pro_400,400);
+  assert.equal(snapshot.batches.length,0);
+  assert.equal(snapshot.students.length,0);
+  const student=await send('auth/google',campusHeaders,google('student@test.invalid','student'));
+  const sh={...campusHeaders,...student.headers};
+  const dash=(await send('student/dashboard',sh)).data;
+  assert.equal((dash.dashboard||dash).branding.plans.find(p=>p.id==='pro_400').priceInr,995);
+  await send('admin/billing',sh,null,403);
+  await send('admin/onboardings/0/mark-paid',admin,{},410);
+  await send('cron/billing',{},null,403);
+  await send('cron/billing',{authorization:'Bearer '+process.env.CRON_SECRET});
+  process.env.OWNER_ONLY='true';
+  await send('admin/dashboard',h,null,403);
+  await send('owner/overview',h);
+  await send('auth/logout',h,{});
+  await send('owner/overview',h,null,401);
+});

@@ -33,7 +33,7 @@ export default function IndustryDemandsCard({
             className="px-3 py-1.5 rounded-full bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
           >
             <Crown className="w-3.5 h-3.5 text-amber-300" />
-            <span>Unlock in ₹300/mo</span>
+            <span>Compare plans</span>
           </button>
         )}
       </div>
@@ -46,7 +46,7 @@ export default function IndustryDemandsCard({
               <span>{demands.length || 4} trending role updates &amp; skill demands ready</span>
             </div>
             <p className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
-              Upgrade to Growth Plan (₹300/mo) or JobReady Pro (₹400/mo) for full platform access to new demands and regular job role updates.
+              Upgrade to Growth Plan or JobReady Pro for full platform access to new demands and regular job role updates.
             </p>
           </div>
           <button

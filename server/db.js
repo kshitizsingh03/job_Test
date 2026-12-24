@@ -11,6 +11,26 @@ const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const MIGRATIONS_DIR = path.join(ROOT_DIR, 'supabase', 'migrations');
 
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+const scope = new AsyncLocalStorage();
+export const campus = () => scope.getStore()?.slug || 'main';
+export const prefix = () => campus()==='main'?'':'/c/'+campus();
+export function inCampus(slug, work) {
+  if(typeof slug!=='string'||!/^[a-z][a-z0-9_]{2,30}$/.test(slug)||slug==='control') throw new ApiError(400,'Invalid workspace.');
+  return scope.run({slug},work);
+}
+export async function provisionSchema(slug){
+  if(campus()!==slug || slug==='main') throw new ApiError(409,'Reserved workspace.');
+  const db=scope.getStore().db;
+  await db.query('CREATE SCHEMA "jr_'+slug+'"');
+  await db.query('SET LOCAL search_path TO "jr_'+slug+'"');
+  await db.query('CREATE TABLE schema_migrations(filename text PRIMARY KEY, applied_at timestamptz DEFAULT now())');
+  for(const file of fs.readdirSync(MIGRATIONS_DIR).filter(f=>f.endsWith('.sql')&&!f.endsWith('_platform.sql')).sort()){
+    const sql=fs.readFileSync(path.join(MIGRATIONS_DIR,file),'utf8');
+    if(db.exec)await db.exec(sql);else await db.query(sql);
+    await db.query('INSERT INTO schema_migrations(filename) VALUES($1)',[file]);
+  }
+}
 let poolInstance = null;
 
 export function validateDbEnv() {
@@ -39,7 +59,7 @@ export function getPool() {
     max: Number(process.env.PG_POOL_MAX || 5),
     idleTimeoutMillis: 10_000,
     connectionTimeoutMillis: 10_000,
-    ssl: shouldUseSsl(connectionString) ? { rejectUnauthorized: false } : false,
+    ssl: shouldUseSsl(connectionString) ? { rejectUnauthorized: true, ...(process.env.PG_CA_PEM?{ca:process.env.PG_CA_PEM.replace(/\\n/g,'\n')}:{}) } : false,
   });
 
   pool.on('error', (err) => {
@@ -70,11 +90,17 @@ export async function closePool() {
 
 export async function inTransaction(work) {
   const pool=getPool();
-  if(!pool.connect)return pool.transaction(work); // Local PGlite tests
+  if(scope.getStore()?.db)return work(scope.getStore().db);
+  const run=async db=>{
+    const slug=campus();
+    if(slug!=='main')await db.query('SET LOCAL search_path TO "jr_'+slug+'"');
+    return scope.run({slug,db},()=>work(db));
+  };
+  if(!pool.connect)return pool.transaction(run); // Local PGlite tests
   const client=await pool.connect();
   try{
     await client.query('BEGIN');
-    const result=await work(client);
+    const result=await run(client);
     await client.query('COMMIT');
     return result;
   }catch(error){
@@ -85,6 +111,8 @@ export async function inTransaction(work) {
 
 export async function query(sql, params = []) {
   const pool = getPool();
+  if(scope.getStore()?.db)return scope.getStore().db.query(sql,params);
+  if(campus()!=='main')return inTransaction(db=>db.query(sql,params));
   return pool.query(sql, params);
 }
 
@@ -127,7 +155,7 @@ export async function runMigrations(migrationsDir = MIGRATIONS_DIR) {
   `);
 
   if (!fs.existsSync(migrationsDir)) {
-    return { applied: [], skipped: [] };
+    throw new ApiError(503,'Database migration files missing from deployment.');
   }
 
   const files = fs
@@ -152,6 +180,10 @@ export async function runMigrations(migrationsDir = MIGRATIONS_DIR) {
     const shouldRelease = Boolean(pool.connect && client.release);
     try {
       await client.query('BEGIN');
+      await client.query('LOCK TABLE schema_migrations IN EXCLUSIVE MODE');
+      if((await client.query('SELECT 1 FROM schema_migrations WHERE filename=$1',[filename])).rows.length){
+        await client.query('COMMIT');skipped.push(filename);continue;
+      }
       if (typeof client.exec === 'function' && !pool.connect) {
         await client.exec(sql);
       } else {

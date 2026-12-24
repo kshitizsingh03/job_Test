@@ -1,3 +1,6 @@
+import {OWNER,newStudent} from '../services/platform.js';
+import {campus} from '../db.js';
+const scoped=name=>campus()==='main'?name:name+'_'+campus();
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { OAuth2Client } from 'google-auth-library';
@@ -19,13 +22,14 @@ export function hashSessionToken(rawToken) {
 }
 
 export function checkAuthRateLimit(req, bucket = 'auth') {
-  if (process.env.DISABLE_AUTH_RATE_LIMIT === '1') return;
+  if (process.env.NODE_ENV!=='production'&&process.env.DISABLE_AUTH_RATE_LIMIT === '1') return;
   const ip =
     req.headers['x-forwarded-for']?.split(',')[0]?.trim() ||
     req.socket?.remoteAddress ||
     'local';
   const key = `${bucket}:${ip}`;
   const now = Date.now();
+  if(authAttempts.size>10000){for(const [k,times] of authAttempts)if(times.at(-1)<now-AUTH_WINDOW_MS)authAttempts.delete(k)}
   const recent = (authAttempts.get(key) || []).filter((ts) => now - ts < AUTH_WINDOW_MS);
   if (recent.length >= AUTH_MAX_ATTEMPTS) {
     throw new ApiError(429, 'Too many sign-in attempts. Please wait a few minutes and try again.');
@@ -83,6 +87,7 @@ export async function ensureSuperAdmin() {
       : bcrypt.hashSync(adminPassword, BCRYPT_ROUNDS);
 
     if (existing.role !== 'super_admin' || existing.active !== true || !passwordMatches) {
+      await revokeAllUserSessions(existing.id);
       await query(
         `UPDATE users
          SET role = 'super_admin', active = true, password_hash = $1, last_active_at = $2
@@ -187,7 +192,13 @@ export async function exchangeGoogleCode({ code, redirectUri }) {
  */
 export async function authenticateWithVerifiedGoogleUser(googleUser, portal = 'student') {
   const now = new Date().toISOString();
+  if(campus()==='main'&&googleUser.email===OWNER&&portal==='admin'){
+    await query("INSERT INTO users(id,email,name,role,batch) VALUES($1,$2,$3,'super_admin','') ON CONFLICT(email) DO NOTHING",[newId(),OWNER,googleUser.name]);
+  }
   const existing = await queryOne('SELECT * FROM users WHERE email = $1', [googleUser.email]);
+  if(existing?.google_sub&&existing.google_sub!==googleUser.sub)throw new ApiError(403,'Google identity mismatch.');
+  if(portal!=='admin'&&existing&&existing.role!=='student')throw new ApiError(403,'Use admin sign-in for this account.');
+  if(campus()==='main'&&googleUser.email===OWNER&&portal!=='admin')throw new ApiError(403,'Use the admin sign-in.');
 
   if (portal === 'admin') {
     if (
@@ -234,6 +245,7 @@ export async function authenticateWithVerifiedGoogleUser(googleUser, portal = 's
     return linkPaidOnboardingOnSignIn(await queryOne('SELECT * FROM users WHERE id = $1', [existing.id]));
   }
 
+  return newStudent(async()=>{
   const userId = newId();
   await query(
     `INSERT INTO users (id, email, name, role, google_sub, photo_url, batch, active, last_active_at, created_at)
@@ -242,6 +254,7 @@ export async function authenticateWithVerifiedGoogleUser(googleUser, portal = 's
   );
 
   return linkPaidOnboardingOnSignIn(await queryOne('SELECT * FROM users WHERE id = $1', [userId]));
+  });
 }
 
 /**
@@ -283,6 +296,7 @@ export async function registerStudentWithPassword({ email, password, name }) {
   const cleanName = String(name || '').trim() || cleanEmail.split('@')[0] || 'Student';
   const rawPass = String(password || '');
 
+  if (cleanEmail===OWNER) throw new ApiError(403,"Use Google admin sign-in.");
   if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     throw new ApiError(400, 'Please enter a valid email address.');
   }
@@ -297,6 +311,7 @@ export async function registerStudentWithPassword({ email, password, name }) {
 
   const hash = await bcrypt.hash(rawPass, BCRYPT_ROUNDS);
   const now = new Date().toISOString();
+  return newStudent(async()=>{
   const userId = newId();
 
   await query(
@@ -306,6 +321,7 @@ export async function registerStudentWithPassword({ email, password, name }) {
   );
 
   return linkPaidOnboardingOnSignIn(await queryOne('SELECT * FROM users WHERE id = $1', [userId]));
+  });
 }
 
 export async function loginStudentWithPassword({ email, password }) {
@@ -344,6 +360,7 @@ export async function loginSuperAdminWithPassword({ email, password }) {
   }
 
   const user = await queryOne('SELECT * FROM users WHERE email = $1', [cleanEmail]);
+  if (cleanEmail===OWNER&&process.env.OWNER_ONLY==='true')throw new ApiError(403,"Use Google sign-in.");
   if (!user || user.role !== 'super_admin' || user.active !== true || !user.password_hash) {
     throw new ApiError(403, 'Backup password login is only available for super_admin.');
   }
@@ -358,18 +375,18 @@ export async function loginSuperAdminWithPassword({ email, password }) {
   return linkPaidOnboardingOnSignIn(await queryOne('SELECT * FROM users WHERE id = $1', [user.id]));
 }
 
-export async function createSession(userId) {
+export async function createSession(userId,ownerVerified=false) {
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashSessionToken(rawToken);
   const csrfToken = crypto.randomBytes(24).toString('hex');
   const now = Date.now();
-  const expiresAt = new Date(now + SESSION_TTL_MS).toISOString();
+  const expiresAt = new Date(now + (ownerVerified?4*3600000:SESSION_TTL_MS)).toISOString();
   const createdAt = new Date(now).toISOString();
 
   await query(
-    `INSERT INTO sessions (token_hash, user_id, csrf_token, expires_at, created_at)
-     VALUES ($1, $2, $3, $4, $5)`,
-    [tokenHash, userId, csrfToken, expiresAt, createdAt]
+    `INSERT INTO sessions (token_hash, user_id, csrf_token, expires_at, created_at,owner_verified)
+     VALUES ($1, $2, $3, $4, $5,$6)`,
+    [tokenHash, userId, csrfToken, expiresAt, createdAt,ownerVerified]
   );
 
   return { sessionToken: rawToken, tokenHash, csrfToken, expiresAt };
@@ -416,27 +433,27 @@ export function setAuthCookies(req, res, { sessionToken, csrfToken }) {
   const secureFlag = isHttpsRequest(req) ? '; Secure' : '';
   const maxAge = Math.floor(SESSION_TTL_MS / 1000);
   res.setHeader('Set-Cookie', [
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionToken)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secureFlag}`,
-    `${CSRF_COOKIE_NAME}=${encodeURIComponent(csrfToken)}; SameSite=Lax; Path=/; Max-Age=${maxAge}${secureFlag}`,
+    `${scoped(SESSION_COOKIE_NAME)}=${encodeURIComponent(sessionToken)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secureFlag}`,
+    `${scoped(CSRF_COOKIE_NAME)}=${encodeURIComponent(csrfToken)}; SameSite=Lax; Path=/; Max-Age=${maxAge}${secureFlag}`,
   ]);
 }
 
 export function clearAuthCookies(req, res) {
   const secureFlag = isHttpsRequest(req) ? '; Secure' : '';
   res.setHeader('Set-Cookie', [
-    `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureFlag}`,
-    `${CSRF_COOKIE_NAME}=; SameSite=Lax; Path=/; Max-Age=0${secureFlag}`,
+    `${scoped(SESSION_COOKIE_NAME)}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureFlag}`,
+    `${scoped(CSRF_COOKIE_NAME)}=; SameSite=Lax; Path=/; Max-Age=0${secureFlag}`,
   ]);
 }
 
 export async function getSessionFromRequest(req) {
   const cookies = parseCookies(req);
-  const rawToken = cookies[SESSION_COOKIE_NAME];
+  const rawToken = cookies[scoped(SESSION_COOKIE_NAME)];
   if (!rawToken) return null;
 
   const tokenHash = hashSessionToken(rawToken);
   const row = await queryOne(
-    `SELECT s.token_hash, s.csrf_token, s.expires_at,
+    `SELECT s.owner_verified,s.token_hash, s.csrf_token, s.expires_at,
             u.id, u.email, u.name, u.role, u.photo_url, u.batch, u.active,
             u.linked_onboarding_id, u.paid_onboarding_slot,
             u.subscription_plan, u.subscription_status,
@@ -449,6 +466,7 @@ export async function getSessionFromRequest(req) {
   );
 
   if (!row) return null;
+  if (row.email===OWNER&&process.env.OWNER_ONLY==='true'&&!row.owner_verified)return null;
   if (row.active !== true || new Date(row.expires_at).getTime() <= Date.now()) {
     await query('DELETE FROM sessions WHERE token_hash = $1', [tokenHash]);
     return null;
@@ -460,6 +478,8 @@ export async function getSessionFromRequest(req) {
     csrfToken: row.csrf_token,
     expiresAt: row.expires_at,
     user: {
+      owner: Boolean(row.owner_verified&&campus()==='main'&&row.email===OWNER&&['admin','super_admin'].includes(row.role)),
+      ownerOnly: Boolean(campus()==='main'&&row.email===OWNER&&process.env.OWNER_ONLY==='true'),
       id: row.id,
       email: row.email,
       name: row.name,
@@ -485,7 +505,7 @@ export function verifyCsrfIfSession(req, session) {
 
   const headerToken = String(req.headers['x-csrf-token'] || '').trim();
   const cookies = parseCookies(req);
-  const cookieToken = String(cookies[CSRF_COOKIE_NAME] || '').trim();
+  const cookieToken = String(cookies[scoped(CSRF_COOKIE_NAME)] || '').trim();
 
   if (
     !headerToken ||
@@ -507,6 +527,7 @@ export async function requireAuth(req) {
 
 export async function requireRole(req, allowedRoles = []) {
   const session = await requireAuth(req);
+  if (session.user.ownerOnly) throw new ApiError(403,"Use the owner portal.");
   if (!allowedRoles.includes(session.user.role)) {
     throw new ApiError(
       403,
@@ -521,6 +542,9 @@ export async function requireRole(req, allowedRoles = []) {
 export function serializeUserForClient(user) {
   if (!user) return null;
   return {
+    canSetPricing: user.role==='super_admin'&&user.email!==OWNER,
+    owner: Boolean(user.owner),
+    ownerOnly: Boolean(user.ownerOnly),
     id: user.id,
     email: user.email,
     name: user.name,

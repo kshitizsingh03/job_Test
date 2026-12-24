@@ -1,3 +1,4 @@
+import {useConfirm} from '../components/ui/ConfirmAction.jsx';
 import React,{useEffect,useState} from 'react';
 import {Check,ArrowRight,LockKeyhole,X} from 'lucide-react';
 import {useApp} from '../context/AppContext.jsx';
@@ -7,19 +8,22 @@ import {useSteps} from '../useSteps.js';
 
 export default function UpgradePage({suggested,onClose}){
   const {planId,subscription,studentDashboard,activateSubscription}=useApp();
+  const ask=useConfirm();
   const {params,change}=useSteps();
   const [orders,setOrders]=useState([]);
   const [busy,setBusy]=useState(false);
   const [error,fail]=useState('');
   const [receipt,complete]=useState(null);
-  const selected=SUBSCRIPTION_PLANS.find(p=>p.id===(params.get('plan')||suggested||planId))||SUBSCRIPTION_PLANS[1];
+  const plans=subscription.plans||SUBSCRIPTION_PLANS;
+  const selected=plans.find(p=>p.id===(params.get('plan')||suggested||planId))||plans[1];
   const customer=studentDashboard?.user;
   const fields=studentDashboard?.profile?.intake?.personal;
   useEffect(()=>{
     if(!onClose)apiFetch('/api/student/subscription').then(r=>setOrders(r.orders||[])).catch(e=>fail(e.message));
   },[planId,!!onClose]);
   async function pay(){
-    if(busy||planId===selected.id)return;
+    if(busy)return;
+    if(planId===selected.id&&!(await ask('Extend your current plan by one month for ₹'+selected.priceInr+'?','Renew plan')))return;
     setBusy(true);fail('');
     try{
       const saved=await checkoutSubscription({plan:selected,customer:{name:customer?.name,email:customer?.email,phone:fields?.phone}});
@@ -35,7 +39,7 @@ export default function UpgradePage({suggested,onClose}){
       <p>Build your resume, practice your skills, and plan your next step.</p>
       <span className="eyebrow">Compare monthly plans · Prices in INR</span></div>}
     <div className="plan-list">
-      {SUBSCRIPTION_PLANS.map(p=><button className="paper" aria-pressed={p===selected} key={p.id} disabled={busy}
+      {plans.map(p=><button className="paper" aria-pressed={p===selected} key={p.id} disabled={busy}
         onClick={()=>{fail('');complete(null);if(p!==selected)onClose?change({plans:p.id,plan:null},true,'plans'):change({plan:p.id})}}>
         <span className="split"><b>{p.name}</b>{p===selected&&<Check size={17}/>}</span>
         <strong>₹{p.priceInr}</strong> / month
@@ -51,9 +55,9 @@ export default function UpgradePage({suggested,onClose}){
         {!!selected.mockInterviewMonthlyLimit&&<b>{selected.mockInterviewMonthlyLimit} AI interviews / month</b>}
       </div>
       {error&&<p role="alert">{error}</p>}{receipt&&<p role="status">Payment verified. {receipt.planName} is active.</p>}
-      <div className="split"><small className="flexline"><LockKeyhole/>Checkout with Razorpay</small>
-        <button className="cta" disabled={busy||planId===selected.id} onClick={pay}>
-          {busy?'Waiting for payment…':planId===selected.id?'Current plan':'Continue · ₹'+selected.priceInr}<ArrowRight/>
+      <div className="split"><small className="flexline"><LockKeyhole/>Pay {studentDashboard?.branding?.name||"your institution"} via Razorpay</small>
+        <button className="cta" disabled={busy||(planId!=='free'&&planId!==selected.id)} onClick={pay}>
+          {busy?'Waiting for payment…':planId===selected.id?'Renew · ₹'+selected.priceInr:planId!=='free'?'Available after expiry':'Continue · ₹'+selected.priceInr}<ArrowRight/>
         </button>
       </div>
     </div>

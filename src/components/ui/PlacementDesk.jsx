@@ -1,3 +1,4 @@
+import {Manual} from '../../commerce/Panels.jsx';
 import {useConfirm} from './ConfirmAction.jsx';
 import {useSteps} from '../../useSteps.js';
 import React, { useEffect, useState } from 'react';
@@ -33,7 +34,7 @@ function useList(path) {
   return [list,load,error && <p role="alert">{error} <button className="link" onClick={load}>Retry</button></p>];
 }
 
-export function PlacementDesk({mail,openProfile,data, initialBatch, createBatch, students, paid, move, tool, setTool}) {
+export function PlacementDesk({refresh,mail,openProfile,data, initialBatch, createBatch, students, paid, move, tool, setTool}) {
   const batches = data.batches.filter(b=>b.name.toLowerCase()!=='unassigned');
   const {params,change}=useSteps();
   const choice=params.get('batch')||initialBatch;
@@ -60,8 +61,9 @@ export function PlacementDesk({mail,openProfile,data, initialBatch, createBatch,
         <button className="btn" aria-pressed={tool==='jobs'} onClick={()=>setTool('jobs')}><BriefcaseBusiness/>Job openings</button>
         <button className="btn" aria-pressed={tool==='posts'} onClick={()=>setTool('posts')}><Megaphone/>Post an update</button>
       </>}
-      <button className="link" onClick={paid}>Paid onboarding</button>
+      <button className="link" onClick={paid}>Payments</button>
     </div>
+    {tool==='invite'&&data.commerce&&<Manual data={data} batch={batch} refresh={refresh} selector={selector}/>}
     {tool==='invite' && <Invites {...{batch,selector,data,move,mail,openProfile}}/>}
     {(tool==='jobs'||tool==='posts') && <Publisher key={tool} jobs={tool==='jobs'} {...{selector,batch,batches,select}}/>}
   </div>;
@@ -92,7 +94,7 @@ function Invites({batch,selector,data,move,mail,openProfile}){
   }
   return <>
     <section className="panel">
-      <h2 id="send-invitation" tabIndex={-1}>Add a student</h2>
+      <h2 id="send-invitation" tabIndex={-1}>Email invitation or batch transfer</h2>
       <small>Choose a batch. Each invitation is valid for seven days and replaces any previous link for that address.</small>
       {selector}
       <div className="desk-grid invite-grid">

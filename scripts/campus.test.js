@@ -99,6 +99,7 @@ test('Email invitations, campus feed and monthly plans',async t=>{
   });
   const activate=async plan=>queryOne("UPDATE users SET subscription_plan=$1,subscription_status='active' WHERE id=$2 RETURNING *",[plan,student.id]);
   await t.test('Plan caps are enforced at 3, 10 and 20. Razorpay order uses the server price',async()=>{
+    await query("UPDATE jr_control.clients SET balance=500000 WHERE slug='main'");
     Object.assign(process.env,{RAZORPAY_KEY_ID:'test',RAZORPAY_KEY_SECRET:'test'});
     for(const [plan,price,limit] of [['starter_150',150,3],['growth_300',300,10],['pro_400',400,20]]){
       const user=await activate(plan);
@@ -112,6 +113,7 @@ test('Email invitations, campus feed and monthly plans',async t=>{
         return Response.json({id:newId(),amount:payload.amount});
       });
       assert.equal(order.amount,price*100);
+      await query("UPDATE jr_control.orders SET created=now()-interval '21 minutes' WHERE id=$1",[order.subscriptionOrderId]);
       assert.equal(getPlanForUser(user).entitlements.aiMockInterview,price===400);
     }
   });

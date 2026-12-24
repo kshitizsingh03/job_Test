@@ -1,3 +1,8 @@
+import {randomBytes} from 'node:crypto';
+import {parseCookies} from './lib/auth.js';
+import {campus,inCampus,prefix,inTransaction} from './db.js';
+import {client,assertAdmission,check,OWNER,settings,admit,runBilling,ownerAction,ownerView,advice} from './services/platform.js';
+import {billingView,checkout,verify,paymentEvent} from './services/checkout.js';
 import {analysePractice} from './services/practiceAnalysis.js';
 import { savePractice } from './services/practiceService.js';
 import {getAdminProfile,saveAdminProfile,startGmail,completeGmail,disconnectGmail,sendInvitation} from './services/campusMail.js';
@@ -104,11 +109,6 @@ import {
 import {
   getRazorpayConfigStatus,
   listOnboardingPayments,
-  createOnboardingPayment,
-  regenerateOnboardingPaymentLink,
-  cancelOnboardingPayment,
-  markOnboardingPaidOffline,
-  handleRazorpayWebhook,
 } from './services/onboardingPaymentService.js';
 import {
   getSubscriptionState,
@@ -188,7 +188,7 @@ function handleRouteError(res, err, fallbackMessage = 'Request failed.') {
   console.error('[API Error]', err?.message || err);
   sendJson(res, 500, {
     ok: false,
-    error: err?.message || fallbackMessage,
+    error: fallbackMessage || "Request failed.",
   });
 }
 
@@ -368,6 +368,8 @@ export async function handleApiRequest(req, res, deps = {}) {
   const parsedUrl = new URL(rawUrl, 'http://localhost');
   const url = parsedUrl.pathname;
   if (!url.startsWith('/api/')) return false;
+  res.setHeader('Cache-Control','private, no-store');
+  res.setHeader('X-Content-Type-Options','nosniff');
 
   if (
     !(process.env.LLM_API_KEY || '').trim() ||
@@ -429,6 +431,9 @@ export async function handleApiRequest(req, res, deps = {}) {
   }
 
   if (req.method === 'GET' && url === '/api/llm-test') {
+    if(!process.env.CRON_SECRET||req.headers.authorization!=='Bearer '+process.env.CRON_SECRET){
+      sendJson(res,403,{ok:false,error:'Private diagnostic.'});return true;
+    }
     try {
       const result = await testLlmConnection();
       sendJson(res, 200, result);
@@ -445,6 +450,62 @@ export async function handleApiRequest(req, res, deps = {}) {
     return true;
   }
 
+  try {
+    if(!['GET','HEAD','OPTIONS'].includes(req.method)&&url!=='/api/razorpay/webhook')assertSameOriginRequest(req);
+    let slug=req.headers['x-campus']||'main';
+    if(url==='/api/auth/google/start'||url==='/api/razorpay/webhook')slug=parsedUrl.searchParams.get('campus')||'main';
+    if(url==='/api/auth/google/callback'){
+      const pin=parseCookies(req).jr_oauth;
+      check(pin,'Login expired. Restart sign-in.',403);
+      slug=pin.split('.')[0];
+    }
+    if(url==='/api/admin/gmail/callback')slug=(parsedUrl.searchParams.get('state')||'').split('.')[0];
+    if(url==='/api/razorpay/webhook'&&parsedUrl.searchParams.get('kind')==='wallet')slug='main';
+    return await inCampus(slug,async()=>{
+      if(slug!=='main')await client();
+      return dispatch(req,res,deps,url,parsedUrl);
+    });
+  } catch(e){handleRouteError(res,e);return true}
+}
+
+async function dispatch(req,res,deps,url,parsedUrl){
+  const isPost=req.method==='POST';
+  const done=data=>{sendJson(res,200,{ok:true,...data});return true};
+  if(req.method==='GET'&&url==='/api/cron/billing'){
+    check(process.env.CRON_SECRET&&req.headers.authorization==='Bearer '+process.env.CRON_SECRET,'Private task.',403);
+    return done(await runBilling());
+  }
+  if(url.startsWith('/api/owner/')){
+    const {user}=await requireAuth(req);
+    check(user.owner,'Owner access required.',403);
+    if(!isPost&&url==='/api/owner/overview')return done(await ownerView());
+    check(isPost,'Unsupported operation.');
+    const b=await readJsonBody(req);
+    if(url==='/api/owner/assistant'){
+      checkAuthRateLimit(req,'owner-help');
+      return done(await advice(user,b.question));
+    }
+    check(url==='/api/owner/action','Unknown owner action.');
+    return done(await ownerAction(user,b));
+  }
+  if(url.startsWith('/api/admin/billing')){
+    const {user}=await requireRole(req,['admin','super_admin']);
+    if(!isPost&&url==='/api/admin/billing')return done({billing:await billingView()});
+    check(isPost,'Unsupported operation.');
+    const body=await readJsonBody(req);
+    if(url==='/api/admin/billing/checkout')checkAuthRateLimit(req,'wallet:'+user.id);
+    if(url==='/api/admin/billing/checkout')return done(await checkout(user.id,body,'wallet',deps.fetch));
+    if(url==='/api/admin/billing/verify')return done(await verify(user.id,body,'wallet',deps.fetch));
+    if(url==='/api/admin/billing/admit'){
+      await assertWorkspaceProductAccess('Job Ready');
+      return done(await admit(user,body));
+    }
+    check(url==='/api/admin/billing/settings','Unknown billing action.');
+    check(!(body.action==='retail'&&user.email===OWNER),'Only the client can edit student prices.',403);
+    return done(await settings(user,body));
+  }
+  if(isPost&&url.startsWith('/api/admin/onboardings'))throw new ApiError(410,'Use manual activation or student checkout.');
+  if(['/api/auth/register','/api/auth/login','/api/auth/admin/login'].includes(url)&&campus()!=='main')throw new ApiError(403,'Use your verified Google account.');
   // -------------------------------------------------------------------------
   // Auth Routes (Student + Admin + Google Sign-In)
   // -------------------------------------------------------------------------
@@ -524,7 +585,9 @@ export async function handleApiRequest(req, res, deps = {}) {
       const portal = body.portal === 'admin' ? 'admin' : 'student';
       const googleUser = await verifyGoogleIdToken(body.idToken, deps.verifyGoogleToken);
       const user = await authenticateWithVerifiedGoogleUser(googleUser, portal);
-      const session = await createSession(user.id);
+      user.owner=campus()==='main'&&user.email===OWNER&&portal==='admin';
+      user.ownerOnly=user.owner&&process.env.OWNER_ONLY==='true';
+      const session = await createSession(user.id,user.owner);
       setAuthCookies(req, res, session);
       sendJson(res, 200, {
         ok: true,
@@ -542,7 +605,8 @@ export async function handleApiRequest(req, res, deps = {}) {
       checkAuthRateLimit(req, 'google-oauth-start');
       const portal = parsedUrl.searchParams.get('portal') === 'admin' ? 'admin' : 'student';
       const redirectUri = `${getPublicBaseUrl(req)}/api/auth/google/callback`;
-      const stateNonce = Math.random().toString(36).slice(2);
+      const stateNonce = randomBytes(32).toString('hex');
+      res.setHeader('Set-Cookie','jr_oauth='+campus()+'.'+portal+'.'+stateNonce+'; Path=/api/auth/google; HttpOnly; SameSite=Lax; Max-Age=600'+(redirectUri.startsWith('https:')?'; Secure':''));
       const authUrl = buildGoogleOAuthUrl({ portal, redirectUri, state: stateNonce });
       sendRedirect(res, authUrl);
     } catch (err) {
@@ -562,23 +626,27 @@ export async function handleApiRequest(req, res, deps = {}) {
     }
 
     const errorParam = parsedUrl.searchParams.get('error');
-    const loginPath = portal === 'admin' ? '/admin/login' : '/login';
+    const loginPath = prefix()+(portal === 'admin' ? '/admin/login' : '/login');
     if (errorParam) {
       sendRedirect(res, `${loginPath}?error=${encodeURIComponent('Google sign-in was cancelled.')}`);
       return true;
     }
 
     try {
+      const nonce=JSON.parse(parsedUrl.searchParams.get('state')||'{}').nonce;
+      check(nonce&&parseCookies(req).jr_oauth===campus()+'.'+portal+'.'+nonce,'Restart Google sign-in.',403);
       const code = parsedUrl.searchParams.get('code');
       if (!code) throw new ApiError(400, 'Missing authorization code from Google.');
       const redirectUri = `${getPublicBaseUrl(req)}/api/auth/google/callback`;
       const googleUser = await exchangeGoogleCode({ code, redirectUri });
       const user = await authenticateWithVerifiedGoogleUser(googleUser, portal);
-      const session = await createSession(user.id);
+      user.owner=campus()==='main'&&user.email===OWNER&&portal==='admin';
+      user.ownerOnly=user.owner&&process.env.OWNER_ONLY==='true';
+      const session = await createSession(user.id,user.owner);
       setAuthCookies(req, res, session);
-      sendRedirect(res, portal === 'admin' ? '/admin' : '/');
+      sendRedirect(res,prefix()+(portal==='admin'?'/enter':'/'));
     } catch (err) {
-      const msg = err?.message || 'Google sign-in failed.';
+      const msg = err instanceof ApiError?err.message:'Google sign-in failed. Please try again.';
       sendRedirect(res, `${loginPath}?error=${encodeURIComponent(msg)}`);
     }
     return true;
@@ -588,6 +656,7 @@ export async function handleApiRequest(req, res, deps = {}) {
     try {
       const session = await getSessionFromRequest(req);
       if (session) {
+        verifyCsrfIfSession(req,session);
         await deleteSession(session.sessionToken);
       }
       clearAuthCookies(req, res);
@@ -604,8 +673,7 @@ export async function handleApiRequest(req, res, deps = {}) {
   if (req.method === 'POST' && url === '/api/resume/import') {
     let step = 'upload_parse';
     try {
-      const session = await getSessionFromRequest(req);
-      verifyCsrfIfSession(req,session);
+      const session = await requireAuth(req);
       const contentType = String(req.headers['content-type'] || '');
       let fileBuffer;
       let mimeType = '';
@@ -681,11 +749,10 @@ export async function handleApiRequest(req, res, deps = {}) {
 
   if (req.method === 'POST' && url === '/api/razorpay/webhook') {
     try {
-      const rawBuf = Buffer.isBuffer(req.body)
-        ? req.body
-        : await readRawBody(req, 1024 * 1024);
+      const rawBuf = Buffer.isBuffer(req.body)?req.body:
+        typeof req.body==='string'?Buffer.from(req.body):await readRawBody(req, 1024 * 1024);
       const signature = req.headers['x-razorpay-signature'] || '';
-      const result = await handleRazorpayWebhook(rawBuf, signature);
+      const result = {ok:true,...await paymentEvent(rawBuf,signature,parsedUrl.searchParams.get('kind')==='wallet'?'wallet':'student')};
       sendJson(res, 200, result);
     } catch (err) {
       handleRouteError(res, err, 'Webhook verification failed.');
@@ -715,8 +782,7 @@ export async function handleApiRequest(req, res, deps = {}) {
 
   if (req.method === 'POST' && url === '/api/resume/fix') {
     try {
-      const session = await getSessionFromRequest(req);
-      verifyCsrfIfSession(req,session);
+      const session = await requireAuth(req);
       const body = await readJsonBody(req);
       const userKey = session ? session.user.id : getClientUserKey(req, body.userId);
       const result = await fixResumeIssue({
@@ -743,8 +809,7 @@ export async function handleApiRequest(req, res, deps = {}) {
 
   if (req.method === 'POST' && url === '/api/resume/score') {
     try {
-      const session = await getSessionFromRequest(req);
-      verifyCsrfIfSession(req,session);
+      const session = await requireAuth(req);
       const body = await readJsonBody(req);
       if (!body.resume || !body.intake) {
         throw new ApiError(400, 'Both resume and intake fields are required.');
@@ -928,6 +993,7 @@ export async function handleApiRequest(req, res, deps = {}) {
     try {
       const session = await requireAuth(req);
       const body = await readJsonBody(req);
+      checkAuthRateLimit(req,'checkout:'+session.user.id);
       const result = await checkoutSubscriptionPlan(session.user.id, body, deps.fetch);
       sendJson(res, 200, { ok: true, ...result });
     } catch (err) {
@@ -940,7 +1006,7 @@ export async function handleApiRequest(req, res, deps = {}) {
     try {
       const session = await requireAuth(req);
       const body = await readJsonBody(req);
-      const result = await verifyRazorpaySubscriptionPayment(session.user.id, body);
+      const result = await verifyRazorpaySubscriptionPayment(session.user.id, body,deps.fetch);
       sendJson(res, 200, { ok: true, ...result });
     } catch (err) {
       handleRouteError(res, err);
@@ -1182,8 +1248,8 @@ export async function handleApiRequest(req, res, deps = {}) {
     try{
       const session=await requireRole(req,['admin','super_admin']);
       await completeGmail(session,parsedUrl.searchParams);
-      sendRedirect(res,'/admin/profile?mail=connected');
-    }catch{sendRedirect(res,'/admin/profile?mail=error')}
+      sendRedirect(res,prefix()+'/admin/profile?mail=connected');
+    }catch{sendRedirect(res,prefix()+'/admin/profile?mail=error')}
     return true;
   }
   if((req.method==='GET'&&url==='/api/admin/profile')||
@@ -1214,7 +1280,10 @@ export async function handleApiRequest(req, res, deps = {}) {
       if (url === '/api/student/invites/claim') result = await claimInvite(user,body.token);
       if (url === '/api/student/identity') await editIdentity(user,body);
       if (url === '/api/admin/promote') await promoteAdmin(user,body.id);
-      if (url === '/api/admin/invites') result = await sendInvitation(user,body,deps.fetch);
+      if (url === '/api/admin/invites'){
+        await inTransaction(async()=>assertAdmission(await client(true)));
+        result = await sendInvitation(user,body,deps.fetch);
+      }
       if (url === '/api/admin/invites/revoke') await revokeInvite(user,body.id);
       sendJson(res,200,{ok:true,...result});
     } catch (err) { handleRouteError(res,err); }
@@ -1232,7 +1301,8 @@ export async function handleApiRequest(req, res, deps = {}) {
   if (req.method === 'GET' && url === '/api/admin/dashboard') {
     try {
       const session = await requireRole(req, ['admin', 'super_admin']);
-      sendJson(res, 200, { ok: true, ...(await getJobReadyAdminSnapshot(session.user)) });
+      const commerce=await billingView();
+      sendJson(res, 200, { ok: true, ...(await getJobReadyAdminSnapshot(session.user)),commerce });
     } catch (err) {
       handleRouteError(res, err);
     }
@@ -1257,7 +1327,8 @@ export async function handleApiRequest(req, res, deps = {}) {
       await assertWorkspaceProductAccess('Job Ready');
       const body = await readJsonBody(req);
       await createAdminBatch(session.user, body?.name);
-      sendJson(res, 200, { ok: true, ...(await getJobReadyAdminSnapshot(session.user)) });
+      const commerce=await billingView();
+      sendJson(res, 200, { ok: true, ...(await getJobReadyAdminSnapshot(session.user)),commerce });
     } catch (err) {
       handleRouteError(res, err);
     }
@@ -1324,69 +1395,6 @@ export async function handleApiRequest(req, res, deps = {}) {
         status: parsedUrl.searchParams.get('status') || 'all',
       });
       sendJson(res, 200, { ok: true, ...data });
-    } catch (err) {
-      handleRouteError(res, err);
-    }
-    return true;
-  }
-
-  if (req.method === 'POST' && url === '/api/admin/onboardings') {
-    try {
-      assertSameOriginRequest(req);
-      const session = await requireRole(req, ['admin', 'super_admin']);
-      await assertWorkspaceProductAccess('Job Ready');
-      const body = await readJsonBody(req);
-      const onboarding = await createOnboardingPayment(session.user, body, deps.fetch);
-      sendJson(res, 201, { ok: true, onboarding });
-    } catch (err) {
-      handleRouteError(res, err);
-    }
-    return true;
-  }
-
-  if (req.method === 'POST' && url.startsWith('/api/admin/onboardings/') && url.endsWith('/regenerate')) {
-    try {
-      assertSameOriginRequest(req);
-      const session = await requireRole(req, ['admin', 'super_admin']);
-      await assertWorkspaceProductAccess('Job Ready');
-      const id = decodeURIComponent(
-        url.slice('/api/admin/onboardings/'.length, -'/regenerate'.length)
-      );
-      const onboarding = await regenerateOnboardingPaymentLink(session.user, id, deps.fetch);
-      sendJson(res, 200, { ok: true, onboarding });
-    } catch (err) {
-      handleRouteError(res, err);
-    }
-    return true;
-  }
-
-  if (req.method === 'POST' && url.startsWith('/api/admin/onboardings/') && url.endsWith('/cancel')) {
-    try {
-      assertSameOriginRequest(req);
-      const session = await requireRole(req, ['admin', 'super_admin']);
-      await assertWorkspaceProductAccess('Job Ready');
-      const id = decodeURIComponent(
-        url.slice('/api/admin/onboardings/'.length, -'/cancel'.length)
-      );
-      const onboarding = await cancelOnboardingPayment(session.user, id, deps.fetch);
-      sendJson(res, 200, { ok: true, onboarding });
-    } catch (err) {
-      handleRouteError(res, err);
-    }
-    return true;
-  }
-
-  if (req.method === 'POST' && url.startsWith('/api/admin/onboardings/') && url.endsWith('/mark-paid')) {
-    try {
-      assertSameOriginRequest(req);
-      const session = await requireRole(req, ['admin', 'super_admin']);
-      await assertWorkspaceProductAccess('Job Ready');
-      const id = decodeURIComponent(
-        url.slice('/api/admin/onboardings/'.length, -'/mark-paid'.length)
-      );
-      const body = await readJsonBody(req);
-      const onboarding = await markOnboardingPaidOffline(session.user, id, body?.note || '');
-      sendJson(res, 200, { ok: true, onboarding });
     } catch (err) {
       handleRouteError(res, err);
     }

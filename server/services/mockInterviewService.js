@@ -211,7 +211,7 @@ export async function startMockInterview(user, body = {}, { callLlmFn = callLlm 
   if (!quota.unlocked) {
     throw new ApiError(
       403,
-      'AI Mock Interviews are part of JobReady Pro (₹400/month). Upgrade to unlock live AI interviews and instant scorecards.',
+      'AI Mock Interviews are part of JobReady Pro. Upgrade to unlock live AI interviews and instant scorecards.',
       { upgradeRequired: true, requiredPlanId: 'pro_400' }
     );
   }

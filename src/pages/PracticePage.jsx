@@ -137,7 +137,7 @@ export default function PracticePage(){
       })}</div>
       <section className="paper stack">
         <div className="split"><h2 className="flexline"><Target/>Focus areas</h2>
-          {gaps.length>0&&!entitlements.weakPointPractice&&<button className="soft" onClick={()=>openUpgradeModal('weak_point_practice','growth_300')}><LockKeyhole/>View plans · ₹300/month</button>}
+          {gaps.length>0&&!entitlements.weakPointPractice&&<button className="soft" onClick={()=>openUpgradeModal('weak_point_practice','growth_300')}><LockKeyhole/>View monthly plans</button>}
         </div>
         {!gaps.length?<p>Topics from your resume review and completed readiness tests will appear here.</p>:
           gaps.map(topic=><div key={topic} className="lab-topic"><span>{topic}</span>

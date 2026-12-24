@@ -47,6 +47,7 @@ export type SmokeLoginProps = {
   signUpHref?: string;
   allowSignUpToggle?: boolean;
   showAppleProvider?: boolean;
+  googleOnly?:boolean;
   googleLabel?: string;
   externalError?: string;
   defaultTheme?: Theme;
@@ -103,6 +104,7 @@ export function SmokeLogin({
   signUpHref = "#",
   allowSignUpToggle = false,
   showAppleProvider = true,
+  googleOnly=false,
   googleLabel = "Google",
   externalError = "",
   defaultTheme = "dark",
@@ -227,7 +229,7 @@ export function SmokeLogin({
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="mt-8 space-y-4">
+          {!googleOnly&&<><form onSubmit={handleSubmit} className="mt-8 space-y-4">
             {allowSignUpToggle && mode === "signup" && (
               <div>
                 <Label htmlFor="name">Full name</Label>
@@ -311,7 +313,8 @@ export function SmokeLogin({
             <span className="h-px flex-1 bg-[var(--line)]" />
           </motion.div>
 
-          <motion.div
+          </>}
+          <motion.div style={{marginTop:googleOnly?28:0}}
             {...rise(8)}
             className={cn("grid gap-3", showAppleProvider ? "grid-cols-2" : "grid-cols-1")}
           >

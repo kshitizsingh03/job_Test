@@ -1,3 +1,4 @@
+import {campus,prefix} from '../db.js';
 import {createHash,randomBytes,createCipheriv,createDecipheriv} from 'node:crypto';
 import {OAuth2Client} from 'google-auth-library';
 import {inTransaction,queryOne,query} from '../db.js';
@@ -64,7 +65,7 @@ function protect(userId,value,opening=false){
 }
 const hashState=(session,state)=>createHash('sha256').update(session.tokenHash+':'+state).digest('hex');
 export async function startGmail(session){
-  const google=client(), state=randomBytes(32).toString('hex');
+  const google=client(), state=campus()+'.'+randomBytes(32).toString('hex');
   await query(`INSERT INTO admin_profiles(user_id,oauth_state,oauth_expires) VALUES($1,$2,now()+interval '10 minutes')
     ON CONFLICT(user_id) DO UPDATE SET oauth_state=excluded.oauth_state,oauth_expires=excluded.oauth_expires`,
     [session.user.id,hashState(session,state)]);
@@ -145,7 +146,7 @@ export async function sendInvitation(actor,body,fetcher=fetch){
     if(previous)return {id:previous.id,credits:balance.remaining};
     if(platform&&balance.remaining<1)throw new ApiError(409,'Your workspace has used all 100 emails. Connect Gmail in Profile.');
     const invite=await inviteStudent(actor,{...details,batch:batch.id},one);
-    const link=origin()+'/#join='+invite.token;
+    const link=origin()+prefix()+'/#join='+invite.token;
     const message=['Hello '+details.name+',','', (profile.company||'Your placement team')+' invited you to join '+batch.name+' on Job Ready.',
       'Open the link and sign in using '+details.email+'. It expires in seven days and can be used once.', '',link,'',
       'If you did not expect this invitation, you can ignore it.','Job Ready'].join('\n');

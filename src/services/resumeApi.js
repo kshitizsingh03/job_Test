@@ -1,3 +1,4 @@
+import {apiHeaders} from './campus.js';
 /**
  * Frontend service communicating with the backend /api/resume/* endpoints.
  * All LLM secrets remain strictly on the backend in environment variables.
@@ -8,6 +9,7 @@ import { getCsrfToken } from './apiClient.js';
 export const MAX_UPLOAD_PDF_BYTES = 2 * 1024 * 1024; // 2 MB
 
 function authHeaders(extra = {}) {
+  extra={...extra,...apiHeaders};
   const csrf = getCsrfToken();
   return csrf ? { ...extra, 'X-CSRF-Token': csrf } : extra;
 }

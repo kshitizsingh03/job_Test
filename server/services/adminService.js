@@ -22,7 +22,7 @@ function computeActivityStatus(lastActiveAt) {
 
 async function getAllStudentRows() {
   const users = await queryAll(
-    "SELECT * FROM users WHERE role = 'student' ORDER BY created_at DESC"
+    "SELECT * FROM users WHERE role = 'student' AND active ORDER BY created_at DESC"
   );
   const profiles = await queryAll('SELECT * FROM student_profiles');
   const attempts = await queryAll('SELECT * FROM test_attempts ORDER BY created_at DESC');
@@ -585,7 +585,7 @@ export async function removeAdminById(actor, targetUserId) {
     throw new ApiError(400, 'User is not an admin.');
   }
 
-  await query("UPDATE users SET role = 'student' WHERE id = $1", [targetUserId]);
+  await query("UPDATE users SET role = 'student',active=false WHERE id = $1", [targetUserId]);
   await revokeAllUserSessions(targetUserId);
 
   await recordAuditLog({
@@ -1014,7 +1014,7 @@ export async function syncAndListBatches(workspaceId = DEFAULT_WORKSPACE_ID) {
   const studentBatchRows = await queryAll(
     `SELECT DISTINCT TRIM(batch) AS batch_name
      FROM users
-     WHERE role = 'student' AND TRIM(COALESCE(batch, '')) <> ''`
+     WHERE role = 'student' AND active AND TRIM(COALESCE(batch, '')) <> ''`
   );
 
   for (const row of studentBatchRows) {
@@ -1346,7 +1346,7 @@ export async function getJobReadyAdminSnapshot(adminUser) {
     leadStats,
   ] = await Promise.all([
     queryAll(
-      `SELECT id, name, email, batch, batch_joined_at, active, linked_onboarding_id,
+      `SELECT id, name, email, batch, batch_joined_at, active, linked_onboarding_id, enrolment,
               paid_onboarding_slot, subscription_plan, subscription_status,
               subscription_started_at, last_active_at, created_at,
               (SELECT json_build_object('phone',i.phone,'college',i.college,'stream',i.stream)
@@ -1467,7 +1467,7 @@ export async function getJobReadyAdminSnapshot(adminUser) {
       id: u.id,
       name: u.name || u.email.split('@')[0],
       email: u.email,
-      onboarding:u.onboarding,
+      onboarding:u.enrolment||u.onboarding,
       batchId,
       signedUp,
       enrolled,

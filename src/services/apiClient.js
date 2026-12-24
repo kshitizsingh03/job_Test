@@ -1,3 +1,4 @@
+import {campus,apiHeaders} from './campus.js';
 let memoryCsrfToken = '';
 
 export function setCsrfToken(token) {
@@ -7,7 +8,7 @@ export function setCsrfToken(token) {
 export function getCsrfToken() {
   if (memoryCsrfToken) return memoryCsrfToken;
   try {
-    const match = document.cookie.match(/(?:^|;\s*)jr_csrf=([^;]+)/);
+    const match = document.cookie.match(new RegExp('(?:^|;\\s*)jr_csrf'+(campus==='main'?'':'_'+campus)+'=([^;]+)'));
     return match ? decodeURIComponent(match[1]) : '';
   } catch {
     return '';
@@ -24,7 +25,7 @@ export class ApiClientError extends Error {
 
 export async function apiFetch(url, options = {}) {
   const method = String(options.method || 'GET').toUpperCase();
-  const headers = { ...(options.headers || {}) };
+  const headers = { ...apiHeaders, ...(options.headers || {}) };
 
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   if (!isFormData && options.body && !headers['Content-Type']) {

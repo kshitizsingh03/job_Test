@@ -335,7 +335,7 @@ export default function MockInterviewArena({
     return <div className="stack">
       <section className="paper interview-intro">
         <AIOrbAvatar size="lg" preset="ember"/>
-        <div><span className="eyebrow">Job Ready Pro · ₹400/month</span><h2>Meet your AI interviewer</h2>
+        <div><span className="eyebrow">Job Ready Pro · Monthly</span><h2>Meet your AI interviewer</h2>
           <p>Practise a round for {defaultRole||'your target role'} by voice or text. Get feedback on each answer and review your scorecard.</p>
         </div>
         <button className="cta" onClick={onUpgrade}><Lock/>Explore Pro</button>

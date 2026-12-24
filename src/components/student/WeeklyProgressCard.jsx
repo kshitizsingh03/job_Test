@@ -155,7 +155,7 @@ export default function WeeklyProgressCard({
               <span>
                 {weeklyReportUnlocked
                   ? `Generate Week ${selectedWeek} Report`
-                  : `Unlock Weekly Report (₹300/mo)`}
+                  : `Unlock Weekly Report`}
               </span>
             </button>
           </div>

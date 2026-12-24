@@ -81,7 +81,7 @@ export default function StudyGuideAndProgramCard({
             className="px-3 py-1.5 rounded-full bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
           >
             <Crown className="w-3.5 h-3.5 text-amber-300" />
-            <span>Unlock in ₹400/mo</span>
+            <span>Compare plans</span>
           </button>
         )}
       </div>
@@ -91,7 +91,7 @@ export default function StudyGuideAndProgramCard({
           <div className="space-y-1 max-w-xl">
             <div className="text-xs font-bold flex items-center gap-1.5 text-[#191919] dark:text-[#E9ECEF]">
               <Lock className="w-3.5 h-3.5 text-amber-600" />
-              <span>JobReady Pro (₹400/month) Feature</span>
+              <span>JobReady Pro Feature</span>
             </div>
             <p className="text-[11px] text-[#65676B] dark:text-[#9AA0A6]">
               Get a personalized weekly study guide based on your test scores &amp; what you want to study, best program recommendations, 25 job &amp; internship applications, and 1-on-1 AI Assistant.
@@ -102,7 +102,7 @@ export default function StudyGuideAndProgramCard({
             onClick={() => onUpgrade?.('study_guide', 'pro_400')}
             className="px-3.5 py-2 rounded-[8px] bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-semibold cursor-pointer"
           >
-            Upgrade to ₹400/mo
+            Upgrade to JobReady Pro
           </button>
         </div>
       ) : (

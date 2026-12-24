@@ -120,10 +120,10 @@ export default function MentorPage() {
           <div className="space-y-1 max-w-xl">
             <div className="text-xs font-bold flex items-center gap-1.5">
               <Lock className="w-3.5 h-3.5 text-amber-300" />
-              <span>AI Job-Ready Assistant is part of JobReady Pro (₹400/month)</span>
+              <span>AI Job-Ready Assistant is part of JobReady Pro</span>
             </div>
             <p className="text-[11px] text-white/80">
-              Upgrade to ₹400/month for 1-on-1 AI coaching, 20 resumes per month, test-based study guide, and 25 job &amp; internship applications.
+              Upgrade to JobReady Pro for 1-on-1 AI coaching, 20 resumes per month, test-based study guide, and 25 job &amp; internship applications.
             </p>
           </div>
           <button
@@ -132,7 +132,7 @@ export default function MentorPage() {
             className="px-4 py-2 rounded-full bg-white text-[#0F172A] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Crown className="w-3.5 h-3.5 text-amber-500" />
-            <span>Upgrade to ₹400/mo</span>
+            <span>Upgrade to JobReady Pro</span>
           </button>
         </div>
       )}

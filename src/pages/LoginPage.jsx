@@ -1,3 +1,4 @@
+import {campus} from '../services/campus.js';
 import React from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useSteps } from '../useSteps.js';
@@ -28,7 +29,7 @@ export default function LoginPage() {
     if (!googleClientId) {
       throw new Error('Google Sign-In is not configured yet (GOOGLE_CLIENT_ID missing on server).');
     }
-    window.location.assign('/api/auth/google/start?portal=student');
+    window.location.assign('/api/auth/google/start?portal=student&campus='+campus);
   };
 
   return (
@@ -43,7 +44,7 @@ export default function LoginPage() {
       subtitle="Sign in to pick up where you left off."
       onSubmit={handleSubmit}
       onProviderSignIn={handleProviderSignIn}
-      allowSignUpToggle
+      allowSignUpToggle={campus==='main'} googleOnly={campus!=='main'}
       showAppleProvider={false}
       googleLabel="Continue with Google"
       externalError={urlError}

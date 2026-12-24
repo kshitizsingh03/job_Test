@@ -712,7 +712,7 @@ export default function ResumePage() {
                 You&apos;ve reached your current resume limit
               </div>
               <p className="text-[#65676B] dark:text-[#9AA0A6] mt-0.5">
-                Upgrade to ₹150/mo (3 resumes), ₹300/mo (10 resumes + weak-point practice), or ₹400/mo (20 resumes).
+                Choose a monthly plan with 3, 10 or 20 resumes.
               </p>
             </div>
             <button

@@ -1,15 +1,12 @@
-# Job Ready · Practice analysis
+# Job Ready · SaaS release
 
-This package updates Job-Ready-Post-Likes.zip, including its revised student pricing and campus post reactions. If you have already applied migration 011, this update needs no additional migration. Merge any more recent local changes first. Keep your existing secrets and deployment settings. Start with a development database and an address that you control.
+This ZIP contains the complete source based on `Job-Ready-Final.zip`. Give just this package to the developer. Merge any newer local work before switching branches. Keep the existing private environment, Google credentials and database backups outside Git. There is no reset script in this release.
 
-This is the updated project source from the uploaded Job Ready folder. Use this ZIP as the handoff to a coding tool. The local Mac project, GitHub repository and live database were left untouched.
+## Run in staging first
 
-## Run on a Mac
-
-1. Extract the ZIP to a separate folder. Keep the current project as a backup and compare any changes made since the original upload.
-2. In the folder containing `package.json`, put a private copy of the existing `.env`. In Finder, use Command + Shift + . to show hidden files. Keep credentials on the Mac. The blank `ENV.template` lists the variable names.
-3. Use Node.js 24 and npm. Open Terminal in that folder. Install dependencies for the current computer. Use a development database first.
-4. Run these commands in order.
+1. Use Node 24 and a separate working directory. Fill a private `.env` from `ENV.template` using a staging database and test credentials. Make sure the server account can create and own schemas and tables. Keep the connection's default schema set to `public`. TLS certificate verification is enabled for remote Postgres. Supply the provider's CA in `PG_CA_PEM` if necessary.
+2. Set `BASE_URL` to the origin serving both the app and API. Authorize that origin plus `/api/auth/google/callback` in Google OAuth. Campus links use the same callback. Use `http://localhost:5173` for Vite when it runs on port 5173.
+3. Run the following commands from the directory containing `package.json`.
 
 ```sh
 npm ci
@@ -19,19 +16,50 @@ npm run db:migrate
 npm run dev
 ```
 
-Open the Local URL printed by Vite, usually `http://localhost:5173`. Student sign-in is at `/` and admin sign-in is at `/admin/login`. The Vite development server also handles the API. A second server is unnecessary.
+4. Review the migrations before connecting production. Startup also applies pending files. `012_saas.sql` adds session and enrolment fields. `013_platform.sql` creates private billing tables in `jr_control` and imports the existing workspace balance once. Existing accounts remain in `main`. Preserve the same `ADMIN_EMAIL` and `ADMIN_PASSWORD` to keep the existing backup admin. Do not run a campus reset.
+5. Before release, reconcile any old unpaid payment links and checkout orders. Legacy payment creation and mark-paid endpoints are disabled. Existing records stay in the database. The new payment callback handles new orders only. Use a backup and deploy frontend and server together.
 
-Configure the Google OAuth redirect URI for the actual origin plus `/api/auth/google/callback`. Keep `BASE_URL` consistent with that origin. A link created on localhost works only on the same computer. Create real invitations on the hosted domain.
+## Who can do what
 
-## Database and access
+- Sign in at `/admin/login` with Google using `kshitizsinghgkp@gmail.com`. The owner gets the portal choice at `/enter`. Only a verified Google admin session for that address on the main workspace gets `/saas`. The backup password never grants SaaS access. Turn on Google two-step verification. When ready, set `OWNER_ONLY=true` and redeploy to remove the owner's main client access. Ensure the main workspace has a separate client super admin before doing this.
+- Choose **Clients → Add client**. Enter a company name, unique permanent address and the client's Google email. Copy and share their admin and student links from the client detail screen. Each new workspace starts empty with Job Ready active and 100 invitation credits. A new client gets a separate PostgreSQL schema and tenant-scoped sessions. Keep `jr_control` and `jr_*` out of publicly exposed database schemas. Future tenant migrations must also be rolled out to each existing tenant schema. Files ending in `_platform.sql` are global only.
+- A client signs in at `/c/<slug>/admin/login`. Its students use `/c/<slug>/login`. The main workspace keeps `/admin/login` and `/login`. New workspaces use Google sign-in. Share the correct client link so students land in the right workspace. The client welcome has a silent animated greeting, a skip control and reduced motion support.
+- The owner edits standard rates in **Pricing** or custom rates in a client record. The owner can only read client selling prices. The client's super admin controls selling prices and the student logo under **Settings**. Client admin branding stays Job Ready. The default monthly costs are ₹150 for 3 resumes, ₹300 for 10 and ₹400 for 20 with AI mock interviews. Plan access lasts one calendar month. Same-plan student renewal extends the current expiry. There is no automatic debit of a student's payment method.
+- Owner AI support uses the configured LLM and a read-only billing summary of up to 80 clients. It cannot execute commands. The summary includes slugs, balances, counts and rates. Keep personal information out of the question. The client and owner dashboards refresh in the foreground every minute.
 
-Back up the target database before deploying. Migration `009_placement.sql` runs after 001–008. It preserves the original two job audiences by mapping the old batch labels to the corresponding batch IDs. New student accounts wait in Unassigned until an invite is claimed or an administrator assigns them. It adds an invitation table with row-level security and a join timestamp. Avoid running an old backend against the new job audience format. Run the migrations with the existing server-side database connection.
+## Wallet and campus fees
 
-Migration `010_practice.sql` stores scored attempts for each student. It also retires the two original example cohorts only if they still have their seed IDs and names and no students, invitations or admin jobs. This is a data-preserving upgrade. Use a fresh development database if you want every table to start empty. Existing users and real transactions should stay in the original database.
+- An online recharge starts at ₹4,000. Clients may request any whole-rupee amount from ₹1 through ₹1,00,00,000 in **Payments**. Verify the bank transfer yourself, then credit the pending request in **Recharges** with a unique bank reference. To credit an unsolicited transfer, open the client record. Never credit a Razorpay wallet order manually. Duplicate references are rejected.
+- Under **Products → Job Ready → Onboarding link**, select a batch, enter a new student or select an existing free student, then choose a plan. Manual activation assumes the client already collected the student payment. The displayed cost is deducted once upon confirmation. Share the student login address. The separate email invitation and batch-transfer actions do not charge the plan.
+- ₹5,000 minus a ₹400 Pro activation leaves ₹4,600 even if the client charges the student ₹995. A subsequent ₹150 activation leaves ₹4,450. Retail pricing and the cost per activation are stored separately. Free plans cost ₹0. Confirmed student payments appear in **Payments** with a batch assignment action for unassigned students. Moving a student never triggers a second plan charge.
+- The first 60 active student accounts have no platform fee. Paid plan costs still apply. Active means a student account with `active=true`, including free and unassigned accounts. It does not mean a login within the last week. Student 61 triggers ₹2,500, then another fee is due a calendar month later if the count is still over 60. The dashboard shows fee reminders. The fee can make the balance negative. Until it is cleared, new accounts, new invitations and manual activations are blocked. Existing students keep their current access. Owners may also pause admissions manually. Recharging does not override a manual pause.
+- Set a strong random `CRON_SECRET`. The included Vercel cron runs `GET /api/cron/billing` daily at 02:00 UTC. On another host, schedule the same request with `Authorization: Bearer <CRON_SECRET>`. Billing also runs during dashboard loads and admissions. Inspect the journal and monitor failed runs. A missed run is collected once when the workspace is checked again. `/api/llm-test` also requires the server secret.
 
-The app keeps the original single workspace and one current batch per student. A transfer changes the student's current feed. It does not duplicate their account. Membership continues to list locked services. The Products menu uses server-provided purchases.
+## Payment accounts
 
-Migration `011_campus.sql` adds the admin profile, invitation fields and sent records, shared email balance, post likes and cached AI feedback. Run the normal database command before using this build. Applying the migrations again preserves the balance. No student import or database reset is required.
+Use private server variables only. Do not put these values in Vite variables, source code or chat. Client payment credentials require server configuration for each new merchant.
+
+| Sales channel | Merchant configuration | Webhook path |
+|---|---|---|
+| Job Ready wallet recharge | `PLATFORM_RAZORPAY_KEY_ID`, `PLATFORM_RAZORPAY_KEY_SECRET`, `PLATFORM_RAZORPAY_WEBHOOK_SECRET` | `/api/razorpay/webhook?kind=wallet` |
+| Main workspace student sales | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | `/api/razorpay/webhook?campus=main` |
+| Other student sales | One entry per workspace in `CLIENT_RAZORPAY_JSON` | `/api/razorpay/webhook?campus=<slug>` |
+
+Use this server-side format with the actual slug and that client's own merchant values.
+
+```dotenv
+CLIENT_RAZORPAY_JSON='{"college_name":{"keyId":"replace","secret":"replace","webhook":"replace"}}'
+```
+
+Enable captured payments and subscribe each endpoint to `payment.captured` using a different webhook secret for each merchant. Verify that the settlement bank account belongs to the intended recipient. Only client recharges should settle to Job Ready. Accounts without valid credentials cannot take online payments. Configure webhooks so a closed browser can still receive payment confirmation. The server validates the payment signature, order, INR amount and capture status. Student checkout reserves its wallet cost for 20 minutes. An identical retry within the hold reuses the same order. A late captured payment can still debit the original cost. Review late settlements, refunds and disputes with the merchant before adjusting balances. Automated refunds and dispute reversal are outside this release.
+
+## Release checks
+
+- Verify the owner choice, a second client's isolation and the client-only pricing controls with separate browser profiles. Test sign-out, mobile navigation and reduced motion.
+- Test both Razorpay accounts in test mode, including cancel, successful payment, browser close, duplicate webhook and insufficient credit. Verify the credit and the student's expiry change just once. Check the actual recipient account before live use.
+- Confirm students see the uploaded logo, client price and only their own batch's jobs. Test a manual activation and a student-paid activation separately. Assign the paid student a batch.
+- Check the daily job on staging. Review access logs, rate limits at the hosting edge, database permissions and recovery backups. The in-process login rate limiter is per server instance.
+- Isolated database and HTTP tests use simulated providers. The frontend was transpiled and checked with server rendering. A production Vite build and interactive browser testing remain required on a machine with the correct native dependencies. No live database, Google account, AI service or payment account was connected during these checks.
 
 ## Configure email
 
@@ -54,52 +82,3 @@ Set `BASE_URL` to the public HTTPS origin of this deployment. Use a separate dev
 
 Provider references include [Resend email sending](https://resend.com/docs/api-reference/emails/send-email), [Gmail sending](https://developers.google.com/workspace/gmail/api/guides/sending), [Google OAuth web server flow](https://developers.google.com/identity/protocols/oauth2/web-server) and [Gmail sender guidelines](https://support.google.com/mail/answer/81126).
 
-## Student pricing and analysis
-
-The institutional platform fee in the accompanying pricing PDF is a quote. This code update leaves automatic billing unchanged.
-
-The shared catalog in `data/plans.js` controls both the student screens and server quotas. Open Plans & payments from the sidebar or Profile → Plan and usage.
-
-| Monthly plan | Resume generations | Access |
-| --- | ---: | --- |
-| Resume Starter · ₹150 | 3 | ATS feedback, role gaps and resume guidance |
-| Career Builder · ₹300 | 10 | Targeted practice, weekly progress and batch hiring trends. Job Ready posts and applications are disabled on this plan. |
-| JobReady Pro · ₹400 | 20 | 25 applications, 25 AI mock interviews, AI coaching, test reports, study and program guidance |
-
-Existing free and Starter batch permissions are preserved. The existing monthly counters carry across plan changes during a calendar month. Test checkout using a Razorpay test account before going live.
-
-## Mock practice → Analysis
-
-Choose View track analysis after submitting a test, or open Analysis before History in Mock practice. When you have results for multiple tests, the selector switches between them. Each group uses the same track and, where recorded, the same target role.
-
-- The score and answer speed graphs use the eight most recent comparable attempts. Select a point to inspect its date and change from the preceding measured result. The speed comparison pairs pace with accuracy and answer counts.
-- Time per answer includes revisits to an answered question. The review screen and hidden tabs add no question time. The exam countdown still runs. In company tests, only MCQs count toward average answer speed. Use the topic controls to review aptitude, CS and coding separately.
-- The topic chart covers the five most recent comparable attempts. It shows correct, incorrect and skipped counts. Accuracy uses answered questions only. Skips still receive zero in the test score. A coding problem counts as correct when all cases pass, while the test score still grants partial credit.
-- The AI coach receives the recorded scores, times and topic outcomes. The graphs use the saved results directly, so they work even when the AI service is offline. The coach is tested with simulated responses. Real coaching requires the existing AI credentials.
-- Older tests keep their saved scores and any recorded duration or topic data. Individual speeds first appear after a timed answer with this version. Take two tests in the same track to see a comparison. Timing is self-reported by the browser and intended for practice.
-- To verify on a development account, finish an aptitude test with one question left blank. Revisit one answered question. Check its combined time, the skipped count and the topic chart. Complete a second attempt, switch tracks, reload and select a point on each graph.
-
-Weekly summaries use the last seven days. Skill and role counts use the last 30 days of batch openings. They do not include employer details or application links.
-
-## Check the main flows
-
-- Open Products → Job Ready. Choose View students, Onboarding link or Post a job. The job form, edit and delete controls stay inside the current dashboard. The old job and poster URLs now open the matching tool here. Paid onboarding opens the payment link form, QR preview and payment records inside this same admin dashboard. Access and audit history also use this navigation.
-- Create a batch. In Onboarding link, choose the batch and enter the student's name, email, phone, college and stream. Send to email creates and sends the invitation. The student joins after opening the link and signing in with the same email. For a registered student, use Assign to batch and confirm inside the dashboard. Claimed details appear in the student record and admin CSV export.
-- Invite links expire in seven days, work once and require the invited email. Issuing a new link for the same email invalidates the old one. Only the hash is stored. Create another link if the original is lost. Manual reassignment cancels outstanding links.
-- Post a job with a company application URL. Sign in as students in two different batches. Only the target batch should see the role. Apply now opens the employer form. Mark as applied updates the tracker after the student submits that form. The Jobs page only shows batch openings.
-- Go to Post a job → Post an update. Set the headline, text and colour, then publish. On Student Home → Campus updates, choose Like post and reload to confirm the reaction was saved. Select Liked to remove your reaction. In the admin dashboard, choose Refresh likes under Published updates to see each post’s current total.
-- Under Settings, a super admin can add an admin by Google email and confirm Make super admin for an active admin. The promoted user must sign in again with Google. The new super admin is protected from removal by the existing UI.
-- For a new student, upload a PDF up to 2 MB and 3 pages. Check the estimated ATS score, select two or three roles, then visit Home and Overview. The first role drives the skills review. A manual details form is also available.
-- ATS score shows the structured resume rebuilt from parsed data. The original PDF layout is not retained. Regeneration uses the existing plan quota and the configured AI provider. Use Resume editor to supply missing phone, city, education, target role or project data. Check generated content before exporting. The previous version shortcut lasts until you leave that screen. Use Refresh skills review after changing a resume.
-- In Mock practice, a new account has zero attempts and blank score fields. Start an aptitude test, answer a question, open another page and use Back. Answers stay in memory while signed in. The timer continues while away. A full page reload or signing out ends an unfinished practice session. Completed results come from the database.
-- Browser Back and Forward follow student and admin pages, job editors, payment records, practice questions and review. Check the original AI face in Advanced Analytics, at login and during upload. Enable reduced motion to check the still version.
-- The coding runner currently evaluates JavaScript in a disposable browser worker. Interview notes inside the coding track are for self-review. Fullscreen company tests are for practice only. Scores rely on client-reported test output and are unsuitable for hiring decisions. Pro AI interviews require a working evaluation provider.
-- Student plans and payment history live under Plans & payments. Razorpay hosts checkout. Missing keys leave checkout unavailable. Verify the callback with test credentials before going live. No purchase is simulated when keys are missing.
-- Profile edits the name, GitHub and LinkedIn links. The student navigation omits the standalone assistant.
-- The current app requires its LLM, Google, database and administrator configuration at startup. The basic skills fallback handles an unavailable review provider after onboarding data is collected. PDF extraction with AI and generation still require a working provider. Payment tools retain their existing Razorpay requirements.
-
-## Verification
-
-All 33 automated tests passed in isolated databases and test harnesses, including email credit accounting, mock Google consent, invitation redemption, likes, role checks, paid plan limits, job eligibility, AI feedback and navigation. The source check transformed 77 frontend modules and parsed the CSS. A separate local React server-render check passed 61 screen checks. Production build and interactive browser checks remain pending because this host lacks the Linux Rollup binary and a browser runtime. No live OAuth, email, AI or payment requests were made during testing.
-
-The interface uses the existing Lucide package, the project's animated orb, bundled fonts and original vector artwork. No paid icon assets or credentials are bundled.

@@ -38,12 +38,13 @@ function loadRazorpayCheckoutScript() {
  *   and verifies HMAC signature via POST /api/student/subscription/verify.
  * - No paid plan is activated without a verified payment.
  */
-export async function checkoutSubscription({ plan, customer }) {
-  if (!plan?.id) throw new Error('Please choose a subscription plan.');
+export async function checkoutSubscription({ plan, customer, topup }) {
+  const route=topup!=null?'/api/admin/billing':'/api/student/subscription';
+  if (topup==null&&!plan?.id) throw new Error('Please choose a subscription plan.');
 
-  const data = await apiFetch('/api/student/subscription/checkout', {
+  const data = await apiFetch(route+'/checkout', {
     method: 'POST',
-    body: JSON.stringify({ planId: plan.id }),
+    body: JSON.stringify(topup!=null?{amount:topup}:{planId:plan.id,expectedPrice:plan.priceInr}),
   });
 
   if (data.mode === 'razorpay' && data.order) {
@@ -58,7 +59,7 @@ export async function checkoutSubscription({ plan, customer }) {
         key: order.keyId,
         amount: order.amount,
         currency: order.currency || 'INR',
-        name: RAZORPAY_CONFIG.brandName,
+        name: order.brand||RAZORPAY_CONFIG.brandName,
         description: order.description || `${plan.name} (₹${plan.priceInr}/month)`,
         order_id: order.razorpayOrderId,
         prefill: {
@@ -69,7 +70,7 @@ export async function checkoutSubscription({ plan, customer }) {
         theme: { color: '#174e42' },
         handler: async (response) => {
           try {
-            const verified = await apiFetch('/api/student/subscription/verify', {
+            const verified = await apiFetch(route+'/verify', {
               method: 'POST',
               body: JSON.stringify({
                 subscriptionOrderId: order.subscriptionOrderId,

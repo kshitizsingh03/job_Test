@@ -1,3 +1,4 @@
+import {apiHeaders} from '../../services/campus.js';
 import { getCsrfToken, setCsrfToken } from "../../services/apiClient.js";
 
 export const products = ["LMS", "Job Ready", "CRM", "CMS", "Custom software"] as const;
@@ -21,6 +22,7 @@ export type Metric = Exclude<keyof Day, "date">;
 export interface DashboardData {
   user: { name?: string | null; email: string; picture?: string | null; role?: string };
   creditPaise: number;
+  commerce?:any;
   purchases: Product[];
   productLinks?: Partial<Record<Product, string>>;
   today: string;
@@ -107,7 +109,7 @@ export const pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) : 0)
 export function apiSource(base = "/api/admin"): AdminSource {
   async function request(path: string, body?: object, method?: "GET" | "POST" | "PUT") {
     const httpMethod = method || (body ? "POST" : "GET");
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = {...apiHeaders};
     if (body) headers["Content-Type"] = "application/json";
     if (httpMethod !== "GET") {
       const csrf = getCsrfToken();
