@@ -100,8 +100,7 @@ async function senderToken(user){
   throw new ApiError(503,'Reconnect Gmail in Profile and try again.');
 }
 
-async function deliver(profile,to,message,access,requestId,fetcher){
-  const subject='Your invitation to Job Ready';
+async function deliver(profile,to,message,access,requestId,fetcher,subject='Your invitation to Job Ready'){
   const gmail=profile.sender==='gmail';
   let url,headers,body;
   if(gmail){
@@ -125,6 +124,35 @@ async function deliver(profile,to,message,access,requestId,fetcher){
     }
   }catch{}
   throw new ApiError(502,'Email could not be confirmed. No credits used. Check the sender and try again.');
+}
+
+export async function sendLmsInvite(actor,member,requestId,fetcher=fetch){
+  const profile=await getAdminProfile(actor);
+  const platform=profile.sender==='platform';
+  if(platform&&!profile.platformReady)throw new ApiError(503,'Configure mail or connect Gmail in Profile.');
+  const access=platform?null:await senderToken(actor);
+  return inTransaction(async()=>{
+    const balance=await queryOne("SELECT remaining FROM workspace_mail WHERE workspace_id='default' FOR UPDATE");
+    const previous=await queryOne('SELECT member FROM lms_mail WHERE id=$1',[requestId]);
+    if(previous){
+      if(previous.member!==member)throw new ApiError(409,'This invitation ID was already used.');
+      return {sent:true};
+    }
+    const row=await queryOne(`SELECT m.email,m.name,p.name AS program,b.name AS batch
+      FROM lms_member m JOIN lms_batch b ON b.id=m.batch JOIN lms_program p ON p.id=b.program
+      WHERE m.id=$1 AND p.deleted_at IS NULL`,[member]);
+    if(!row)throw new ApiError(404,'Enrolment unavailable.');
+    if(platform&&!balance?.remaining)throw new ApiError(409,'No mail credits left. Connect Gmail in Profile.');
+    const to=email(row.email);
+    const message=['Hello '+clean(row.name,70,'learner name')+',','',
+      (profile.company||'Your instructor')+' enrolled you in '+clean(row.program,65,'program')+' · '+clean(row.batch,55,'batch')+'.',
+      'Sign in with your Google account ('+to+') to see your weekly sessions and assignments.',
+      '',origin()+prefix()+'/learn','','Job Ready LMS'].join('\n');
+    const provider=await deliver(profile,to,message,access,'lms-'+campus()+'-'+requestId,fetcher,'Your course is ready on Job Ready LMS');
+    await query('INSERT INTO lms_mail(id,member,actor,provider_id) VALUES($1,$2,$3,$4)',[requestId,member,actor.id,provider]);
+    if(platform)await query("UPDATE workspace_mail SET remaining=remaining-1 WHERE workspace_id='default'");
+    return {sent:true};
+  });
 }
 
 export async function sendInvitation(actor,body,fetcher=fetch){

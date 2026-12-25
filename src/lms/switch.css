@@ -12,4 +12,10 @@
 @keyframes jrx-grid{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:none}}
 @keyframes jrx-open{from{clip-path:inset(0)}to{clip-path:inset(0 0 0 100%)}}
 @keyframes jrx-leave{from{transform:scale(1.25)}to{opacity:0;transform:translateX(36vw) scale(.65)}}
+.jrx-wire{position:absolute;display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;inset:15% 12%;mask-image:radial-gradient(ellipse at 50% 50%,transparent 14%,#000 56%,transparent 87%)}
+.jrx-wire span{border:1px solid #f089544d;border-radius:22px;background:linear-gradient(120deg,#fff5edaa,#fff3);animation:jrx-assemble .49s var(--delay) both}
+.jrx-scan{position:absolute;top:0;bottom:0;width:90px;left:0;opacity:0;background:linear-gradient(90deg,transparent,#ffb37550 94%,#ff833783 99%,#fff);animation:jrx-sweep .52s .25s ease-in-out both}
+.jrx-switch.reveal .jrx-wire{transition:transform .35s ease;transform:scale(1.1)}
+@keyframes jrx-assemble{from{opacity:0;transform:translate(-18px,22px) scale(.93)}to{opacity:1;transform:none}}
+@keyframes jrx-sweep{0%{opacity:0;transform:translateX(-100%)}30%,70%{opacity:.78}100%{opacity:0;transform:translateX(100vw)}}
 @media(prefers-reduced-motion:reduce){.jrx-switch{display:none}}

@@ -3,18 +3,21 @@ import {loadServerEnv} from '../server/env.js';
 import {queryAll,queryOne,inCampus,inTransaction,closePool} from '../server/db.js';
 import {readFileSync} from 'node:fs';
 loadServerEnv();
-const name = '014_lms.sql';
-const sql = readFileSync(new URL('../supabase/migrations/'+name, import.meta.url),'utf8');
+const steps = ['014_lms.sql', '015_lms_learning.sql'].map(name => ({
+  name, sql:readFileSync(new URL('../supabase/migrations/'+name, import.meta.url),'utf8')
+}));
 try {
   for(const {slug} of await queryAll("SELECT slug FROM jr_control.clients WHERE slug <> 'main'")){
     await inCampus(slug,()=>inTransaction(async db=>{
       const row=await queryOne("SELECT current_schema() AS s");
       if(row.s!=='jr_'+slug)throw Error('Missing schema for '+slug);
       await db.query('LOCK TABLE schema_migrations IN EXCLUSIVE MODE');
-      if(await queryOne('SELECT 1 FROM schema_migrations WHERE filename=$1',[name]))return;
-      await db.query(sql);
-      await db.query('INSERT INTO schema_migrations(filename) VALUES($1)',[name]);
-      console.log('LMS installed for',slug);
+      for (const {name,sql} of steps) {
+        if(await queryOne('SELECT 1 FROM schema_migrations WHERE filename=$1',[name]))continue;
+        await db.query(sql);
+        await db.query('INSERT INTO schema_migrations(filename) VALUES($1)',[name]);
+        console.log(name,'installed for',slug);
+      }
     }));
   }
 }finally{await closePool()}

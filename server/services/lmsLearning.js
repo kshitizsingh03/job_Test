@@ -1,0 +1,112 @@
+import {query,queryAll,queryOne,inTransaction} from '../db.js';
+import {check} from './platform.js';
+import {assertWorkspaceProductAccess} from './adminService.js';
+
+export const id=x=>{check(typeof x==='string'&&/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(x),'Select a valid record.');return x};
+export const str=(x,max=100)=>{check(typeof x==='string'&&x.trim()&&x.length<=max,'Please check the required fields.');return x.trim()};
+export const found=r=>{check(r,'This record is no longer available.',404);return r};
+
+export const activeBatches='SELECT b.id FROM lms_batch b JOIN lms_program p ON p.id=b.program WHERE p.deleted_at IS NULL';
+export const money=n=>{
+  check(Number.isSafeInteger(n)&&n>=0&&n<=1_000_000_000,'Enter a valid fee.');
+  return n;
+};
+export function image(data){
+  if(!data)return null;
+  check(typeof data==='string'&&data.length<=135000&&/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(data),'Choose a smaller JPG or PNG image.');
+  return data;
+}
+export async function cover(res,program){
+  const {cover}=found(await queryOne('SELECT cover FROM lms_program WHERE id=$1 AND deleted_at IS NULL AND cover IS NOT NULL',[id(program)]));
+  res.writeHead(200,{'Content-Type':'image/jpeg','X-Content-Type-Options':'nosniff','Cache-Control':'private,max-age=300'});
+  res.end(Buffer.from(cover.split(',')[1],'base64'));
+  return true;
+}
+export async function activeBatch(batch){
+  return found(await queryOne(`SELECT fee FROM lms_batch WHERE id=$1 AND id IN (${activeBatches})`,[id(batch)]));
+}
+export async function addWeek(batch,name){
+  await activeBatch(batch);
+  await query('SELECT id FROM lms_batch WHERE id=$1 FOR UPDATE',[batch]);
+  return queryOne(`INSERT INTO lms_week(batch,name,position)
+    SELECT $1,$2,coalesce(max(position),0)+1 FROM lms_week WHERE batch=$1 RETURNING id`,[batch,str(name,80)]);
+}
+export async function weekId(batch,week){
+  await activeBatch(batch);
+  if(week)return found(await queryOne('SELECT id FROM lms_week WHERE batch=$1 AND id=$2',[batch,id(week)])).id;
+  // Old uploads have no week. Create Week 1 once, including for concurrent first uploads.
+  const args=[batch];
+  await query("INSERT INTO lms_week(batch,name,position) VALUES($1,'Getting started',1) ON CONFLICT DO NOTHING",args);
+  return (await queryOne('SELECT id FROM lms_week WHERE batch=$1 AND position=1',args)).id;
+}
+export async function videoFields({batch,week,body,seconds}){
+  const duration=Number(seconds||0);
+  check(Number.isInteger(duration)&&duration>=0&&duration<86400,'Invalid video duration.');
+  return [await weekId(batch,week),body?str(body,600):'',duration||null];
+}
+
+export async function curriculum(batch,member=null){
+  await activeBatch(batch);
+  const weeks=await queryAll('SELECT id,position,name FROM lms_week WHERE batch=$1 ORDER BY position',[batch]);
+  const items=await queryAll(`SELECT i.id,i.name,i.kind,i.batch,i.week_id,i.body,i.seconds,i.due::text,
+      i.published,i.bytes,i.created,c.logged FROM lms_item i
+    LEFT JOIN lms_credit c ON c.item=i.id AND c.member=$2
+    WHERE i.batch=$1 AND i.kind<>'post' AND ($2::uuid IS NULL OR i.published)
+    ORDER BY i.created,i.id`,[batch,member]);
+  const groups=new Map(weeks.map(w=>[w.id,{...w,items:[]}]));
+  for(const item of items)groups.get(item.week_id)?.items.push(item);
+  return {weeks:[...groups.values()].filter(w=>!member||w.items.length)};
+}
+
+export async function recordPayment(x,actor){
+  const key=id(x.requestId),amount=money(x.amount),method=x.method,ref=x.reference?str(x.reference,70):'';
+  check(amount>0&&['Cash','Bank transfer','Card','UPI'].includes(method),'Enter the received amount and payment method.');
+  const row=found(await queryOne(`SELECT fee FROM lms_member WHERE id=$1 AND batch IN (${activeBatches}) FOR UPDATE`,[id(x.member)]));
+  const old=await queryOne('SELECT * FROM lms_receipt WHERE id=$1',[key]);
+  if(old){
+    check(old.member===x.member&&old.amount===amount&&old.method===method&&old.reference===ref,'Payment ID already used.',409);
+    return {id:key};
+  }
+  const {paid}=await queryOne('SELECT coalesce(sum(amount),0)::int AS paid FROM lms_receipt WHERE member=$1',[x.member]);
+  check(paid+amount<=row.fee,'Payment exceeds the remaining fee.',409);
+  await query('INSERT INTO lms_receipt(id,member,amount,method,reference,actor) VALUES($1,$2,$3,$4,$5,$6)',
+    [key,x.member,amount,method,ref,actor]);
+  return {id:key};
+}
+
+const myCourses=` FROM lms_member m JOIN lms_batch b ON b.id=m.batch JOIN lms_program p ON p.id=b.program
+  WHERE lower(m.email)=lower($1) AND p.deleted_at IS NULL`;
+export async function checkEnrolment(email){
+  await assertWorkspaceProductAccess('LMS');
+  check(await queryOne('SELECT 1'+myCourses+' LIMIT 1',[email]),'No active enrolment for this email. Contact your instructor.',403);
+}
+export async function studentPortal({req,res,url,parsedUrl,user,done,readJsonBody,deps},stream){
+  res.setHeader('Cache-Control','private, no-store');
+  await assertWorkspaceProductAccess('LMS');
+  const params=parsedUrl.searchParams,path=url.slice('/api/student/lms'.length);
+  if(path==='/media'&&['GET','HEAD'].includes(req.method)){
+    return stream(req,res,params.get('id'),deps.lmsBucket,user.email);
+  }
+  if(!path&&req.method==='GET'){
+    const courses=await queryAll(`SELECT m.id,m.name AS learner,m.batch,m.fee,m.issued,m.certificate,b.name AS intake,
+      b.tutor,p.name,p.art,coalesce((SELECT sum(amount) FROM lms_receipt WHERE member=m.id),0)::int AS paid
+      ${myCourses} ORDER BY m.created DESC`,[user.email]);
+    return done({courses,user:{name:user.name,email:user.email}});
+  }
+  if(path==='/course'&&req.method==='GET'){
+    const m=found(await queryOne('SELECT m.id,m.batch'+myCourses+' AND m.id=$2',[user.email,id(params.get('id'))]));
+    const {weeks}=await curriculum(m.batch,m.id);
+    const posts=await queryAll("SELECT id,name,body,created FROM lms_item WHERE batch=$1 AND kind='post' AND published ORDER BY created DESC LIMIT 10",[m.batch]);
+    return done({weeks,posts});
+  }
+  check(path==='/complete'&&req.method==='POST','Unknown lesson action.',405);
+  const {member,item}=await readJsonBody(req);
+  await inTransaction(async()=>{
+    const row=found(await queryOne(`SELECT m.id ${myCourses} AND m.id=$2 AND EXISTS (
+      SELECT 1 FROM lms_item WHERE id=$3 AND batch=m.batch AND published AND kind='video') FOR UPDATE OF m`,
+      [user.email,id(member),id(item)]));
+    await query('INSERT INTO lms_credit(member,item,actor) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[row.id,item,user.id]);
+    await query('UPDATE lms_member SET last_seen=now() WHERE id=$1',[row.id]);
+  });
+  return done({completed:true});
+}

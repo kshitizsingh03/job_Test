@@ -375,7 +375,7 @@ export async function loginSuperAdminWithPassword({ email, password }) {
   return linkPaidOnboardingOnSignIn(await queryOne('SELECT * FROM users WHERE id = $1', [user.id]));
 }
 
-export async function createSession(userId,ownerVerified=false) {
+export async function createSession(userId,ownerVerified=false,verifiedEmail=null) {
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashSessionToken(rawToken);
   const csrfToken = crypto.randomBytes(24).toString('hex');
@@ -384,9 +384,9 @@ export async function createSession(userId,ownerVerified=false) {
   const createdAt = new Date(now).toISOString();
 
   await query(
-    `INSERT INTO sessions (token_hash, user_id, csrf_token, expires_at, created_at,owner_verified)
-     VALUES ($1, $2, $3, $4, $5,$6)`,
-    [tokenHash, userId, csrfToken, expiresAt, createdAt,ownerVerified]
+    `INSERT INTO sessions (token_hash, user_id, csrf_token, expires_at, created_at,owner_verified,verified_email)
+     VALUES ($1, $2, $3, $4, $5,$6,$7)`,
+    [tokenHash, userId, csrfToken, expiresAt, createdAt,ownerVerified,verifiedEmail]
   );
 
   return { sessionToken: rawToken, tokenHash, csrfToken, expiresAt };
@@ -453,7 +453,7 @@ export async function getSessionFromRequest(req) {
 
   const tokenHash = hashSessionToken(rawToken);
   const row = await queryOne(
-    `SELECT s.owner_verified,s.token_hash, s.csrf_token, s.expires_at,
+    `SELECT s.verified_email,s.owner_verified,s.token_hash, s.csrf_token, s.expires_at,
             u.id, u.email, u.name, u.role, u.photo_url, u.batch, u.active,
             u.linked_onboarding_id, u.paid_onboarding_slot,
             u.subscription_plan, u.subscription_status,
@@ -475,6 +475,7 @@ export async function getSessionFromRequest(req) {
   return {
     sessionToken: rawToken,
     tokenHash: row.token_hash,
+    verifiedEmail: row.verified_email,
     csrfToken: row.csrf_token,
     expiresAt: row.expires_at,
     user: {

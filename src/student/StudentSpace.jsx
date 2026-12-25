@@ -58,6 +58,7 @@ export function StudentShell({children}){
       <header className="topline">
         <Link to="/" className="wordmark compact"><i>J</i></Link>
         <Link to="/profile" className="identity"><i>{initials}</i><b>{user.name}</b></Link>
+        <Link to="/learn" reloadDocument className="textlink">My courses</Link>
         <Link to="/resume" className="tiny-score">ATS <b>{score??'—'}</b> / 100</Link>
         <button className="bell" aria-expanded={open} aria-label="Notifications" onClick={()=>show(!open)}><Bell/>{notifications.some(n=>n.unread)&&<i/>}</button>
         {open && <div className="paper inbox">

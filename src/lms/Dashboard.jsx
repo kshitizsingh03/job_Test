@@ -1,14 +1,14 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {House,LayoutGrid,Users,MonitorPlay,ChartNoAxesCombined,ClipboardList,Award,MessagesSquare,ChevronsUpDown,Search,Menu,PanelLeft,ChevronDown,Plus,Upload,UserPlus,LogOut,ArrowLeft,ChevronRight,X,BookOpenCheck,ArrowRight,RefreshCw} from 'lucide-react';
+import {Wallet,Mail,IndianRupee,House,LayoutGrid,Users,MonitorPlay,ChartNoAxesCombined,ClipboardList,Award,MessagesSquare,ChevronsUpDown,Search,Menu,PanelLeft,ChevronDown,Plus,Upload,UserPlus,LogOut,ArrowLeft,ChevronRight,X,BookOpenCheck,ArrowRight,RefreshCw} from 'lucide-react';
 import {AIOrbAvatar} from '../components/ui/ai-orb-avatar';
 import {ServiceMenu,Catalogue} from '../components/ui/features';
-import {route,initials,fmt,total} from './common';
+import {route,initials,fmt,total,price} from './common';
 import {Home} from './Visuals';
 import {Programs,Directory} from './Lists';
 import {Overlay,Assistant} from './Dialogs';
 import './lms.css';
 
-const nav=[['Home',House],['Products'],['Membership'],['Programs',LayoutGrid],['Video library',MonitorPlay],['Learners',Users],['Progress',ChartNoAxesCombined],['Assignments',ClipboardList],['Certificates',Award],['Community',MessagesSquare]];
+const nav=[['Home',House],['Products'],['Membership'],['Programs',LayoutGrid],['Video library',MonitorPlay],['Learners',Users],['Progress',ChartNoAxesCombined],['Assignments',ClipboardList],['Certificates',Award],['Community',MessagesSquare],['Payments',IndianRupee]];
 const help={
   Home:'Track learning activity and manage your programs.',
   Programs:'Choose a program to organise its batches and learning materials.',
@@ -18,11 +18,12 @@ const help={
   Certificates:'Issue certificates after all published work is complete.',
   Assignments:'Manage coursework and due dates for each batch.',
   Community:'Publish announcements for a specific batch.',
+  Payments:'Record fees received and track outstanding balances by learner.',
   Products:'Your active products. Manage other services in Membership.',
   Membership:'Manage the products available to your workspace.'
 };
 
-export default function Dashboard({client,search,move,leave,contact,signOut,profile,membership,initial}){
+export default function Dashboard({client,search,move,leave,contact,signOut,profile,wallet,preview,previewBatch,membership,initial}){
   const [data,setData]=useState(initial),[error,fail]=useState(''),[attempt,retry]=useState(0);
   useEffect(()=>{
     const ctl=new AbortController();
@@ -35,9 +36,9 @@ export default function Dashboard({client,search,move,leave,contact,signOut,prof
     <AIOrbAvatar size="lg" preset="ember" thinking={!error}/><h2>{error||'Opening LMS…'}</h2>
     {error&&<><button className="btn" onClick={()=>retry(attempt+1)}>Retry</button><button className="btn" onClick={membership}>Membership</button></>}
   </div></div>;
-  return <Workspace {...{client,d:data,setData,move,leave,contact,signOut,profile,search}}/>;
+  return <Workspace {...{client,d:data,setData,move,leave,contact,signOut,profile,wallet,preview,previewBatch,search}}/>;
 }
-function Workspace({client,d,setData,move,leave,contact,signOut,profile,search}){
+function Workspace({client,d,setData,move,leave,contact,signOut,profile,wallet,preview,previewBatch,search}){
   const {page,program,batch,filter}=route(search);
   const [modal,show]=useState(null),[mobile,drawer]=useState(false),[mini,collapse]=useState(false);
   const [ai,chat]=useState(false),[toast,say]=useState(''),[user,account]=useState(false),[busy,setBusy]=useState(false);
@@ -87,10 +88,10 @@ function Workspace({client,d,setData,move,leave,contact,signOut,profile,search})
     if(url&&/^\/(?![/\\])|^https:\/\//.test(url))window.location.assign(url);
     else notify('This product does not have a launch link yet.');
   }
-  const ctx={d,p,b,client,go,open,notify,refresh,filter,page,modal,close:()=>show(null),contact};
+  const ctx={d,p,b,wallet,preview,previewBatch,profile,client,go,open,notify,refresh,filter,page,modal,close:()=>show(null),contact};
   const actions={
     Home:[['video','Upload video',Upload],['program','New program',Plus]],
-    Programs:b?[['member','Enrol learner',UserPlus],['video','Upload video',Upload]]:p?[['batch','New batch',Plus]]:[['program','New program',Plus]],
+    Programs:b?[['member','Enrol learner',UserPlus],['week','Add week',Plus]]:p?[['batch','New batch',Plus]]:[['program','New program',Plus]],
     'Video library':[['video','Upload video',Upload]],Learners:[['member','Enrol learner',UserPlus]],
     Assignments:[['assignment','New assignment',Plus]],Community:[['post','New post',Plus]]
   };
@@ -113,7 +114,7 @@ function Workspace({client,d,setData,move,leave,contact,signOut,profile,search})
             </button>}
         </div>)}
       </nav>
-      <div className="railfoot"><button className="lm-ask" title="Ask LMS AI" onClick={()=>{drawer(false);chat(!ai)}}>
+      <div className="railfoot"><button className="lm-ask" aria-label="Ask LMS AI" onClick={()=>{drawer(false);chat(!ai)}}>
         <AIOrbAvatar size={compact?'md':'lg'} preset="ember" thinking={ai}/>
         {!compact&&<span>Ask LMS AI <ArrowRight size={14}/></span>}
       </button></div>
@@ -129,8 +130,11 @@ function Workspace({client,d,setData,move,leave,contact,signOut,profile,search})
         <button className="icon lm-desktop" title="Toggle sidebar" onClick={()=>collapse(!mini)}><PanelLeft/></button>
         <div className="crumb row"><span>LMS</span><i>/</i><b>{page}</b></div>
         <div className="tools row">
+          {preview&&<button className="btn lm-preview" aria-label="Student view" onClick={()=>preview()}><BookOpenCheck/><span>Student view</span></button>}
+          <button className="balance row" onClick={()=>go('Payments')} title="Workspace wallet"><Wallet size={16}/><span>Wallet</span><b>{price(d.creditPaise)}</b></button>
+          <button className="balance row" title="Mail credits and invitations" onClick={()=>open('mail')}><Mail size={16}/><span>Mail</span><b>{fmt(d.mail.credits)}</b></button>
           <button className="lm-search row" onClick={()=>open('search')} aria-label="Search LMS"><Search size={15}/><span>Search LMS…</span><kbd>⌘ K</kbd></button>
-          <button title="Refresh data" className="icon" disabled={busy} onClick={refresh}><RefreshCw className={busy?'lm-busy':''}/></button>
+          <button aria-label="Refresh data" title="Refresh data" className="icon" disabled={busy} onClick={refresh}><RefreshCw className={busy?'lm-busy':''}/></button>
           <button className="mobile icon" onClick={()=>chat(!ai)} aria-label="Ask LMS AI"><AIOrbAvatar size="sm"/></button>
           <div className="menuarea">
             <button className="row lm-user" aria-label="Account" aria-expanded={user} onClick={()=>account(!user)}><span className="avatar">{initials(d.user.name)}</span><ChevronDown size={14}/></button>

@@ -4,7 +4,7 @@ import './switch.css';
 
 export function switchTo(product,go,preload){
   const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  if(reduced){go();return}
+  if(reduced){preload?.();go();return}
   window.dispatchEvent(new CustomEvent('jr:product-switch',{detail:product}));
   preload?.();
   window.setTimeout(go,395);
@@ -18,10 +18,12 @@ export function ProductSwitch(){
     const finish=()=>{
       if(start==null)return;
       clearTimeout(cap);
+      const elapsed=performance.now()-start;
+      start=null;
       min=setTimeout(()=>{
         set(s=>s?{...s,reveal:true}:s);
         cleanup=setTimeout(()=>set(null),490);
-      },Math.max(0,720-(performance.now()-start)));
+      },Math.max(0,810-elapsed));
     };
     const open=e=>{
       reset();start=performance.now();
@@ -35,6 +37,9 @@ export function ProductSwitch(){
   if(!phase)return null;
   return <div className={'jrx-switch'+(phase.reveal?' reveal':'')} role="status">
     <div className="jrx-field"/><div className="jrx-grid"/>
+    <div className="jrx-wire" aria-hidden="true">{Array.from({length:6},(_,i)=>
+      <span key={i} style={{'--delay':(120+42*i)+'ms'}}/>)}</div>
+    <div className="jrx-scan" aria-hidden="true"/>
     <div className="jrx-core">
       <AIOrbAvatar size="lg" preset="ember" thinking/>
       <strong>Opening {phase.name}</strong>

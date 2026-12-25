@@ -5,8 +5,10 @@ import {label,percent,guide,programName,batchName} from './common';
 import {Artwork} from './Visuals';
 import {SelectBatch,useFetch,Meter,Empty} from './Lists';
 
-const titles={program:'New program',batch:'New batch',video:'Upload video',member:'Enrol learner',assignment:'New assignment',post:'New post',detail:'Learner progress',search:'Search LMS',certificate:'Certificate',service:'Membership'};
-const submit={program:'Create program',batch:'Create batch',member:'Enrol learner',assignment:'Publish assignment',post:'Publish post',video:'Upload video',rename:'Save changes',service:'Contact us'};
+import {Invite,Manage,Payment,FeeInput,WeekField,thumbnail} from './Controls';
+
+const titles={week:'Add week',mail:'Email invitations',payment:'Learner payments',trash:'Delete program?',bin:'Trash',program:'New program',batch:'New batch',video:'Upload video',member:'Enrol learner',assignment:'New assignment',post:'New post',detail:'Learner progress',search:'Search LMS',certificate:'Certificate',service:'Membership'};
+const submit={week:'Add week',program:'Create program',batch:'Create batch',member:'Enrol learner',assignment:'Publish assignment',post:'Publish post',video:'Upload video',rename:'Save changes',service:'Contact us'};
 export function Overlay({ctx}){
   const {modal:m,close,d,go}=ctx,{type,row,kind}=m;
   const ref=useRef(),[busy,lock]=useState(false);
@@ -14,14 +16,16 @@ export function Overlay({ctx}){
     const el=ref.current;el.showModal();
     return ()=>el.close();
   },[]);
-  const title=type==='read'?row.name:type==='rename'?(kind==='batch'?'Edit batch':'Rename '+kind):type==='publish'?(row.published?'Move to drafts?':'Publish now?'):titles[type];
+  const title=type==='video'&&m.week?'Add session':type==='read'?row.name:type==='rename'?(['batch','program','video','assignment'].includes(kind)?'Edit '+kind:'Rename '+kind):type==='publish'?(row.published?'Move to drafts?':'Publish now?'):titles[type];
   return <dialog className={'lm-dialog lm-modal-'+type} aria-label={title} ref={ref}
     onClick={e=>{if(e.target===ref.current&&!busy)close()}}
     onCancel={e=>{e.preventDefault();if(!busy)close()}}>
     <section>
       <div className="lm-dialoghead between"><h2>{title}</h2><button className="icon" disabled={busy} onClick={close} aria-label="Close"><X/></button></div>
       <div className="lm-inner">
-        {type==='read'?<Read ctx={ctx}/>:type==='search'?<Finder ctx={ctx}/>:type==='detail'?<Detail ctx={ctx} lock={lock} busy={busy}/>:type==='certificate'?<Certificate ctx={ctx}/>:
+        {['trash','bin','mail'].includes(type)?<Manage ctx={ctx} busy={busy} lock={lock}/>:
+          type==='payment'?<Payment ctx={ctx} busy={busy} lock={lock}/>:
+          type==='read'?<Read ctx={ctx}/>:type==='search'?<Finder ctx={ctx}/>:type==='detail'?<Detail ctx={ctx} lock={lock} busy={busy}/>:type==='certificate'?<Certificate ctx={ctx}/>:
           !d.batches.length&&['assignment','video','member','post'].includes(type)?
           <Empty>Set up a program and batch first.<button className="btn primary" onClick={()=>go('Programs')}>Go to programs</button></Empty>:
           <Edit ctx={ctx} busy={busy} lock={lock}/>}
@@ -34,12 +38,30 @@ function Edit({ctx,busy,lock}){
   const [program,pick]=useState(m.program||''),[batch,setBatch]=useState(m.batch||'');
   const [art,choose]=useState(d.programs.length%6),[error,fail]=useState('');
   const [file,attach]=useState(null),[progress,meter]=useState(0),[title,name]=useState(row?.name||'');
+  const [cover,setCover]=useState(),[seconds,length]=useState(0),[processing,work]=useState(false);
   const [published,release]=useState(true),ctl=useRef(null);
   useEffect(()=>()=>ctl.current?.abort(),[]);
-  function accept(f){
+  async function pickCover(file){
+    if(!file)return;
+    fail('');work(true);
+    try{setCover(await thumbnail(file))}catch(e){fail(e.message)}finally{work(false)}
+  }
+  async function accept(f){
     if(!f)return;
     if(!/\.(mp4|webm)$/i.test(f.name)||!f.size||f.size>1073741824){fail('Select a non-empty MP4 or WebM file up to 1 GB.');return}
-    fail('');attach(f);
+    fail('');attach(null);work(true);
+    const url=URL.createObjectURL(f);
+    try{
+      const video=document.createElement('video');
+      video.preload='metadata';
+      await new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>reject(Error('Unable to read video. Try H.264 MP4.')),12000);
+        video.onloadedmetadata=()=>{clearTimeout(timer);resolve()};
+        video.onerror=()=>{clearTimeout(timer);reject(Error('Use a playable MP4 or WebM video.'))};
+        video.src=url;
+      });
+      length(Number.isFinite(video.duration)?Math.round(video.duration):0);attach(f);
+    }catch(e){fail(e.message);return}finally{URL.revokeObjectURL(url);work(false)}
     if(!title)name(f.name.replace(/\.[^.]+$/,'').slice(0,100));
   }
   const isBatch=type==='batch'||kind==='batch',needsBatch=['assignment','video','member','post'].includes(type);
@@ -49,51 +71,81 @@ function Edit({ctx,busy,lock}){
     if(type==='video'&&!file){fail('Choose a video before uploading.');return}
     const fields=Object.fromEntries(new FormData(e.currentTarget));
     const x={...fields,op:type,program,batch,art,name:title.trim(),id:row?.id,type:kind,published:type==='publish'?!row.published:published};
+    if(fields.fee!==undefined)x.fee=Math.round(Number(fields.fee)*100);
+    if(cover!==undefined)x.cover=cover;
+    if(type==='video')x.seconds=seconds;
     if(type!=='service'&&!x.name){fail('Enter a name or title.');return}
     lock(true);meter(0);ctl.current=new AbortController();
     try{
       if(type==='service'){await contact(m.name,fields.body);notify('Enquiry sent');close();return}
       const r=await client.save(x,file,meter,ctl.current.signal);
+      let mail='';
+      if(type==='member'&&fields.invite){
+        try{
+          const sent=await client.invite(r.id,crypto.randomUUID());
+          mail=sent.demo?' · Preview only, no email sent':' · Invite sent';
+        }catch(e){
+          await refresh();ctx.open('detail',{id:r.id,mailError:e.message});
+          notify('Learner enrolled · Email failed');return;
+        }
+      }
       await refresh();
       close();
       if(type==='program')go('Programs',r.id);
       else if(type==='batch')go('Programs',program,r.id);
       else if(needsBatch){
         const section={assignment:'Assignments',video:'Video library',member:'Learners',post:'Community'}[type];
-        if(ctx.page==='Programs'&&ctx.b)go('Programs',program,batch,section);
+        if(ctx.page==='Programs'&&ctx.b)go('Programs',program,batch,['assignment','video'].includes(type)?'Curriculum':section);
         else go(section,program,batch,type==='video'&&!published?'draft':'');
       }
-      notify(({video:published?'Video published':'Video saved as draft',member:'Learner enrolled',assignment:'Assignment published',post:'Post published',program:'Program created',batch:'Batch created'})[type]||'Changes saved');
+      notify(({week:'Week added',video:published?'Video published':'Video saved as draft',member:'Learner enrolled'+mail,assignment:'Assignment published',post:'Post published',program:'Program created',batch:'Batch created'})[type]||'Changes saved');
     }catch(e){fail(e.message)}
     finally{lock(false)}
   }
   return <form onSubmit={send}>
-    <fieldset disabled={busy}>
+    <fieldset disabled={busy||processing}>
       {needsBatch&&<div className="lm-fields"><span>Program and batch</span>
         <SelectBatch d={d} program={program} batch={batch} onProgram={pick} onBatch={setBatch} required/>
         {program&&!d.batches.some(b=>b.program===program)&&<button className="link" type="button" onClick={()=>ctx.open('batch',{program})}>Create the first batch <ArrowRight/></button>}
       </div>}
+      {batch&&['video','assignment'].includes(type)&&<WeekField key={batch} client={client} batch={batch} week={m.week}/>}
+      {type==='rename'&&['video','assignment'].includes(kind)&&<>
+        <WeekField client={client} batch={row.batch} week={row.week_id}/>
+        <label>{kind==='video'?'Session overview':'Instructions'}<textarea name="body" rows={3} required={kind==='assignment'} defaultValue={row.body} maxLength={kind==='video'?600:3000}/></label>
+      </>}
       {type==='batch'&&<p>{programName(d,program)}</p>}
-      {type==='video'&&<label className="lm-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(!busy)accept(e.dataTransfer.files[0])}}>
+      {type==='video'&&<label className="lm-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(!busy&&!processing)accept(e.dataTransfer.files[0])}}>
         <Upload size={24}/><b>{file?file.name:'Drop your video here or browse'}</b><small>{file?(file.size/1048576).toFixed(1)+' MB · Click to replace':'MP4 or WebM · Up to 1 GB'}</small>
         <input type="file" accept=".mp4,.webm" aria-label="Video file" onChange={e=>accept(e.target.files[0])}/>
       </label>}
       {type==='service'?<p>Ask about {m.name} access for your workspace.</p>:type==='publish'?
         <p>“{title}” {row.published?'will be hidden from this batch. Existing progress is retained.':'will be visible to this batch.'}</p>:
-        <label>{isBatch?'Batch name':type==='member'?'Full name':type==='program'?'Program name':'Title'}<input required value={title} onChange={e=>name(e.target.value)} maxLength={isBatch?55:type==='member'?70:type==='program'||kind==='program'?65:100} placeholder={isBatch?'December batch':type==='program'?'Artificial Intelligence':'Enter a '+(type==='member'?'name':'title')}/></label>}
-      {type==='program'&&<div className="lm-fields"><span>Program cover</span>
+        <label>{type==='week'||kind==='week'?'Week title':isBatch?'Batch name':type==='member'?'Full name':type==='program'?'Program name':'Title'}<input required value={title} onChange={e=>name(e.target.value)} maxLength={isBatch?55:type==='member'?70:type==='program'||kind==='program'?65:100} placeholder={type==='week'?'Foundations of AI':isBatch?'December batch':type==='program'?'Artificial Intelligence':'Enter a '+(type==='member'?'name':'title')}/></label>}
+      {(type==='program'||kind==='program')&&<>
+        <label className="lm-drop">
+          {(cover===undefined?row?.cover:cover)&&<img className="lm-cover" alt="Program cover" src={cover||row.cover}/>}
+          <Upload size={18}/>{processing?'Preparing image…':'Upload program cover'}<small>JPG, PNG or WebP · Up to 8 MB</small>
+          <input type="file" aria-label="Program cover" accept="image/jpeg,image/webp,image/png" onChange={e=>pickCover(e.target.files[0])}/>
+        </label>
+        {(cover||row?.cover)&&<button className="link" type="button" onClick={()=>setCover(null)}>Use default artwork</button>}
+      </>}
+      {type==='program'&&!cover&&<div className="lm-fields"><span>Or choose artwork</span>
         {Array.from({length:6},(_,i)=><button type="button" aria-label={'Cover '+(i+1)} aria-pressed={art===i} key={i} onClick={()=>choose(i)}><Artwork art={i}/></button>)}</div>}
       {isBatch&&<><label>Start date<input name="start" type="date" required defaultValue={row?.start||d.today}/></label><label>Instructor (optional)<input name="tutor" defaultValue={row?.tutor} maxLength={60}/></label></>}
-      {type==='member'&&<><label>Email address<input type="email" name="email" maxLength={190} required/></label><label>Enrolment date<input name="enrolled" type="date" max={d.today} defaultValue={d.today} required/></label><p>Creates an LMS enrolment only. No payment or invitation will be sent.</p></>}
+      {isBatch&&<><FeeInput label="Default fee per learner" value={row?.fee}/><small>Applies to new enrolments only.</small></>}
+      {type==='member'&&<><label>Email address<input type="email" name="email" maxLength={190} required/></label><label>Enrolment date<input name="enrolled" type="date" max={d.today} defaultValue={d.today} required/></label><FeeInput key={batch} label="Agreed fee" value={d.batches.find(b=>b.id===batch)?.fee}/>
+        <label className="row"><input type="checkbox" name="invite" defaultChecked={false}/>Email a student portal invitation</label>
+        <small>{ctx.preview?'Simulated in this preview.':d.mail.sender==='gmail'?'Sent via Gmail.':'Uses one mail credit.'} Sign in with the enrolled Google email.</small></>}
       {['assignment','post','service'].includes(type)&&<label>{type==='assignment'?'Instructions':'Message'}<textarea name="body" rows={4} required maxLength={type==='service'?500:3000}/></label>}
       {type==='assignment'&&<label>Due date<input type="date" name="due" required/></label>}
+      {type==='video'&&<label>Session overview<textarea name="body" rows={2} maxLength={600} placeholder="What will learners practise in this session?"/></label>}
       {type==='video'&&<label className="row"><input type="checkbox" checked={published} onChange={e=>release(e.target.checked)}/>Publish to this batch after upload</label>}
     </fieldset>
     {busy&&file&&<div role="status">Uploading… {progress}%<progress value={progress} max="100"/></div>}
     {error&&<p className="lm-error" role="alert">{error}</p>}
     <div className="lm-actions">
       <button type="button" className="btn" disabled={busy&&!file} onClick={()=>busy?ctl.current.abort():close()}>Cancel</button>
-      <button className="btn primary" disabled={busy}>{busy?'Saving…':type==='publish'?(row.published?'Move to drafts':'Publish'):submit[type]}</button>
+      <button className="btn primary" disabled={busy||processing}>{processing?'Reading file…':busy?'Saving…':type==='publish'?(row.published?'Move to drafts':'Publish'):submit[type]}</button>
     </div>
   </form>;
 }
@@ -133,6 +185,7 @@ function Detail({ctx,lock,busy}){
   return <div className="lm-stack">
     <div><h2>{row.name}</h2><p>{row.email}</p></div>
     <div>{batchName(d,row.batch)}<p>Enrolled {label(row.enrolled,true)} · Last recorded {label(row.last_seen,true)}</p></div>
+    <Invite ctx={ctx} row={row} lock={lock} busy={busy} onSent={()=>update(n=>n+1)}/>
     <div className="between"><b>{row.done} of {row.required} complete</b><Meter n={percent(row)}/></div>
     <p>Tick a lesson after verifying completion or an assignment after approving the work. Each change is saved immediately.</p>
     {!items.length&&<Empty>No published tasks in this batch yet.</Empty>}

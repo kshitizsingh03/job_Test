@@ -10,9 +10,10 @@ const themes=[
   ['#feebf2','#ffb6cd','#df4d83','#9c235c',ShieldCheck],
   ['#fef3cd','#e7c870','#d48627','#7b431c',Blocks]
 ];
-export function Artwork({art=0,mini=false}){
+export function Artwork({art=0,mini=false,cover}){
   const id='art'+useId().replace(/\W/g,'');
   const [sky,mid,sun,ink,Icon]=themes[art%6];
+  if(cover)return <img className={'lm-art'+(mini?' mini':'')} loading="lazy" src={cover} alt=""/>;
   const peaks=[
     ['M-15 67 Q70 22 150 69 T390 31','M-12 42 C98 26 120 144 254 57 S326 42 388 19','M-10 89 C104 4 166 157 285 72 Q330 40 390 60'],
     ['M-12 80 L58 40 L81 50 L151 10 L223 65 L294 35 L390 72','M-12 57 L42 30 L119 87 L202 50 L235 63 L319 13 L390 73','M-12 91 L86 56 L152 86 L214 70 L252 80 L380 35'],
@@ -38,7 +39,7 @@ export function Artwork({art=0,mini=false}){
 export function ProgramCard({program,d,go}){
   const bs=d.batches.filter(b=>b.program===program.id);
   return <button className="panel lm-program" onClick={()=>go('Programs',program.id)}>
-    <Artwork art={program.art}/>
+    <Artwork art={program.art} cover={program.cover}/>
     <span className="lm-meta"><span className="between"><b>{program.name}</b><ArrowUpRight size={17}/></span>
     <small className="row"><Layers size={14}/>{bs.length} {bs.length===1?'batch':'batches'}<i/><Users size={14}/>{fmt(total(bs,'learners'))} enrolled</small></span>
   </button>;

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {PGlite} from '@electric-sql/pglite';
@@ -25,7 +25,19 @@ test('LMS admin integration on an isolated database',async t=>{
   delete process.env.LMS_BUCKET;
   resetBootstrapForTests();
   await runMigrations();await runMigrations();
-  const server=createServer((req,res)=>handleApiRequest(req,res,{lmsBucket,callLlm:async input=>{
+  const sent=[];
+  const lmsMail=async(url,options)=>{
+    assert.equal(url,'https://api.resend.com/emails');
+    const body=JSON.parse(options.body);
+    if(body.to[0]==='fail@test.invalid')return {ok:false};
+    sent.push(body);
+    return {ok:true,json:async()=>({id:'mail-test'})};
+  };
+  const verifyGoogleToken=async token=>({
+    sub:'user',iss:'accounts.google.com',aud:'test',email:'user@test.invalid',
+    email_verified:token==='verified',name:'Demo learner'
+  });
+  const server=createServer((req,res)=>handleApiRequest(req,res,{lmsBucket,lmsMail,verifyGoogleToken,callLlm:async input=>{
     assert.equal(input.route,'/api/admin/lms/ask');
     assert.equal(input.userPrompt.includes('private@example.test'),false);
     return {text:'Based on aggregate LMS data.'};
@@ -36,7 +48,7 @@ test('LMS admin integration on an isolated database',async t=>{
   process.env.BASE_URL=base;
   const url=base+'/api/admin/lms';
   async function request(suffix='',headers={},body,code=200){
-    const r=await fetch(url+suffix,{method:body?'POST':'GET',headers:{origin:base,'content-type':'application/json',...headers},
+    const r=await fetch((suffix.startsWith("student:")?base+"/api/student/lms":url)+suffix.replace(/^student:/,""),{method:body?'POST':'GET',headers:{origin:base,'content-type':'application/json',...headers},
       body:Buffer.isBuffer(body)?body:body?JSON.stringify(body):undefined});
     const result=await r.json();
     assert.equal(r.status,code,suffix+' '+result.error);
@@ -107,6 +119,103 @@ test('LMS admin integration on an isolated database',async t=>{
     assert.equal(r.status,302);
     assert.equal(r.headers.get('location'),'https://read.invalid/west/'+result.id);
     delete process.env.LMS_BUCKET;
+  });
+  let student;
+  const course=(await save({op:'program',name:'Cloud',art:1})).id;
+  const group=(await save({op:'batch',program:course,name:'December',fee:105050,start:'2026-02-01'})).id;
+  const learner=(await save({...memberInput,email:'user@test.invalid',batch:group})).id;
+  const week=(await save({op:'week',batch:group,name:'Foundations'})).id;
+  const second=await save({op:'week',batch:group,name:'Architecture'});
+  await t.test('Campus-specific LMS Google entry and verified session (local identity provider mock)',async()=>{
+    const start=await fetch(base+'/api/auth/google/start?campus=west&portal=learn',{redirect:'manual'});
+    const state=JSON.parse(new URL(start.headers.get('location')).searchParams.get('state'));
+    assert.equal(state.portal,'learn');
+    const login=token=>fetch(base+'/api/auth/google',{method:'POST',headers:{origin:base,'x-campus':'west','content-type':'application/json'},
+      body:JSON.stringify({idToken:token,portal:'student'})});
+    assert.equal((await login('unverified')).status,403);
+    const result=await login('verified');
+    assert.equal(result.status,200);
+    const cookie=result.headers.getSetCookie().map(s=>s.split(';')[0]).join('; ');
+    student={cookie,'x-campus':'west','x-csrf-token':(await result.json()).csrfToken};
+    const {checkEnrolment}=await import('../server/services/lmsLearning.js');
+    await inCampus('west',()=>checkEnrolment('user@test.invalid'));
+    await assert.rejects(inCampus('east',()=>checkEnrolment('user@test.invalid')),/enrolment/);
+  });
+  let uploaded;
+  await t.test('Verified student access, week ordering, published video, HTTP ranges and completion',async()=>{
+    await request('student:',await headers('west',true),null,401);
+    await request('student:',a,null,403);
+    assert.deepEqual((await request('student:',student)).courses.map(r=>r.id),[learner]);
+    await request('student:/course?id='+member,student,null,404);
+    await request('student:/media?id='+video,student,null,404);
+    await save({op:'assignment',batch,week,name:'Wrong batch',body:'Read',due:'2026-10-05'},404);
+    const data=process.env.LMS_TEST_VIDEO?await readFile(process.env.LMS_TEST_VIDEO):Buffer.from('0000ftypisom-test-file');
+    const params=new URLSearchParams({batch:group,week,name:'First session',seconds:120,body:'What is a model?',published:false});
+    uploaded=(await request('/upload?'+params,{...a,'content-type':'video/mp4'},data)).id;
+    const courseData=()=>request('student:/course?id='+learner,student);
+    assert.deepEqual((await courseData()).weeks,[]);
+    await request('student:/media?id='+uploaded,student,null,404);
+    await request('student:/complete',student,{item:uploaded,member:learner},404);
+    await save({op:'publish',id:uploaded,published:true});
+    const weeks=(await request('/curriculum?batch='+group,a)).weeks;
+    assert.deepEqual(weeks.map(w=>w.id),[week,second.id]);
+    assert.equal((await request('/weeks?batch='+group,a)).weeks.length,2);
+    const item=(await courseData()).weeks[0].items[0];
+    assert.equal(item.seconds,120);
+    assert.equal(item.body,'What is a model?');
+    const edit={op:'rename',type:'video',id:uploaded,name:'Session 01',body:'Updated overview',week:second.id};
+    await save(edit);
+    assert.equal((await courseData()).weeks[0].id,second.id);
+    await save({...edit,week:(await request('/weeks?batch='+batch,a)).weeks[0].id},404);
+    const src=base+'/api/student/lms/media?campus=west&id='+uploaded;
+    const res=await fetch(src,{headers:{cookie:student.cookie,range:'bytes=4-11'}});
+    assert.equal(res.status,206);
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()),data.subarray(4,12));
+    const all=await fetch(src,{headers:{cookie:student.cookie}});
+    assert.deepEqual(Buffer.from(await all.arrayBuffer()),data);
+    for(let i=0;i<2;i++)await request('student:/complete',student,{member:learner,item:uploaded});
+    assert.equal((await request('/member?id='+learner,a)).row.done,1);
+    await request('student:/complete',student,{member:learner,item:assignment},404);
+  });
+  await t.test('Partial collections, retries, overpayment and reference protection',async()=>{
+    const x={op:'payment',requestId:newId(),member:learner,amount:50025,method:'UPI',reference:'transaction-1'};
+    await save(x);await save(x);
+    await save({...x,requestId:newId()},409);
+    await save({...x,requestId:newId(),amount:99999,reference:'other'},409);
+    await save({...x,amount:-5},400);
+    assert.equal((await request('',a)).fees.collected,50025);
+    assert.equal((await request('/member?id='+learner,a)).receipts.length,1);
+    assert.equal((await request('student:',student)).courses[0].paid,50025);
+    await save({op:'fee',member:learner,fee:49999},409);
+    await save({op:'fee',member:learner,fee:51000});
+    assert.equal((await request('student:',student)).courses[0].fee,51000);
+  });
+  await t.test('Invite uses the enrolled address, charges once and rolls back failed mail',async()=>{
+    Object.assign(process.env,{RESEND_API_KEY:'test',MAIL_FROM:'test@example.org'});
+    const x={requestId:newId(),member:learner};
+    const before=(await request('',a)).mail.credits;
+    await request('/invite',a,x);await request('/invite',a,x);
+    assert.equal(sent.length,1);
+    assert.match(sent[0].text,/\/c\/west\/learn/);
+    assert.deepEqual(sent[0].to,['user@test.invalid']);
+    const bad=await save({...memberInput,email:'fail@test.invalid',batch:group});
+    await request('/invite',a,{member:bad.id,requestId:newId()},502);
+    assert.equal((await request('',a)).mail.credits,before-1);
+    assert.ok((await request('/member?id='+bad.id,a)).row);
+  });
+  await t.test('Cover validation, trash, hidden media and restored progress',async()=>{
+    await save({op:'rename',type:'program',id:course,name:'Cloud',cover:'data:text/html,bad'},400);
+    await save({op:'rename',type:'program',id:course,name:'Cloud',cover:'data:image/jpeg;base64,/9j/4AAQ'});
+    const c=await fetch(url+'/cover?campus=west&id='+course,{headers:{cookie:a.cookie}});
+    assert.equal(c.headers.get('content-type'),'image/jpeg');
+    await save({op:'trash',id:course,name:'Cloud'});
+    assert.deepEqual((await request('student:',student)).courses,[]);
+    assert.equal((await request('/list?kind=member&batch='+group,a)).total,0);
+    await request('student:/media?id='+uploaded,student,null,404);
+    await request('/media?id='+uploaded,a,null,404);
+    await save({op:'restore',id:course});
+    assert.equal((await request('/member?id='+learner,a)).row.done,1);
+    await save({op:'trash',id:course,name:'Cloud'});
   });
   await t.test('Checklist, eligibility, duplicate issuance, activity and AI isolation',async()=>{
     await save({op:'issue',member},409);

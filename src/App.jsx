@@ -17,6 +17,8 @@ import UpgradePage from './pages/UpgradePage.jsx';
 import AdminLoginPage from './pages/admin/AdminLoginPage.jsx';
 import AdminHomePage from './pages/admin/AdminHomePage.jsx';
 
+const LearningPortal=React.lazy(()=>import('./lms/LearningPortal.jsx'));
+
 function AdminWorkspaceGuard({ children }) {
   const { authUser, authLoading } = useApp();
   if (authLoading) {
@@ -114,6 +116,11 @@ function AppRoutes() {
 }
 
 export default function App() {
+  // Standalone entry. LMS-only sessions skip Job Ready onboarding and dashboard requests.
+  const learn=(base==='/'?'':base)+'/learn';
+  if([learn,learn+'/'].includes(window.location.pathname)){
+    return <React.Suspense fallback={<div role="status">Opening your courses…</div>}><LearningPortal/></React.Suspense>;
+  }
   return (
     <MotionConfig reducedMotion="user">
       <AppProvider>

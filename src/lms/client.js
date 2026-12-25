@@ -3,18 +3,25 @@ import {getCsrfToken} from '../services/apiClient.js';
 
 const root='/api/admin/lms';
 const headers=()=>({...apiHeaders,'X-CSRF-Token':getCsrfToken()||''});
-async function request(path,params={},body,signal){
-  const res=await fetch(root+path+'?'+new URLSearchParams(params),{
+async function request(path,params={},body,signal,base=root){
+  const res=await fetch(base+path+'?'+new URLSearchParams(params),{
     method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',signal,
     headers:{...headers(),...(body?{'Content-Type':'application/json'}:{})},
     body:body?JSON.stringify(body):undefined
   });
   const data=await res.json();
-  if(!res.ok)throw new Error(data.error||'Request failed. Please retry.');
+  if(!res.ok)throw Object.assign(new Error(data.error||'Request failed. Please retry.'),{status:res.status});
   return data;
 }
 export const client={
-  load:signal=>request('',{},null,signal),
+  load:async signal=>{
+    const d=await request('',{},null,signal);
+    for(const p of d.programs)if(p.cover)p.cover=root+'/cover?'+new URLSearchParams({campus,id:p.id,v:p.cover});
+    return d;
+  },
+  weeks:(batch,signal)=>request('/weeks',{batch},null,signal),
+  curriculum:(batch,signal)=>request('/curriculum',{batch},null,signal),
+  invite:(member,requestId)=>request('/invite',{},{member,requestId}),
   list:(params,signal)=>request('/list',params,null,signal),
   details:(id,signal)=>request('/member',{id},null,signal),
   media:id=>root+'/media?'+new URLSearchParams({id,campus}),
@@ -30,7 +37,8 @@ export const client={
         req.open('PUT',prepared.url);
         req.setRequestHeader('If-None-Match','*');
       }else{
-        req.open('POST',root+'/upload?'+new URLSearchParams({name:x.name,batch:x.batch,published:x.published}));
+        req.open('POST',root+'/upload?'+new URLSearchParams({name:x.name,batch:x.batch,published:x.published,
+          week:x.week||'',body:x.body||'',seconds:x.seconds||0}));
         Object.entries(headers()).forEach(([k,v])=>req.setRequestHeader(k,v));
       }
       req.setRequestHeader('Content-Type',mime);
@@ -44,4 +52,13 @@ export const client={
     });
     return prepared.direct?request('/finish',{},{id:prepared.id},signal):result;
   }
+};
+
+const learn='/api/student/lms';
+export const learning={
+  login:'/api/auth/google/start?'+new URLSearchParams({campus,portal:'learn'}),
+  load:signal=>request('',{},null,signal,learn),
+  course:(id,signal)=>request('/course',{id},null,signal,learn),
+  media:id=>learn+'/media?'+new URLSearchParams({campus,id}),
+  complete:(member,item)=>request('/complete',{},{member,item},null,learn)
 };
