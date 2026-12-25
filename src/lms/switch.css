@@ -1,0 +1,15 @@
+.jrx-switch{position:fixed;inset:0;z-index:2147483000;pointer-events:all;overflow:hidden;display:grid;place-items:center;isolation:isolate}
+.jrx-field,.jrx-grid{position:absolute;inset:0;background:radial-gradient(ellipse at center,#fff0e5,#fff 55%,#f4f6fa);animation:jrx-wipe .39s cubic-bezier(.42,0,.3,1) both}
+.jrx-grid{background:radial-gradient(#da7d3d55 1px,transparent 1.5px) 50%/18px 18px;mask-image:radial-gradient(#000,transparent 56%);animation:jrx-grid .68s .22s both}
+.jrx-core{position:relative;display:flex;justify-content:center;align-items:center;animation:jrx-fly .5s cubic-bezier(.23,.84,.32,1) both}
+.jrx-core strong{position:absolute;top:calc(100% + 22px);white-space:nowrap;font:italic 700 22px JRDisplay,Georgia;color:#263043;animation:jrx-grid .3s .4s both}
+.jrx-core i{position:absolute;background:#f28a51;width:4px;height:4px;border-radius:50%;animation:jrx-dot .75s var(--delay) both}
+.jrx-switch.reveal{animation:jrx-open .47s cubic-bezier(.4,0,.14,1) both}
+.jrx-switch.reveal .jrx-core{animation:jrx-leave .32s both}
+@keyframes jrx-wipe{from{clip-path:circle(0% at 5% 91%)}to{clip-path:circle(150% at 5% 91%)}}
+@keyframes jrx-fly{from{transform:translate(calc(-50vw + 50px),calc(50vh - 72px)) scale(.8)}to{transform:scale(1.25)}}
+@keyframes jrx-dot{0%{transform:rotate(var(--angle)) translateX(var(--distance));opacity:0}45%{opacity:1}100%{transform:rotate(calc(var(--angle) + 55deg)) translateX(30px) scale(.4);opacity:0}}
+@keyframes jrx-grid{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:none}}
+@keyframes jrx-open{from{clip-path:inset(0)}to{clip-path:inset(0 0 0 100%)}}
+@keyframes jrx-leave{from{transform:scale(1.25)}to{opacity:0;transform:translateX(36vw) scale(.65)}}
+@media(prefers-reduced-motion:reduce){.jrx-switch{display:none}}

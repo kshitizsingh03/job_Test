@@ -45,6 +45,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { AIOrbAvatar } from "./ai-orb-avatar";
+import { switchTo } from "../../lms/ProductSwitch";
 import {
   apiSource,
   displayName,
@@ -351,6 +352,7 @@ function Workspace({
   onSignOut?: AppDashboardShellProps["onSignOut"];
 }) {
   const [data, setData] = useState(initial);
+  useEffect(()=>{window.dispatchEvent(new Event("jr:product-ready"));},[]);
   useEffect(()=>{
     if(!source.load || !initial.commerce)return;
     let mounted=true;
@@ -569,6 +571,10 @@ function Workspace({
   }
   function choose(p: Product) {
     setMenu("");
+    if(p === "LMS" && data.purchases.includes(p)) {
+      switchTo("LMS",()=>visit("/admin/lms"),()=>{void import("../../lms/Live").catch(()=>{});});
+      return;
+    }
     const url = data.productLinks?.[p];
     if (data.purchases.includes(p) && p === "Job Ready") {
       openTool("desk");

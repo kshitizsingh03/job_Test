@@ -453,6 +453,7 @@ export async function handleApiRequest(req, res, deps = {}) {
   try {
     if(!['GET','HEAD','OPTIONS'].includes(req.method)&&url!=='/api/razorpay/webhook')assertSameOriginRequest(req);
     let slug=req.headers['x-campus']||'main';
+    if(url==='/api/admin/lms/media')slug=parsedUrl.searchParams.get('campus')||slug;
     if(url==='/api/auth/google/start'||url==='/api/razorpay/webhook')slug=parsedUrl.searchParams.get('campus')||'main';
     if(url==='/api/auth/google/callback'){
       const pin=parseCookies(req).jr_oauth;
@@ -471,6 +472,11 @@ export async function handleApiRequest(req, res, deps = {}) {
 async function dispatch(req,res,deps,url,parsedUrl){
   const isPost=req.method==='POST';
   const done=data=>{sendJson(res,200,{ok:true,...data});return true};
+  if(url==='/api/admin/lms'||url.startsWith('/api/admin/lms/')){
+    const {user}=await requireRole(req,['admin','super_admin']);
+    const {handleLms}=await import('./services/lmsService.js');
+    return handleLms({req,res,url,parsedUrl,user,done,readJsonBody,deps,checkAuthRateLimit});
+  }
   if(req.method==='GET'&&url==='/api/cron/billing'){
     check(process.env.CRON_SECRET&&req.headers.authorization==='Bearer '+process.env.CRON_SECRET,'Private task.',403);
     return done(await runBilling());
