@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {Trash2,Clock3,Search,Pencil,Users,FileText,ChevronRight,ChevronLeft,Play,Video,Eye,EyeOff,ChevronDown,Plus,MessagesSquare} from 'lucide-react';
 import {duration,price,label,batchName,programName,percent,initials} from './common';
+import {NextStep,VideoStart} from './Launch';
 import {Artwork,ProgramCard} from './Visuals';
 
 export function useFetch(get,keys){
@@ -29,9 +30,7 @@ function Curriculum({ctx}){
       <h2>Course curriculum</h2>
       <small>{weeks.length} weeks · {sessions.length} sessions · {sessions.filter(i=>!i.published).length} drafts</small>
     </div>
-    {!weeks.length&&<Empty>Start with a week, then add your video sessions and assignments.
-      <button className="btn primary" onClick={()=>open('week')}><Plus/>Add first week</button>
-    </Empty>}
+    {!weeks.length&&<div className="panel"><VideoStart ctx={ctx} program={b.program} batch={b.id}/></div>}
     {weeks.map(w=><details className="panel lm-week" key={w.id} open>
       <summary className="row">
         <span>Week {w.position}</span><b>{w.name}</b>
@@ -58,7 +57,7 @@ export function Programs({ctx}){
   if(b){
     const type=types.includes(filter)?filter:types[0];
     return <>
-      <div className="panel lm-banner"><Artwork cover={p.cover} art={p.art} mini/><div><b>{p.name}</b><small>Started {label(b.start,true)}</small></div>
+      <div className="panel lm-banner"><Artwork cover={p.cover} art={p.art} mini/><div><b>{p.name}</b><small>Starts {label(b.start,true)} · {price(b.fee)} per learner</small></div>
         <div><small>Batch progress</small><Meter n={b.percent}/></div>
         {ctx.previewBatch&&<button className="btn" onClick={()=>ctx.previewBatch(p,b)}><Eye/>Student view</button>}
         <button className="btn" onClick={()=>open('rename',{row:b,kind:'batch'})}><Pencil/>Edit batch</button>
@@ -83,7 +82,8 @@ export function Programs({ctx}){
         </button>
         <button className="icon" title={'Edit '+row.name} onClick={()=>open('rename',{row,kind:'batch'})}><Pencil/></button>
       </div>)}</section>:<div className="lm-cards">{displayed.slice(0,size).map(row=><ProgramCard key={row.id} program={row} d={d} go={go}/>)}</div>}
-    {!displayed.length&&<Empty>{q?'No results. Try another name.':p?'Create a batch to enrol learners and add videos.':'Create your first program to get started.'}</Empty>}
+    {!displayed.length&&<Empty>{q?'No results. Try another name.':p?'Create a batch to enrol learners and add videos.':'Create your first program to get started.'}
+      {!q&&<button className="btn" onClick={()=>open(p?'batch':'program')}><Plus/>{p?'New batch':'New program'}</button>}</Empty>}
     {displayed.length>size&&<button className="btn lm-more" onClick={()=>limit(size+12)}>Show more <ChevronDown/></button>}
   </>;
 }
@@ -110,7 +110,7 @@ export function Directory({ctx,type,fixed=false}){
   const params={program,batch,kind,status,offset,q:term};
   const {value,error}=useFetch(signal=>client.list(params,signal),[d,program,batch,kind,status,offset,term]);
   const payments=type==='Payments';
-  const action=fixed&&['assignment','post'].includes(kind);
+  const reset=()=>{input('');query('');skip(0);change(cert?'ready':'');if(!fixed){programSet('');batchSet('')}};
   const list=cert?['ready','issued']:members?['','active','idle','complete']:['','published','draft'];
   return <>
     {payments&&<div className="lm-fees panel">
@@ -123,12 +123,12 @@ export function Directory({ctx,type,fixed=false}){
       <label className="row search"><Search size={15}/><input maxLength={100} value={q} aria-label={'Search '+type} placeholder={members?'Name or email':'Search by title'} onChange={e=>input(e.target.value)}/></label>
       {!fixed&&<SelectBatch {...{d,program,batch}} onProgram={v=>{programSet(v);skip(0)}} onBatch={v=>{batchSet(v);skip(0)}}/>}
       {!payments&&<select aria-label="Status" value={status} onChange={e=>{change(e.target.value);skip(0)}}>{list.map(o=><option key={o} value={o}>{options[o]||'All statuses'}</option>)}</select>}
-      {action&&<button className="btn primary" onClick={()=>open(kind)}><Plus/>New {kind}</button>}
+      {kind==='video'&&value?.total>0&&<button className="btn" onClick={()=>open('video',{program,batch})}><Plus/>Add video</button>}
     </div>
     {cert&&<p className="lm-info">A learner qualifies after all published videos and assignments are complete. Open a learner to review their checklist.</p>}
     <section className="panel lm-table">
       {error?<Empty>{error}<button className="btn" onClick={ctx.refresh}>Retry</button></Empty>:!value?<div className="lm-skeleton" aria-label="Loading results" role="status"/>:
-      !value.rows.length?<Empty>{offset?<button className="btn" onClick={()=>skip(0)}>Back to first page</button>:'No matching records. '+(cert&&status==='ready'?'Review learning progress or switch to Issued.':'Try another filter or add new content.')}</Empty>:
+      !value.rows.length?<NextStep {...{ctx,type,program,batch,reset}} filtered={!!(term||offset||status&&(!cert||status!=='ready'))}/>:
       <>
         {members?<Members {...{ctx,rows:value.rows,type}}/>:value.rows.map(r=><Content key={r.id} ctx={ctx} row={r} program={program}/>)}
         <div className="between lm-pages"><small>{offset+1}–{offset+value.rows.length} of {value.total}</small><span className="row">
@@ -168,6 +168,7 @@ function Content({ctx,row:r,order}){
       <span><b>{order?String(order).padStart(2,'0')+'  ·  ':''}{r.name}</b><small>{order?r.body||(video?'Video session':'Assignment'):batchName(d,r.batch)}</small></span>
     </button>
     <small>{video&&r.seconds&&<><Clock3 size={12}/> {duration(r.seconds)} · </>}{r.due?'Due '+label(r.due,true):video?(r.bytes/1048576).toFixed(1)+' MB · '+label(r.created):label(r.created,true)}</small>
+    {r.kind==='assignment'&&<button className="btn" onClick={()=>open('answers',{row:r})}>Submissions ({r.submissions||0})</button>}
     <span className={'lm-tag '+(r.published?'complete':'idle')}>{r.published?'Published':'Draft'}</span>
     <div className="row"><button className="icon" title="Edit" onClick={()=>open('rename',{row:r,kind:r.kind})}><Pencil/></button>
       <button className="icon" title={r.published?'Move to drafts':'Publish'} onClick={()=>open('publish',{row:r})}>{r.published?<EyeOff/>:<Eye/>}</button>

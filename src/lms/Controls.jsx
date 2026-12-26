@@ -6,7 +6,7 @@ import {useFetch,Empty} from './Lists';
 export function WeekField({client,batch,week}){
   const {value,error}=useFetch(signal=>client.weeks(batch,signal),[batch]);
   if(!value)return <label>{error||'Loading weeks…'}<select aria-label="Loading week" value="" required onChange={()=>{}}><option value="">Select a week</option></select></label>;
-  return <label>Curriculum week<select name="week" defaultValue={value.weeks.some(w=>w.id===week)?week:''} required={!!value.weeks.length}>
+  return <label>Curriculum week<select name="week" defaultValue={value.weeks.some(w=>w.id===week)?week:value.weeks.length===1?value.weeks[0].id:''} required={!!value.weeks.length}>
     <option value="">{value.weeks.length?'Select week':'Week 1 · Getting started (create automatically)'}</option>
     {value.weeks.map(w=><option value={w.id} key={w.id}>Week {w.position} · {w.name}</option>)}
   </select></label>;

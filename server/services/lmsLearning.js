@@ -1,5 +1,5 @@
 import {query,queryAll,queryOne,inTransaction} from '../db.js';
-import {check} from './platform.js';
+import {check,client as workspace} from './platform.js';
 import {assertWorkspaceProductAccess} from './adminService.js';
 
 export const id=x=>{check(typeof x==='string'&&/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(x),'Select a valid record.');return x};
@@ -49,7 +49,8 @@ export async function curriculum(batch,member=null){
   await activeBatch(batch);
   const weeks=await queryAll('SELECT id,position,name FROM lms_week WHERE batch=$1 ORDER BY position',[batch]);
   const items=await queryAll(`SELECT i.id,i.name,i.kind,i.batch,i.week_id,i.body,i.seconds,i.due::text,
-      i.published,i.bytes,i.created,c.logged FROM lms_item i
+      i.published,i.bytes,i.created,c.logged,s.answer,s.submitted FROM lms_item i
+    LEFT JOIN lms_submission s ON s.item=i.id AND s.member=$2
     LEFT JOIN lms_credit c ON c.item=i.id AND c.member=$2
     WHERE i.batch=$1 AND i.kind<>'post' AND ($2::uuid IS NULL OR i.published)
     ORDER BY i.created,i.id`,[batch,member]);
@@ -91,13 +92,26 @@ export async function studentPortal({req,res,url,parsedUrl,user,done,readJsonBod
     const courses=await queryAll(`SELECT m.id,m.name AS learner,m.batch,m.fee,m.issued,m.certificate,b.name AS intake,
       b.tutor,p.name,p.art,coalesce((SELECT sum(amount) FROM lms_receipt WHERE member=m.id),0)::int AS paid
       ${myCourses} ORDER BY m.created DESC`,[user.email]);
-    return done({courses,user:{name:user.name,email:user.email}});
+    return done({institute:(await workspace()).name,courses,user:{name:user.name,email:user.email}});
   }
   if(path==='/course'&&req.method==='GET'){
     const m=found(await queryOne('SELECT m.id,m.batch'+myCourses+' AND m.id=$2',[user.email,id(params.get('id'))]));
     const {weeks}=await curriculum(m.batch,m.id);
     const posts=await queryAll("SELECT id,name,body,created FROM lms_item WHERE batch=$1 AND kind='post' AND published ORDER BY created DESC LIMIT 10",[m.batch]);
     return done({weeks,posts});
+  }
+  if(path==='/submit'&&req.method==='POST'){
+    const {member,item,answer}=await readJsonBody(req);
+    await inTransaction(async()=>{
+      found(await queryOne(`SELECT m.id ${myCourses} AND m.id=$2 AND EXISTS (
+        SELECT 1 FROM lms_item WHERE id=$3 AND batch=m.batch AND published AND kind='assignment') FOR UPDATE OF m`,
+        [user.email,id(member),id(item)]));
+      check(!await queryOne('SELECT 1 FROM lms_credit WHERE member=$1 AND item=$2',[member,item]),'Already approved.',409);
+      await query(`INSERT INTO lms_submission(member,item,answer) VALUES($1,$2,$3)
+        ON CONFLICT(member,item) DO UPDATE SET answer=excluded.answer,submitted=now()`,[member,item,str(answer,4000)]);
+      await query('UPDATE lms_member SET last_seen=now() WHERE id=$1',[member]);
+    });
+    return done({submitted:true});
   }
   check(path==='/complete'&&req.method==='POST','Unknown lesson action.',405);
   const {member,item}=await readJsonBody(req);

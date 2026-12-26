@@ -5,9 +5,10 @@ import {label,percent,guide,programName,batchName} from './common';
 import {Artwork} from './Visuals';
 import {SelectBatch,useFetch,Meter,Empty} from './Lists';
 
+import {storageHint} from './Launch';
 import {Invite,Manage,Payment,FeeInput,WeekField,thumbnail} from './Controls';
 
-const titles={week:'Add week',mail:'Email invitations',payment:'Learner payments',trash:'Delete program?',bin:'Trash',program:'New program',batch:'New batch',video:'Upload video',member:'Enrol learner',assignment:'New assignment',post:'New post',detail:'Learner progress',search:'Search LMS',certificate:'Certificate',service:'Membership'};
+const titles={answers:'Assignment submissions',week:'Add week',mail:'Email invitations',payment:'Learner payments',trash:'Delete program?',bin:'Trash',program:'New program',batch:'New batch',video:'Upload video',member:'Enrol learner',assignment:'New assignment',post:'New post',detail:'Learner progress',search:'Search LMS',certificate:'Certificate',service:'Membership'};
 const submit={week:'Add week',program:'Create program',batch:'Create batch',member:'Enrol learner',assignment:'Publish assignment',post:'Publish post',video:'Upload video',rename:'Save changes',service:'Contact us'};
 export function Overlay({ctx}){
   const {modal:m,close,d,go}=ctx,{type,row,kind}=m;
@@ -24,7 +25,7 @@ export function Overlay({ctx}){
       <div className="lm-dialoghead between"><h2>{title}</h2><button className="icon" disabled={busy} onClick={close} aria-label="Close"><X/></button></div>
       <div className="lm-inner">
         {['trash','bin','mail'].includes(type)?<Manage ctx={ctx} busy={busy} lock={lock}/>:
-          type==='payment'?<Payment ctx={ctx} busy={busy} lock={lock}/>:
+          type==='answers'?<Answers ctx={ctx}/>:type==='payment'?<Payment ctx={ctx} busy={busy} lock={lock}/>:
           type==='read'?<Read ctx={ctx}/>:type==='search'?<Finder ctx={ctx}/>:type==='detail'?<Detail ctx={ctx} lock={lock} busy={busy}/>:type==='certificate'?<Certificate ctx={ctx}/>:
           !d.batches.length&&['assignment','video','member','post'].includes(type)?
           <Empty>Set up a program and batch first.<button className="btn primary" onClick={()=>go('Programs')}>Go to programs</button></Empty>:
@@ -41,6 +42,7 @@ function Edit({ctx,busy,lock}){
   const [cover,setCover]=useState(),[seconds,length]=useState(0),[processing,work]=useState(false);
   const [published,release]=useState(true),ctl=useRef(null);
   useEffect(()=>()=>ctl.current?.abort(),[]);
+  useEffect(()=>{if(m.file)accept(m.file)},[m.file]);
   async function pickCover(file){
     if(!file)return;
     fail('');work(true);
@@ -48,6 +50,7 @@ function Edit({ctx,busy,lock}){
   }
   async function accept(f){
     if(!f)return;
+    if(d.storage&&f.size>d.storage.max){fail(storageHint(d.storage));return}
     if(!/\.(mp4|webm)$/i.test(f.name)||!f.size||f.size>1073741824){fail('Select a non-empty MP4 or WebM file up to 1 GB.');return}
     fail('');attach(null);work(true);
     const url=URL.createObjectURL(f);
@@ -93,9 +96,10 @@ function Edit({ctx,busy,lock}){
       close();
       if(type==='program')go('Programs',r.id);
       else if(type==='batch')go('Programs',program,r.id);
+      else if(type==='week')go('Programs',program,batch,'Curriculum');
       else if(needsBatch){
         const section={assignment:'Assignments',video:'Video library',member:'Learners',post:'Community'}[type];
-        if(ctx.page==='Programs'&&ctx.b)go('Programs',program,batch,['assignment','video'].includes(type)?'Curriculum':section);
+        if(ctx.page==='Programs'&&ctx.b)go('Programs',program,batch,['assignment','video'].includes(type)&&(!ctx.filter||ctx.filter==='Curriculum')?'Curriculum':section);
         else go(section,program,batch,type==='video'&&!published?'draft':'');
       }
       notify(({week:'Week added',video:published?'Video published':'Video saved as draft',member:'Learner enrolled'+mail,assignment:'Assignment published',post:'Post published',program:'Program created',batch:'Batch created'})[type]||'Changes saved');
@@ -115,7 +119,7 @@ function Edit({ctx,busy,lock}){
       </>}
       {type==='batch'&&<p>{programName(d,program)}</p>}
       {type==='video'&&<label className="lm-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(!busy&&!processing)accept(e.dataTransfer.files[0])}}>
-        <Upload size={24}/><b>{file?file.name:'Drop your video here or browse'}</b><small>{file?(file.size/1048576).toFixed(1)+' MB · Click to replace':'MP4 or WebM · Up to 1 GB'}</small>
+        <Upload size={24}/><b>{file?file.name:'Drop your video here or browse'}</b><small>{file?(file.size/1048576).toFixed(1)+' MB · Click to replace':storageHint(d.storage)}</small>
         <input type="file" accept=".mp4,.webm" aria-label="Video file" onChange={e=>accept(e.target.files[0])}/>
       </label>}
       {type==='service'?<p>Ask about {m.name} access for your workspace.</p>:type==='publish'?
@@ -167,6 +171,17 @@ function Read({ctx}){
     {r.body&&<div className="lm-text">{r.body}</div>}
   </div>;
 }
+function Answers({ctx}){
+  const {row}=ctx.modal;
+  const {value,error}=useFetch(signal=>ctx.client.answers(row.id,signal),[row.id]);
+  if(!value)return <Empty>{error||'Loading submissions…'}</Empty>;
+  return <div className="lm-stack"><h2>{row.name}</h2>
+    {!value.answers.length&&<p>Submitted answers will appear here for review.</p>}
+    {value.answers.map(r=><button className="between lm-check" key={r.id} onClick={()=>ctx.open('detail',{id:r.id})}>
+      <b>{r.name}</b><small>{r.logged?'Approved':'Review'} · {label(r.submitted)}</small><ChevronRight size={15}/>
+    </button>)}
+  </div>;
+}
 function Detail({ctx,lock,busy}){
   const {client,modal:{id},d,notify,refresh,open}=ctx;
   const [rev,update]=useState(0),[msg,fail]=useState('');
@@ -191,7 +206,7 @@ function Detail({ctx,lock,busy}){
     {!items.length&&<Empty>No published tasks in this batch yet.</Empty>}
     <div>{items.map(item=><label className="lm-check row" key={item.id}>
       <input type="checkbox" checked={!!item.logged} disabled={busy||!!(row.issued&&item.logged)} onChange={e=>record(item.id,e.target.checked)}/>
-      {item.kind==='video'?<PlayCircle size={16}/>:<ClipboardList size={16}/>}<span>{item.name}</span><small>{item.logged&&label(item.logged)}</small>
+      {item.kind==='video'?<PlayCircle size={16}/>:<ClipboardList size={16}/>}<span>{item.name}{item.answer&&<span className="lm-response">{item.answer}</span>}</span><small>{item.logged&&label(item.logged)}</small>
     </label>)}</div>
     {msg&&<p className="lm-error">{msg}</p>}
     {row.issued?<button className="btn" onClick={()=>open('certificate',{row})}><Award/>View certificate</button>:

@@ -15,7 +15,7 @@ export default function Student({api,leave,initial}){
   const issue=new URLSearchParams(window.location.search).get('error');
   return <div className="jr"><div className="shell light lm lm-student">
     <header>
-      <span className="mark"><BookOpenCheck size={19}/></span><b>Job Ready <span className="muted">/ LMS</span></b>
+      <span className="mark"><BookOpenCheck size={19}/></span><b>{data?.institute||'Job Ready'} <span className="muted">/ LMS</span></b>
       <div className="tools row">
         {data&&<small>{course?.learner||data.user.name}</small>}
         {(data||api.demo)&&<button className="btn" onClick={()=>Promise.resolve(leave()).catch(e=>fail(e.message))}><LogOut/>{api.demo?'Back to admin':'Sign out'}</button>}
@@ -77,6 +77,7 @@ function Classroom({course,api}){
           <small>{item.kind==='assignment'?'Assignment · Due '+label(item.due,true):'Session '+(index+1)+' of '+items.length}</small>
           <h2>{item.name}</h2>
           {item.body&&<div className="lm-text">{item.body}</div>}
+          {item.kind==='assignment'&&!api.readOnly&&<Submission onSaved={answer=>set(prev=>({...prev,weeks:prev.weeks.map(w=>({...w,items:w.items.map(i=>i.id===item.id?{...i,answer}:i)}))}))} key={item.id} item={item} api={api} member={course.id}/>}
           {error&&<p role="alert" className="lm-error">{error}</p>}
           <div className="between lm-wrap">
             {api.readOnly?<small>Student preview · Progress is disabled</small>:completed.includes(active)?<span className="row lm-tag complete"><Check size={14}/>Completed</span>:
@@ -108,6 +109,25 @@ function Classroom({course,api}){
   </div>;
 }
 
+function Submission({item,api,member,onSaved}){
+  const [answer,edit]=useState(item.answer||''),[sent,confirm]=useState(item.answer||'');
+  const [busy,set]=useState(false),[error,fail]=useState('');
+  async function send(e){
+    e.preventDefault();set(true);fail('');
+    try{
+      await api.submit(member,item.id,answer.trim());
+      confirm(answer.trim());onSaved(answer.trim());
+    }catch(e){fail(e.message)}finally{set(false)}
+  }
+  if(item.logged)return item.answer?<div className="lm-response">{item.answer}</div>:null;
+  return <form onSubmit={send} className="lm-stack">
+    <label>Your answer<textarea rows={5} required maxLength={4000} value={answer} disabled={busy}
+      onChange={e=>edit(e.target.value)} placeholder="Write your answer or paste a link to your project"/></label>
+    {error&&<p role="alert">{error}</p>}
+    {sent===answer.trim()&&sent?<p role="status">Submitted for review. Edit your answer to resubmit.</p>:
+      <button className="btn primary" disabled={busy||!answer.trim()}>{busy?'Submitting…':sent?'Update answer':'Submit answer'}</button>}
+  </form>;
+}
 function Playback({api,id,finish}){
   const [src,set]=useState(''),[error,fail]=useState('');
   useEffect(()=>{

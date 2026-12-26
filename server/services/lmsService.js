@@ -2,6 +2,8 @@ import {query,queryAll,queryOne,newId,inTransaction,campus} from '../db.js';
 import {ApiError,callLlm} from '../lib/llm.js';
 import {check} from './platform.js';
 import {assertWorkspaceProductAccess} from './adminService.js';
+import {mediaPlan,reserveClip,writePart,publishClip,readParts} from './lmsClips.js';
+import {client as workspace} from './platform.js';
 import {openBucket} from './lmsBucket.js';
 import {createReadStream,createWriteStream} from 'node:fs';
 import {open,mkdir,stat,unlink} from 'node:fs/promises';
@@ -61,7 +63,7 @@ export async function overview(user,billing){
      UNION ALL SELECT (logged AT TIME ZONE 'Asia/Kolkata')::date,0,count(*) FROM lms_credit c JOIN lms_member m ON m.id=c.member
      WHERE m.batch IN (${activeBatches}) AND logged>now()-interval '91 days' GROUP BY 1) a GROUP BY d ORDER BY d`);
   const {drafts}=await queryOne(`SELECT count(*)::int AS drafts FROM lms_item WHERE batch IN (${activeBatches}) AND kind='video' AND NOT published`);
-  return {programs,trash,batches,history,drafts,fees:{expected:Number(fees.expected),collected:Number(fees.collected)},creditPaise:billing.creditPaise,mail:{credits:mail.credits,sender:mail.sender},today:iso(),user:{name:user.name||'Admin',email:user.email},
+  return {institute:(await workspace()).name,storage:await mediaPlan(),programs,trash,batches,history,drafts,fees:{expected:Number(fees.expected),collected:Number(fees.collected)},creditPaise:billing.creditPaise,mail:{credits:mail.credits,sender:mail.sender},today:iso(),user:{name:user.name||'Admin',email:user.email},
     purchases:billing.activeProducts,productLinks:billing.productLinks};
 }
 
@@ -83,7 +85,7 @@ export async function list({kind,batch,program,q,status,offset}){
     else if(status)where.push('a.status='+param(status));
   }else if(status)where.push('a.published='+param(status==='published'));
   const fields=members?'a.id,a.name,a.batch,a.email,a.enrolled::text,a.last_seen,a.done,a.required,a.status,a.certificate,a.issued,a.fee,coalesce((SELECT sum(amount) FROM lms_receipt WHERE member=a.id),0)::int AS paid,(SELECT max(sent) FROM lms_mail WHERE member=a.id) AS invited':
-    'a.id,a.name,a.batch,a.kind,a.body,a.due::text,a.published,a.created,a.bytes,a.seconds,a.week_id';
+    'a.id,a.name,a.batch,a.kind,a.body,a.due::text,a.published,a.created,a.bytes,a.seconds,a.week_id,(SELECT count(*)::int FROM lms_submission s WHERE s.item=a.id) AS submissions';
   const order=members?'a.enrolled DESC,a.created DESC':'a.created DESC';
   const sql=(members?counts:'')+' SELECT '+fields+',count(*) OVER()::int AS total FROM '+
     (members?'progress':'lms_item')+' a JOIN lms_batch b ON b.id=a.batch '+
@@ -95,7 +97,8 @@ export async function details(member){
   const row=found(await queryOne(`SELECT id,batch,email,name,enrolled::text,last_seen,certificate,issued,fee,
     (SELECT max(sent) FROM lms_mail WHERE member=$1) AS invited FROM lms_member WHERE id=$1 AND batch IN (${activeBatches})`,[id(member)]));
   const receipts=await queryAll('SELECT id,amount,method,reference,created FROM lms_receipt WHERE member=$1 ORDER BY created DESC',[member]);
-  const items=await queryAll(`SELECT i.id,i.kind,i.name,c.logged FROM lms_item i
+  const items=await queryAll(`SELECT i.id,i.kind,i.name,c.logged,s.answer,s.submitted FROM lms_item i
+    LEFT JOIN lms_submission s ON s.item=i.id AND s.member=$2
     LEFT JOIN lms_credit c ON c.item=i.id AND c.member=$2
     WHERE i.batch=$1 AND i.published AND i.kind<>'post' ORDER BY i.created`,[row.batch,member]);
   return {receipts,row:{...row,paid:receipts.reduce((sum,r)=>sum+r.amount,0),required:items.length,done:items.filter(i=>i.logged).length},items};
@@ -216,6 +219,10 @@ export async function prepareUpload(x,user,getBucket=openBucket){
   const bytes=x.bytes,mime=x.mime,name=str(x.name),batch=id(x.batch);
   check(['video/mp4','video/webm'].includes(mime)&&Number.isSafeInteger(bytes)&&bytes>=12&&bytes<=1073741824,'Invalid video type or size.');
   await activeBatch(batch);
+  if(!process.env.LMS_BUCKET&&!process.env.LMS_MEDIA_DIR){
+    const fields=await videoFields(x);
+    return reserveClip([newId(),batch,user.id,name,x.published===true,mime,bytes,...fields]);
+  }
   if(!process.env.LMS_BUCKET){location(newId());return {direct:false}}
   const key=newId(),bucket=await getBucket();
   const url=await bucket.put(campus()+'/'+key,mime,bytes);
@@ -228,6 +235,7 @@ export async function prepareUpload(x,user,getBucket=openBucket){
 export async function finishUpload(x,user,getBucket=openBucket){
   const args=[id(x.id),user.id];
   const row=found(await queryOne('SELECT * FROM lms_upload WHERE id=$1 AND actor=$2 AND expires>now()',args));
+  if(row.inline_clip)return publishClip(row.id,user);
   const object=campus()+'/'+row.id;
   const {head,mime,bytes}=await (await getBucket()).inspect(object);
   check(bytes===Number(row.bytes)&&mime===row.mime&&head.length===12&&
@@ -240,15 +248,15 @@ export async function finishUpload(x,user,getBucket=openBucket){
   });
 }
 export async function stream(req,res,key,getBucket=openBucket,studentEmail=null){
-  const video=found(await queryOne(`SELECT mime,object_key FROM lms_item i WHERE id=$1 AND kind='video'
+  const video=found(await queryOne(`SELECT mime,object_key,inline_clip,bytes FROM lms_item i WHERE id=$1 AND kind='video'
     AND i.batch IN (${activeBatches}) AND ($2::text IS NULL OR (published AND EXISTS
       (SELECT 1 FROM lms_member WHERE batch=i.batch AND lower(email)=lower($2))))`,[id(key),studentEmail]));
   if(video.object_key){
     const url=await (await getBucket()).read(video.object_key);
     res.writeHead(302,{Location:url,'Referrer-Policy':'no-referrer'});res.end();return true;
   }
-  const file=location(key);
-  const {size}=found(await stat(file).catch(()=>null));
+  const file=video.inline_clip?null:location(key);
+  const size=video.inline_clip?Number(video.bytes):found(await stat(file).catch(()=>null)).size;
   const range=req.headers.range;
   let start=0,end=size-1;
   if(range){
@@ -257,13 +265,16 @@ export async function stream(req,res,key,getBucket=openBucket,studentEmail=null)
       start=m[1]?Number(m[1]):Math.max(size-Number(m[2]),0);
       if(m[1]&&m[2])end=Math.min(end,Number(m[2]));
     }
-    if(!m||start>end){res.writeHead(416,{'Content-Range':'bytes */'+size});res.end();return true}
+    if(!m||(!m[1]&&!m[2])||start>end){res.writeHead(416,{'Content-Range':'bytes */'+size});res.end();return true}
     res.setHeader('Content-Range',`bytes ${start}-${end}/${size}`);
   }
   res.writeHead(range?206:200,{'Content-Type':video.mime,'Accept-Ranges':'bytes','Content-Length':end-start+1,
     'Cross-Origin-Resource-Policy':'same-origin','X-Content-Type-Options':'nosniff'});
   if(req.method==='HEAD')res.end();
-  else await pipeline(createReadStream(file,{start,end}),res).catch(()=>res.destroy());
+  else {
+    const source=video.inline_clip?readParts(key,start,end):createReadStream(file,{start,end});
+    await pipeline(source,res).catch(()=>res.destroy());
+  }
   return true;
 }
 
@@ -296,14 +307,25 @@ export async function handleLms({req,res,url,parsedUrl,user,done,readJsonBody,de
     }
     if(route==='/curriculum')return done(await curriculum(params.get('batch')));
     if(route==='/list')return done(await list(Object.fromEntries(params)));
+    if(route==='/answers'){
+      const answers=await queryAll(`SELECT m.id,m.name,s.submitted,c.logged FROM lms_submission s
+        JOIN lms_member m ON m.id=s.member LEFT JOIN lms_credit c ON c.item=s.item AND c.member=m.id
+        WHERE s.item=$1 AND m.batch IN (${activeBatches}) ORDER BY c.logged NULLS FIRST,s.submitted`,[id(params.get('id'))]);
+      return done({answers});
+    }
     if(route==='/member')return done(await details(params.get('id')));
   }
   check(req.method==='POST','Unsupported LMS method.',405);
+  if(route==='/part')return done(await writePart(req,params,user));
   if(route==='/upload'){
     check(!process.env.LMS_BUCKET,'Use a signed upload.',409);
     return done(await upload(req,params));
   }
   const data=await readJsonBody(req);
+  if(route==='/cancel'){
+    await query('DELETE FROM lms_upload WHERE id=$1 AND actor=$2 AND inline_clip',[id(data.id),user.id]);
+    return done({});
+  }
   if(route==='/invite'){
     checkAuthRateLimit(req,'lms-invite:'+campus()+':'+user.id);
     return done(await sendLmsInvite(user,id(data.member),id(data.requestId),deps.lmsMail));

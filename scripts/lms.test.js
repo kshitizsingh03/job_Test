@@ -217,6 +217,59 @@ test('LMS admin integration on an isolated database',async t=>{
     assert.equal((await request('/member?id='+learner,a)).row.done,1);
     await save({op:'trash',id:course,name:'Cloud'});
   });
+  await t.test('Fresh campus upload without disk or bucket, retries, quota and cross-part seeking',async()=>{
+    delete process.env.LMS_MEDIA_DIR;
+    process.env.LMS_STARTER_MB='2';
+    try{
+      const fresh=(await save({op:'batch',program,name:'NOV',start:'2026-12-01'})).id;
+      const person=await save({...memberInput,email:'user@test.invalid',batch:fresh});
+      const data=process.env.LMS_TEST_VIDEO?await readFile(process.env.LMS_TEST_VIDEO):Buffer.from('0000ftypisom-test');
+      const plan={batch:fresh,name:'First lesson',published:true,mime:'video/mp4',bytes:data.length};
+      const small=await request('/prepare',a,plan);
+      const part=(id,n)=>'/part?id='+id+'&part='+n;
+      await request(part(small.id,0),b,data,404);
+      await request(part(small.id,0),a,data);
+      await request('/finish',a,{id:small.id});
+      const path=base+'/api/student/lms/media?campus=west&id=';
+      const res=await fetch(path+small.id,{headers:{cookie:student.cookie}});
+      assert.equal(res.status,200);
+      assert.deepEqual(Buffer.from(await res.arrayBuffer()),data);
+      const courseData=await request('student:/course?id='+person.id,student);
+      assert.equal(courseData.weeks[0].position,1);
+      assert.equal(courseData.weeks[0].items[0].id,small.id);
+      const bytes=Buffer.concat([data,Buffer.alloc(1048588-data.length,7)]);
+      const upload=await request('/prepare',a,{...plan,bytes:bytes.length});
+      await request('/prepare',a,{...plan,bytes:bytes.length},413);
+      const split=upload.partSize;
+      await request(part(upload.id,0),a,bytes.subarray(0,split));
+      await request('/finish',a,{id:upload.id},409);
+      await request(part(upload.id,0),a,bytes.subarray(0,split));
+      await request(part(upload.id,1),a,bytes.subarray(split));
+      await request('/finish',a,{id:upload.id});
+      const range=await fetch(path+upload.id,{headers:{cookie:student.cookie,range:'bytes=1048573-1048580'}});
+      assert.equal(range.status,206);
+      assert.deepEqual(Buffer.from(await range.arrayBuffer()),bytes.subarray(split-3,split+5));
+      const pending=await request('/prepare',a,{...plan,bytes:50});
+      await request('/cancel',a,{id:pending.id});
+      await request(part(pending.id,0),a,Buffer.alloc(50),404);
+      await save({op:'publish',id:small.id,published:false});
+      await request('student:/media?id='+small.id,student,null,404);
+    }finally{process.env.LMS_MEDIA_DIR=dir;delete process.env.LMS_STARTER_MB}
+  });
+  await t.test('Assignment submission belongs to one learner and locks after approval',async()=>{
+    const task=(await save({op:'assignment',name:'Case study',body:'Submit',batch:other,due:'2026-12-30'})).id;
+    const m=await save({...memberInput,email:'user@test.invalid',batch:other});
+    const input={member:m.id,item:task,answer:'My analysis'};
+    await request('student:/submit',student,{...input,member},404);
+    await request('student:/submit',student,input);
+    const rows=await request('/answers?id='+task,a);
+    assert.equal(rows.answers[0].id,m.id);
+    const detail=await request('/member?id='+m.id,a);
+    assert.equal(detail.items.find(i=>i.id===task).answer,input.answer);
+    await save({op:'credit',member:m.id,item:task,checked:true});
+    await request('student:/submit',student,input,409);
+    await save({op:'credit',member:m.id,item:task,checked:false});
+  });
   await t.test('Checklist, eligibility, duplicate issuance, activity and AI isolation',async()=>{
     await save({op:'issue',member},409);
     for(const item of [assignment,video])await save({op:'credit',member,item,checked:true});

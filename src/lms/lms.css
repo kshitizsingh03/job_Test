@@ -26,6 +26,41 @@
 .jr .lm-ask>span:last-child:not(.jr-orb-avatar){display:flex;align-items:center;gap:8px;color:#8c3911;background:linear-gradient(105deg,#fff,#fff0e3);border:1px solid #efb08b88;border-radius:14px;padding:7px 11px;box-shadow:0 4px 14px #c3551412;font-size:12px;font-weight:600}
 .jr .lm-ask:hover .jr-orb-avatar{scale:1.07}
 .jr .lm .tools{gap:11px}
+.jr .lm .identity small,.jr .lm-student header>b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.jr .lm :is(.lm-empty,.lm-actions){flex-wrap:wrap}
+.jr .lm-launch{margin-bottom:18px;padding:21px;background:linear-gradient(120deg,#fff,#fff6ec)}
+.jr .lm-launch>div+div{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px}
+.jr .lm-launch button{display:flex;gap:9px;align-items:center;border:1px solid var(--line);padding:11px;background:#fff;border-radius:12px;font-weight:600;font-size:12px}
+.jr .lm-launch button:enabled{border-color:#f7ad75;color:#a84719}
+.jr .lm-launch button span{border-radius:50%;display:grid;place-items:center;color:var(--warm);background:var(--tint);height:24px;width:24px}
+.jr .lm-launch button:disabled:has(svg){opacity:1}
+.jr .lm-launch button:disabled:has(svg) span{color:#15735a;background:#e2f7ef}
+.jr .lm-studio{display:grid;grid-template-columns:1.7fr 1fr;gap:clamp(15px,3vw,44px);padding:24px}
+.jr .lm-target,.jr .lm-next{display:flex;align-items:center;justify-content:center;gap:10px;flex-direction:column;text-align:center;padding:42px 16px}
+.jr .lm-target{background:radial-gradient(ellipse at 50% 0,#ffead9,transparent 55%),#fffcf9;border:1.5px dashed #f3b88b;border-radius:15px}
+.jr .lm-frame{isolation:isolate;display:grid;place-items:center;width:70px;height:50px;border-radius:12px;position:relative;background:linear-gradient(135deg,#ffa15d,#f0622f);color:white;box-shadow:0 7px 12px #cb4b201c;margin:12px 0}
+.jr .lm-frame:before,.jr .lm-frame:after{content:"";position:absolute;inset:-8px 8px 12px -8px;background:#ffe1c8;border:1px solid #ffbc91;border-radius:12px;transform:rotate(-13deg);z-index:-2}
+.jr .lm-frame:after{inset:-1px;background:inherit;transform:none;z-index:-1}
+.jr .lm-target .btn{position:relative;overflow:hidden;cursor:pointer;display:inline-flex;flex-direction:row;align-items:center}
+.jr .lm-target .btn:focus-within{outline:3px solid #ffa063;outline-offset:3px}
+.jr .lm-target input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.jr .lm-target h2,.jr .lm-next h2{font-size:20px;letter-spacing:-.04em}
+.jr :is(.lm-target,.lm-next) p{max-width:400px;margin:0 0 7px}
+.jr .lm-guide{align-self:center;display:grid;gap:18px;padding:12px 0}
+.jr .lm-guide>div{display:flex;gap:13px;align-items:flex-start}
+.jr .lm-guide>div svg{width:20px;color:var(--warm)}
+.jr .lm-guide small{display:block;font-size:12px;margin-top:3px;line-height:1.5}
+.jr .lm-response{padding:12px;border-radius:10px;background:#f5f7fb;display:block;font-weight:400;margin-top:7px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;user-select:text}
+@container main (max-width:850px){
+ .jr .lm-launch>div+div{grid-template-columns:repeat(2,1fr)}
+ .jr .lm-studio{grid-template-columns:1fr;padding:14px}
+ .jr .lm-guide{padding:12px}
+}
+@container main (max-width:420px){
+ .jr .lm-launch>div+div{grid-template-columns:1fr}
+ .jr .lm-target{padding:25px 12px}
+ .jr .lm .lm-wrap{gap:6px}
+}
 .jr .lm .balance{padding:6px 10px;gap:5px;border-radius:9px;border:1px solid var(--line);background:white;margin:0}
 .jr .lm .balance:hover{border-color:#e6bda2;background:#fffaf5}
 .jr .lm img.lm-art{object-fit:cover}

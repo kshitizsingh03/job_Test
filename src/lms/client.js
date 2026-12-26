@@ -13,7 +13,25 @@ async function request(path,params={},body,signal,base=root){
   if(!res.ok)throw Object.assign(new Error(data.error||'Request failed. Please retry.'),{status:res.status});
   return data;
 }
+async function uploadParts(plan,file,progress,signal){
+  const {id,partSize}=plan;
+  try{
+    for(let offset=0;offset<file.size;offset+=partSize){
+      const params=new URLSearchParams({id,part:offset/partSize});
+      const part=file.slice(offset,offset+partSize,'application/octet-stream');
+      const res=await fetch(root+'/part?'+params,{method:'POST',headers:headers(),body:part,signal});
+      if(!res.ok)throw new Error((await res.json()).error||'Part upload failed.');
+      progress(Math.floor(99*(offset+part.size)/file.size));
+    }
+    return await request('/finish',{},{id},signal);
+  }catch(error){
+    await request('/cancel',{},{id}).catch(()=>{});
+    throw error;
+  }
+}
 export const client={
+  portal:location.origin+(campus==='main'?'':'/c/'+campus)+'/learn',
+  answers:(id,signal)=>request('/answers',{id},null,signal),
   load:async signal=>{
     const d=await request('',{},null,signal);
     for(const p of d.programs)if(p.cover)p.cover=root+'/cover?'+new URLSearchParams({campus,id:p.id,v:p.cover});
@@ -30,6 +48,7 @@ export const client={
     if(!file)return request('/save',{},x);
     const mime=/\.webm$/i.test(file.name)?'video/webm':'video/mp4';
     const prepared=await request('/prepare',{},{...x,bytes:file.size,mime},signal);
+    if(prepared.partSize)return uploadParts(prepared,file,progress,signal);
     const result=await new Promise((resolve,reject)=>{
       if(signal.aborted)return reject(new Error('Upload cancelled.'));
       const req=new XMLHttpRequest();
@@ -60,5 +79,6 @@ export const learning={
   load:signal=>request('',{},null,signal,learn),
   course:(id,signal)=>request('/course',{id},null,signal,learn),
   media:id=>learn+'/media?'+new URLSearchParams({campus,id}),
+  submit:(member,item,answer)=>request('/submit',{},{member,item,answer},null,learn),
   complete:(member,item)=>request('/complete',{},{member,item},null,learn)
 };
