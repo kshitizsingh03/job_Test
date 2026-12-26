@@ -25,18 +25,20 @@ export async function cover(res,program){
 export async function activeBatch(batch){
   return found(await queryOne(`SELECT fee FROM lms_batch WHERE id=$1 AND id IN (${activeBatches})`,[id(batch)]));
 }
-export async function addWeek(batch,name){
+export async function addWeek(batch,name,module=batch,description=''){
   await activeBatch(batch);
   await query('SELECT id FROM lms_batch WHERE id=$1 FOR UPDATE',[batch]);
-  return queryOne(`INSERT INTO lms_week(batch,name,position)
-    SELECT $1,$2,coalesce(max(position),0)+1 FROM lms_week WHERE batch=$1 RETURNING id`,[batch,str(name,80)]);
+  found(await queryOne('SELECT id FROM lms_module WHERE batch=$1 AND id=$2',[batch,id(module)]));
+  return queryOne(`INSERT INTO lms_week(batch,name,position,module_id,description)
+    SELECT $1,$2,coalesce(max(position),0)+1,$3,$4 FROM lms_week WHERE batch=$1 RETURNING id`,
+    [batch,str(name,80),module,description?str(description,250):'']);
 }
 export async function weekId(batch,week){
   await activeBatch(batch);
   if(week)return found(await queryOne('SELECT id FROM lms_week WHERE batch=$1 AND id=$2',[batch,id(week)])).id;
   // Old uploads have no week. Create Week 1 once, including for concurrent first uploads.
   const args=[batch];
-  await query("INSERT INTO lms_week(batch,name,position) VALUES($1,'Getting started',1) ON CONFLICT DO NOTHING",args);
+  await query("INSERT INTO lms_week(batch,name,position,module_id) VALUES($1,'Getting started',1,$1) ON CONFLICT DO NOTHING",args);
   return (await queryOne('SELECT id FROM lms_week WHERE batch=$1 AND position=1',args)).id;
 }
 export async function videoFields({batch,week,body,seconds}){
@@ -47,8 +49,11 @@ export async function videoFields({batch,week,body,seconds}){
 
 export async function curriculum(batch,member=null){
   await activeBatch(batch);
-  const weeks=await queryAll('SELECT id,position,name FROM lms_week WHERE batch=$1 ORDER BY position',[batch]);
-  const items=await queryAll(`SELECT i.id,i.name,i.kind,i.batch,i.week_id,i.body,i.seconds,i.due::text,
+  const modules=await queryAll('SELECT id,name FROM lms_module WHERE batch=$1 ORDER BY created,id',[batch]);
+  const {outline}=await queryOne('SELECT outline FROM lms_batch WHERE id=$1',[batch]);
+  const weeks=await queryAll(`SELECT w.id,w.position,w.name,w.description,w.module_id,m.name AS module_name
+    FROM lms_week w JOIN lms_module m ON m.id=w.module_id WHERE w.batch=$1 ORDER BY m.created,m.id,w.position`,[batch]);
+  const items=await queryAll(`SELECT i.id,i.name,i.kind,i.batch,i.week_id,i.body,i.url,i.filename,i.seconds,i.due::text,
       i.published,i.bytes,i.created,c.logged,s.answer,s.submitted FROM lms_item i
     LEFT JOIN lms_submission s ON s.item=i.id AND s.member=$2
     LEFT JOIN lms_credit c ON c.item=i.id AND c.member=$2
@@ -56,7 +61,7 @@ export async function curriculum(batch,member=null){
     ORDER BY i.created,i.id`,[batch,member]);
   const groups=new Map(weeks.map(w=>[w.id,{...w,items:[]}]));
   for(const item of items)groups.get(item.week_id)?.items.push(item);
-  return {weeks:[...groups.values()].filter(w=>!member||w.items.length)};
+  return {outline,modules,weeks:[...groups.values()].filter(w=>!member||w.items.length)};
 }
 
 export async function recordPayment(x,actor){
@@ -96,9 +101,9 @@ export async function studentPortal({req,res,url,parsedUrl,user,done,readJsonBod
   }
   if(path==='/course'&&req.method==='GET'){
     const m=found(await queryOne('SELECT m.id,m.batch'+myCourses+' AND m.id=$2',[user.email,id(params.get('id'))]));
-    const {weeks}=await curriculum(m.batch,m.id);
+    const {weeks,outline}=await curriculum(m.batch,m.id);
     const posts=await queryAll("SELECT id,name,body,created FROM lms_item WHERE batch=$1 AND kind='post' AND published ORDER BY created DESC LIMIT 10",[m.batch]);
-    return done({weeks,posts});
+    return done({weeks,posts,outline});
   }
   if(path==='/submit'&&req.method==='POST'){
     const {member,item,answer}=await readJsonBody(req);
@@ -117,7 +122,7 @@ export async function studentPortal({req,res,url,parsedUrl,user,done,readJsonBod
   const {member,item}=await readJsonBody(req);
   await inTransaction(async()=>{
     const row=found(await queryOne(`SELECT m.id ${myCourses} AND m.id=$2 AND EXISTS (
-      SELECT 1 FROM lms_item WHERE id=$3 AND batch=m.batch AND published AND kind='video') FOR UPDATE OF m`,
+      SELECT 1 FROM lms_item WHERE id=$3 AND batch=m.batch AND published AND kind NOT IN ('assignment','post')) FOR UPDATE OF m`,
       [user.email,id(member),id(item)]));
     await query('INSERT INTO lms_credit(member,item,actor) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[row.id,item,user.id]);
     await query('UPDATE lms_member SET last_seen=now() WHERE id=$1',[row.id]);

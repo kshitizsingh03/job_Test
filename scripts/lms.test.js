@@ -16,9 +16,11 @@ test('LMS admin integration on an isolated database',async t=>{
   Object.assign(process.env,{DATABASE_URL:'postgres://offline.test/test',ADMIN_EMAIL:OWNER,ADMIN_PASSWORD:newId(),
     GOOGLE_CLIENT_ID:'test',GOOGLE_CLIENT_SECRET:'test',BASE_URL:'http://localhost',OWNER_ONLY:'false',CRON_SECRET:newId(),LMS_MEDIA_DIR:dir});
   const {handleApiRequest,resetBootstrapForTests}=await import('../server/httpHandler.js');
+  const removed=[];
   let stored;
   const lmsBucket=async()=>({
     put:async(key,mime,bytes)=>{stored={key,mime,bytes,head:Buffer.alloc(12)};return 'https://bucket.invalid/'+key},
+    remove:async key=>removed.push(key),
     inspect:async key=>{assert.equal(key,stored.key);return stored},
     read:async key=>'https://read.invalid/'+key
   });
@@ -203,19 +205,71 @@ test('LMS admin integration on an isolated database',async t=>{
     assert.equal((await request('',a)).mail.credits,before-1);
     assert.ok((await request('/member?id='+bad.id,a)).row);
   });
-  await t.test('Cover validation, trash, hidden media and restored progress',async()=>{
+  await t.test('Permanent removal, confirmation, campus isolation, receipt retention and name reuse',async()=>{
     await save({op:'rename',type:'program',id:course,name:'Cloud',cover:'data:text/html,bad'},400);
     await save({op:'rename',type:'program',id:course,name:'Cloud',cover:'data:image/jpeg;base64,/9j/4AAQ'});
     const c=await fetch(url+'/cover?campus=west&id='+course,{headers:{cookie:a.cookie}});
     assert.equal(c.headers.get('content-type'),'image/jpeg');
-    await save({op:'trash',id:course,name:'Cloud'});
+    const remove={op:'deleteProgram',id:course,name:'Cloud'};
+    await save({...remove,name:'Wrong'},404);
+    await save(remove,404,b);
+    await save({...remove,op:'trash'},400);
+    await save({op:'program',name:'cloud',art:0},409);
+    assert.equal((await request('/member?id='+learner,a)).row.done,1);
+    await save(remove);
+    await save(remove,404);
+    await save({...remove,op:'restore'},400);
+    await request('/member?id='+learner,a,null,404);
+    await assert.rejects(readFile(join(dir,'west',uploaded)),{code:'ENOENT'});
+    await inCampus('west',async()=>{
+      assert.equal(await queryOne('SELECT id FROM lms_program WHERE id=$1',[course]),null);
+      assert.equal(await queryOne('SELECT id FROM lms_batch WHERE program=$1',[course]),null);
+      assert.equal(await queryOne('SELECT id FROM lms_item WHERE batch=$1',[group]),null);
+      assert.equal((await queryOne("SELECT member FROM lms_receipt WHERE reference='transaction-1'")).member,null);
+      assert.equal((await queryOne("SELECT member FROM lms_mail WHERE provider_id='mail-test'")).member,null);
+    });
     assert.deepEqual((await request('student:',student)).courses,[]);
     assert.equal((await request('/list?kind=member&batch='+group,a)).total,0);
     await request('student:/media?id='+uploaded,student,null,404);
     await request('/media?id='+uploaded,a,null,404);
-    await save({op:'restore',id:course});
-    assert.equal((await request('/member?id='+learner,a)).row.done,1);
-    await save({op:'trash',id:course,name:'Cloud'});
+    const replacement=await save({op:'program',name:'Cloud',art:1});
+    assert.notEqual(replacement.id,course);
+    await save({op:'program',name:'CLOUD',art:0},409);
+    assert.equal('trash' in await request('',a),false);
+  });
+  await t.test('Legacy archived names can be used without purging archived rows',async()=>{
+    const old=newId();
+    await inCampus('west',()=>query("INSERT INTO lms_program(id,name,art,deleted_at) VALUES($1,'Legacy',1,now())",[old]));
+    await save({op:'program',name:'Legacy',art:1});
+    assert.ok(await inCampus('west',()=>queryOne('SELECT id FROM lms_program WHERE id=$1 AND deleted_at IS NOT NULL',[old])));
+  });
+  await t.test('Reused content survives, final owner removes disk and bucket files',async()=>{
+    const make=async name=>{
+      const {id}=await save({op:'program',name,art:1});
+      const batch=(await save({op:'batch',program:id,name:'January',start:'2026-01-01'})).id;
+      const week=(await save({op:'week',batch,name:'Materials'})).id;
+      return {batch,week,remove:()=>save({op:'deleteProgram',id,name})};
+    };
+    const src=await make('Source'),dst=await make('Destination');
+    const bytes=Buffer.from('0000ftypisom-shared');
+    const params=new URLSearchParams({name:'Lesson',batch:src.batch,week:src.week});
+    const item=await request('/upload?'+params,{...a,'content-type':'video/mp4'},bytes);
+    const copy=()=>save({op:'reuse',name:'Copy',source:item.id,batch:dst.batch,week:dst.week});
+    const copies=[await copy(),await copy()];
+    process.env.LMS_BUCKET='private';
+    const remote=await request('/prepare',a,{name:'Clip',batch:dst.batch,mime:'video/mp4',bytes:150,published:true});
+    stored.head=Buffer.from('0000ftypisom');
+    await request('/finish',a,{id:remote.id});
+    delete process.env.LMS_BUCKET;
+    await src.remove();
+    for(const {id} of copies){
+      const res=await fetch(url+'/media?campus=west&id='+id,{headers:{cookie:a.cookie}});
+      assert.equal(res.status,200);
+      assert.equal(await res.text(),bytes.toString());
+    }
+    await dst.remove();
+    await assert.rejects(readFile(join(dir,'west',item.id)),{code:'ENOENT'});
+    assert.deepEqual(removed,['west/'+remote.id]);
   });
   await t.test('Fresh campus upload without disk or bucket, retries, quota and cross-part seeking',async()=>{
     delete process.env.LMS_MEDIA_DIR;
@@ -269,6 +323,49 @@ test('LMS admin integration on an isolated database',async t=>{
     await save({op:'credit',member:m.id,item:task,checked:true});
     await request('student:/submit',student,input,409);
     await save({op:'credit',member:m.id,item:task,checked:false});
+  });
+  await t.test('Independent outline, module sections, draft cloning, resource access and order',async()=>{
+    const course=(await save({op:'program',name:'Robotics',art:1,description:'Build a robot'})).id;
+    const fresh=(await save({op:'batch',program:course,name:'Spring',moduleName:'Motion',start:'2026-12-01'})).id;
+    const person=await save({...memberInput,email:'user@test.invalid',batch:fresh});
+    const read=()=>request('/curriculum?batch='+fresh,a);
+    const portal=()=>request('student:/course?id='+person.id,student);
+    assert.equal((await read()).modules[0].name,'Motion');
+    assert.equal((await read()).weeks.length,0);
+    await save({op:'outline',batch:fresh,body:'Week 1 — Motion'});
+    assert.equal((await portal()).outline,'Week 1 — Motion');
+    assert.equal((await portal()).weeks.length,0);
+    const mod=await save({op:'module',batch:fresh,name:'Motors'});
+    const w=await save({op:'week',batch:fresh,module:mod.id,name:'Week 1',description:'Starting up'});
+    const y=await save({op:'week',batch:fresh,module:mod.id,name:'Week 2'});
+    await save({op:'week',batch:other,module:mod.id,name:'Invalid'},404);
+    await save({op:'move',batch:fresh,week:y.id,with:w.id});
+    assert.equal((await read()).weeks[0].name,'Week 2');
+    const entry={batch:fresh,week:w.id,name:'Motor primer',published:true};
+    const lesson=await save({...entry,op:'text',body:'Notes'});
+    await save({...entry,op:'link',url:'javascript:bad'},400);
+    await save({...entry,op:'youtube',url:'https://example.org'},400);
+    await save({...entry,op:'link',url:'https://example.org'});
+    await save({...entry,op:'assignment',body:'Describe',due:'2026-12-20',published:false});
+    const copy=await save({...entry,op:'reuse',source:video});
+    await request('student:/media?id='+copy.id,student,null,404);
+    await save({op:'publish',id:copy.id,published:true});
+    const play=await fetch(base+'/api/student/lms/media?campus=west&id='+copy.id,{headers:{cookie:student.cookie}});
+    assert.equal(play.status,200);
+    assert.equal(await play.text(),'0000ftypisom-video-test');
+    const pdf=Buffer.from('%PDF-1.4 file test');
+    await request('/upload?'+new URLSearchParams({...entry,filename:'notes.pdf'}),{...a,'content-type':'application/pdf'},pdf);
+    const clone=await save({op:'clone',week:w.id,batch:fresh,name:'Practice'});
+    const cloned=(await read()).weeks.find(s=>s.id===clone.id);
+    assert.equal(cloned.items.length,5);
+    assert.ok(cloned.items.every(i=>!i.published));
+    const result=await portal();
+    assert.equal(result.weeks.length,1);
+    assert.equal(result.weeks[0].module_name,'Motors');
+    assert.equal(result.weeks[0].items.length,4);
+    assert.equal(result.weeks[0].items.find(i=>i.kind==='pdf').filename,'notes.pdf');
+    await request('student:/complete',student,{item:lesson.id,member:person.id});
+    await save({op:'deleteProgram',id:course,name:'Robotics'});
   });
   await t.test('Checklist, eligibility, duplicate issuance, activity and AI isolation',async()=>{
     await save({op:'issue',member},409);

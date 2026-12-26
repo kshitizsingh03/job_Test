@@ -3,7 +3,7 @@ import {loadServerEnv} from '../server/env.js';
 import {queryAll,queryOne,inCampus,inTransaction,closePool} from '../server/db.js';
 import {readFileSync} from 'node:fs';
 loadServerEnv();
-const steps = ['014_lms.sql', '015_lms_learning.sql', '016_lms_classroom.sql'].map(name => ({
+const steps = ['014_lms.sql', '015_lms_learning.sql', '016_lms_classroom.sql','017_lms_modules.sql','018_lms_delete.sql'].map(name => ({
   name, sql:readFileSync(new URL('../supabase/migrations/'+name, import.meta.url),'utf8')
 }));
 try {

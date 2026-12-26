@@ -15,7 +15,7 @@ export function Launch({ctx}){
   const steps=[
     ['Create program',!!p,()=>open('program')],
     ['Start batch',!!b,()=>open('batch',{program:p?.id})],
-    ['Publish lesson',total(d.batches,'videos')>0,()=>go('Programs',b.program,b.id,'Video library')],
+    ['Plan module',total(d.batches,'required')>0,()=>go('Programs',b.program,b.id,'Modules')],
     ['Enrol learners',total(d.batches,'learners')>0,()=>open('member',{program:b.program,batch:b.id})]
   ];
   const next=steps.findIndex(s=>!s[1]);
@@ -26,28 +26,6 @@ export function Launch({ctx}){
       <span>{done?<Check size={15}/>:i+1}</span>{title}{i===next&&<ArrowRight size={15}/>}
     </button>)}</div>
   </section>;
-}
-export function VideoStart({ctx,program,batch}){
-  const {d,open}=ctx;
-  const upload=file=>open('video',{program,batch,file});
-  return <div className="lm-studio">
-    <div className="lm-target" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();upload(e.dataTransfer.files[0])}}>
-      <span className="lm-frame"><Play size={21} fill="currentColor"/></span>
-      <h2>Upload your first video</h2>
-      <p>Drop a lesson here or choose a file from your device.</p>
-      <label className="btn primary"><Upload/>Choose video
-        <input type="file" accept=".mp4,.webm" aria-label="Choose lesson video" onChange={e=>{const file=e.target.files[0];if(file)upload(file);e.target.value=''}}/>
-      </label>
-      <small>{storageHint(d.storage)}</small>
-    </div>
-    <div className="lm-guide"><h2>From upload to classroom</h2>
-      <div><Layers/><span><b>Choose a week</b><small>We’ll create Week 1 if you’re starting fresh.</small></span></div>
-      <div><FileText/><span><b>Describe your session</b><small>Add a title and what learners will practise.</small></span></div>
-      <div><Users/><span><b>Publish to the batch</b><small>Only enrolled learners can watch. Drafts stay private.</small></span></div>
-      {ctx.client.sample?<button className="btn" onClick={()=>upload(ctx.client.sample())}><Play/>Try 2-minute sample</button>:
-        <button className="link" onClick={()=>upload()}><Upload/>Upload video</button>}
-    </div>
-  </div>;
 }
 export function NextStep({ctx,type,program,batch,filtered,reset}){
   const {d,open,go}=ctx;
@@ -63,7 +41,9 @@ export function NextStep({ctx,type,program,batch,filtered,reset}){
     Certificates:[Award,'No certificates ready yet','Approve submitted work and check completion before issuing a certificate.','Review progress',()=>batch?go('Programs',selected.program,batch,'Progress'):go('Progress',program)]
   };
   const missing=!d.batches.some(b=>!program||b.program===program);
-  if(!missing&&type==='Video library')return <VideoStart {...{ctx,program,batch}}/>;
+  if(!missing&&type==='Video library')return <div className="lm-next"><Play/><h2>No video lessons yet</h2>
+    <p>Recordings added to module sections appear here.</p>
+    <button className="btn" onClick={()=>selected?go('Programs',selected.program,batch,'Modules'):go('Programs',program)}>View modules</button></div>;
   const [Icon,title,text,button,run]=missing?
     [Layers,d.programs.length?'Create a batch first':'Create your first program','Organise each intake into weeks, lessons and assignments.',
       d.programs.length?'New batch':'New program',()=>d.programs.length?open('batch',{program:program||d.programs[0].id}):open('program')]:rows[type];

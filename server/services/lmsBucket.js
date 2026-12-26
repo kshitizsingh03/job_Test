@@ -8,7 +8,7 @@ export async function openBucket(){
   if(!Bucket||!env.LMS_STORAGE_KEY||!env.LMS_STORAGE_SECRET||(endpoint&&!endpoint.startsWith('https://')))
     throw new ApiError(503,'Private video storage is not configured.');
   const sdk='@aws-sdk/client-s3',signer='@aws-sdk/s3-request-presigner';
-  const [{S3Client,GetObjectCommand,PutObjectCommand},{getSignedUrl}]=await Promise.all([
+  const [{S3Client,GetObjectCommand,PutObjectCommand,DeleteObjectCommand},{getSignedUrl}]=await Promise.all([
     import(sdk),import(signer)
   ]).catch(()=>{throw new ApiError(503,'Install the optional server storage packages first.')});
   const client=new S3Client({endpoint:endpoint||undefined,region:env.LMS_STORAGE_REGION||'auto',
@@ -18,6 +18,7 @@ export async function openBucket(){
     put:(Key,ContentType,ContentLength)=>getSignedUrl(client,
       new PutObjectCommand({Bucket,Key,ContentType,ContentLength,IfNoneMatch:'*'}),
       {expiresIn:900,signableHeaders:new Set(['content-type','content-length','if-none-match'])}),
+    remove:Key=>client.send(new DeleteObjectCommand({Bucket,Key})),
     read:Key=>getSignedUrl(client,new GetObjectCommand({Bucket,Key}),{expiresIn:3600}),
     async inspect(Key){
       try{

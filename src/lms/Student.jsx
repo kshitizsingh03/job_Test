@@ -1,5 +1,6 @@
 import React,{useState,useEffect} from 'react';
 import {BookOpenCheck,Play,FileText,Check,ChevronDown,ArrowRight,LogOut,Award} from 'lucide-react';
+import Material from './Material';
 import {duration,price,label} from './common';
 
 export default function Student({api,leave,initial}){
@@ -54,7 +55,7 @@ function Classroom({course,api}){
       if(ctl.signal.aborted)return;
       const items=d.weeks.flatMap(w=>w.items);
       mark(items.filter(i=>i.logged).map(i=>i.id));
-      pick((items.find(i=>!i.logged&&i.kind==='video')||items[0])?.id);
+      pick((items.find(i=>!i.logged)||items[0])?.id);
       set(d);
     }).catch(e=>{if(!ctl.signal.aborted)fail(e.message)});
     return ()=>ctl.abort();
@@ -71,8 +72,9 @@ function Classroom({course,api}){
   }
   return <div className="lm-class">
     <div className="lm-stack">
+      {data.outline&&<details className="panel lm-outline"><summary>Curriculum</summary><div className="lm-text">{data.outline}</div></details>}
       {item?<section className="panel lm-player">
-        {item.kind==='video'&&<Playback key={item.id} id={item.id} api={api} finish={finish}/>}
+        <Material key={item.id} item={item} api={api} finish={finish}/>
         <div className="lm-stack">
           <small>{item.kind==='assignment'?'Assignment · Due '+label(item.due,true):'Session '+(index+1)+' of '+items.length}</small>
           <h2>{item.name}</h2>
@@ -81,7 +83,7 @@ function Classroom({course,api}){
           {error&&<p role="alert" className="lm-error">{error}</p>}
           <div className="between lm-wrap">
             {api.readOnly?<small>Student preview · Progress is disabled</small>:completed.includes(active)?<span className="row lm-tag complete"><Check size={14}/>Completed</span>:
-              item.kind==='video'?<button className="btn" disabled={busy} onClick={finish}><Check/>Mark complete</button>:<small>Your instructor verifies this assignment.</small>}
+              item.kind!=='assignment'?<button className="btn" disabled={busy} onClick={finish}><Check/>Mark complete</button>:<small>Your instructor verifies this assignment.</small>}
             {items[index+1]&&<button className="btn primary" onClick={()=>pick(items[index+1].id)}>Next lesson <ArrowRight/></button>}
           </div>
         </div>
@@ -93,11 +95,11 @@ function Classroom({course,api}){
         <h2>{post.name}</h2><div className="lm-text">{post.body}</div></section>)}
     </div>
     <section className="panel lm-playlist">
-      <div><div className="between"><h2>Curriculum</h2><b>{progress}%</b></div>
+      <div><div className="between"><h2>Learning materials</h2><b>{progress}%</b></div>
         <span className="meter"><span style={{width:progress+'%'}}/></span>
         <small>{completed.length} of {items.length} completed</small></div>
       {data.weeks.map(w=><details key={w.id} open>
-        <summary className="row"><b>Week {w.position} · {w.name}</b><ChevronDown size={15}/></summary>
+        <summary className="row"><b>{w.module_name} · {w.name}</b><ChevronDown size={15}/></summary>
         {w.items.map(i=>{
           const Icon=completed.includes(i.id)?Check:i.kind==='video'?Play:FileText;
           return <button className="row" key={i.id} aria-current={i.id===active?'step':undefined} onClick={()=>pick(i.id)}>
@@ -127,19 +129,4 @@ function Submission({item,api,member,onSaved}){
     {sent===answer.trim()&&sent?<p role="status">Submitted for review. Edit your answer to resubmit.</p>:
       <button className="btn primary" disabled={busy||!answer.trim()}>{busy?'Submitting…':sent?'Update answer':'Submit answer'}</button>}
   </form>;
-}
-function Playback({api,id,finish}){
-  const [src,set]=useState(''),[error,fail]=useState('');
-  useEffect(()=>{
-    let alive=true,url;
-    Promise.resolve(api.media(id)).then(u=>{
-      url=u;
-      if(alive)set(url);
-      else if(u.startsWith('blob:'))URL.revokeObjectURL(u);
-    }).catch(e=>fail(e.message));
-    return ()=>{alive=false;if(url?.startsWith('blob:'))URL.revokeObjectURL(url)};
-  },[id,api]);
-  if(error)return <p role="alert">{error}</p>;
-  return src?<video controls playsInline preload="metadata" src={src} onEnded={finish}
-    onError={()=>fail('Video unavailable. Refresh the page or ask your instructor to check this file.')}/>:<div className="lm-skeleton"/>;
 }

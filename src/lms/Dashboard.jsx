@@ -90,15 +90,15 @@ function Workspace({client,d,setData,move,leave,contact,signOut,profile,wallet,p
     else notify('This product does not have a launch link yet.');
   }
   const ctx={d,p,b,wallet,preview,previewBatch,profile,client,go,open,notify,refresh,filter,page,modal,close:()=>show(null),contact};
-  const enrol=['member','Enrol learner',UserPlus],upload=['video','Upload video',Upload];
+  const enrol=['member','Enrol learner',UserPlus];
   const batchActions={
-    'Video library':[enrol,upload],Assignments:[['assignment','New assignment',Plus]],
+    'Video library':[enrol],Assignments:[['assignment','New assignment',Plus]],
     Community:[['post','New post',Plus]],Learners:[enrol],Progress:[enrol],Certificates:[enrol]
   };
   const actions={
-    Home:[['video','Upload video',Upload],['program','New program',Plus]],
-    Programs:b?(batchActions[filter]||[enrol,['week','Add week',Plus],upload]):p?[['batch','New batch',Plus]]:[['program','New program',Plus]],
-    'Video library':[['video','Upload video',Upload]],Learners:[['member','Enrol learner',UserPlus]],
+    Home:[['program','New program',Plus]],
+    Programs:b?(batchActions[filter]||[enrol]):p?[['batch','New batch',Plus]]:[['program','New program',Plus]],
+    Learners:[['member','Enrol learner',UserPlus]],
     Assignments:[['assignment','New assignment',Plus]],Community:[['post','New post',Plus]]
   };
   function rail(isMobile){
@@ -156,13 +156,13 @@ function Workspace({client,d,setData,move,leave,contact,signOut,profile,wallet,p
         {isProgram&&p&&<button className="link lm-back" onClick={()=>go('Programs',b?p.id:'')}><ArrowLeft/>{b?p.name:'All programs'}</button>}
         <div className="between intro">
           <div><h1>{title}</h1><p>{isProgram&&p?b?[b.tutor,fmt(b.learners)+' enrolled',b.videos+' published videos'].filter(Boolean).join(' · '):'Open a batch to manage videos, learners and assignments.':help[page]}</p></div>
-          <div className="row lm-wrap">{(page==='Learners'||(isProgram&&b&&filter==='Learners'))&&<PortalLink ctx={ctx}/>}{actions[page]?.map(([op,text,Icon],i,a)=><button key={op} className={'btn'+(i===a.length-1?' primary':'')} onClick={()=>open(op)}><Icon/>{text}</button>)}</div>
+          <div className="row lm-wrap">{(page==='Learners'||(isProgram&&b&&(!filter||filter==='Learners')))&&<PortalLink ctx={ctx}/>}{actions[page]?.map(([op,text,Icon],i,a)=><button key={op} className={'btn'+(i===a.length-1?' primary':'')} onClick={()=>open(op)}><Icon/>{text}</button>)}</div>
         </div>
         {page==='Home'?<><Launch ctx={ctx}/><Home ctx={ctx}/></>:isProgram?<Programs ctx={ctx}/>:['Products','Membership'].includes(page)?
           <Catalogue ownedOnly={page==='Products'} data={d} choose={choose}/>:<Directory ctx={ctx} type={page}/>}
       </main>
     </div>
-    {modal&&<Overlay key={modal.type+(modal.id||'')} ctx={ctx}/>}
+    {modal&&<Overlay key={modal.type+(modal.step||'')+(modal.id||'')} ctx={ctx}/>}
     {ai&&<Assistant ctx={ctx} close={()=>chat(false)}/>}
     {toast&&<div className="toast" role="status">{toast}</div>}
   </div></div>;

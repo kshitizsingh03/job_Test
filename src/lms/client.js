@@ -46,8 +46,9 @@ export const client={
   ask:question=>request('/ask',{},{question}),
   save:async(x,file,progress,signal)=>{
     if(!file)return request('/save',{},x);
-    const mime=/\.webm$/i.test(file.name)?'video/webm':'video/mp4';
-    const prepared=await request('/prepare',{},{...x,bytes:file.size,mime},signal);
+    const filename=file.name.slice(-250);
+    const mime={mp4:'video/mp4',webm:'video/webm',mp3:'audio/mpeg',pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png'}[filename.split('.').pop().toLowerCase()];
+    const prepared=await request('/prepare',{},{...x,filename,bytes:file.size,mime},signal);
     if(prepared.partSize)return uploadParts(prepared,file,progress,signal);
     const result=await new Promise((resolve,reject)=>{
       if(signal.aborted)return reject(new Error('Upload cancelled.'));
@@ -56,7 +57,7 @@ export const client={
         req.open('PUT',prepared.url);
         req.setRequestHeader('If-None-Match','*');
       }else{
-        req.open('POST',root+'/upload?'+new URLSearchParams({name:x.name,batch:x.batch,published:x.published,
+        req.open('POST',root+'/upload?'+new URLSearchParams({name:x.name,filename,batch:x.batch,published:x.published,
           week:x.week||'',body:x.body||'',seconds:x.seconds||0}));
         Object.entries(headers()).forEach(([k,v])=>req.setRequestHeader(k,v));
       }

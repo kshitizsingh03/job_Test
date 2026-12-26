@@ -13,10 +13,10 @@ function batchPreview(program,batch){
     load:async()=>({courses:[course],user:{name:'Student preview'}}),
     media:client.media,
     async course(id,signal){
-      const [{weeks},{rows}]=await Promise.all([
+      const [{weeks,outline},{rows}]=await Promise.all([
         client.curriculum(id,signal),client.list({kind:'post',batch:id,status:'published'},signal)
       ]);
-      return {posts:rows.slice(0,10),weeks:weeks.map(w=>({...w,items:w.items.filter(i=>i.published)})).filter(w=>w.items.length)};
+      return {outline,posts:rows.slice(0,10),weeks:weeks.map(w=>({...w,items:w.items.filter(i=>i.published)})).filter(w=>w.items.length)};
     }
   };
 }

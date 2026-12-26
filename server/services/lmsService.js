@@ -4,12 +4,14 @@ import {check} from './platform.js';
 import {assertWorkspaceProductAccess} from './adminService.js';
 import {mediaPlan,reserveClip,writePart,publishClip,readParts} from './lmsClips.js';
 import {client as workspace} from './platform.js';
+import {editModule,optional,matches,format} from './lmsMaterials.js';
 import {openBucket} from './lmsBucket.js';
 import {createReadStream,createWriteStream} from 'node:fs';
 import {open,mkdir,stat,unlink} from 'node:fs/promises';
 import {pipeline} from 'node:stream/promises';
 import {Transform} from 'node:stream';
 import path from 'node:path';
+import {location,deleteProgram,cleanMedia} from './lmsDelete.js';
 
 import {getAdminProfile,sendLmsInvite} from './campusMail.js';
 import {id,str,found,activeBatches,activeBatch,addWeek,weekId,videoFields,curriculum,cover,image,
@@ -38,8 +40,7 @@ const counts=`WITH content AS (
   LEFT JOIN content t ON t.batch=m.batch LEFT JOIN credits c ON c.member=m.id WHERE m.batch IN (${activeBatches})
 )`;
 export async function overview(user,billing){
-  const programs=await queryAll(`SELECT id,name,art,cover_version AS cover FROM lms_program WHERE deleted_at IS NULL ORDER BY created DESC`);
-  const trash=await queryAll('SELECT id,name,deleted_at FROM lms_program WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC');
+  const programs=await queryAll(`SELECT id,name,description,art,cover_version AS cover FROM lms_program WHERE deleted_at IS NULL ORDER BY created DESC`);
   const mail=await getAdminProfile(user);
   const fees=await queryOne(`SELECT coalesce(sum(m.fee),0) AS expected,coalesce(sum(r.paid),0) AS collected
     FROM lms_member m LEFT JOIN (SELECT member,sum(amount) AS paid FROM lms_receipt GROUP BY member) r ON m.id=r.member
@@ -51,7 +52,7 @@ export async function overview(user,billing){
       count(issued)::int AS issued,
       round(avg(100.0*done/nullif(required,0)))::int AS percent
     FROM progress GROUP BY batch)
-    SELECT b.id,b.program,b.name,b.fee,b.tutor,b.start_date::text AS start,
+    SELECT b.id,b.program,b.name,(SELECT count(*)::int FROM lms_module WHERE batch=b.id) AS modules,b.fee,b.tutor,b.start_date::text AS start,
       coalesce(t.videos,0) AS videos,coalesce(t.required,0) AS required,
       coalesce(s.learners,0) AS learners,coalesce(s.idle,0) AS idle,
       coalesce(s.complete,0) AS complete,coalesce(s.ready,0) AS ready,
@@ -63,7 +64,7 @@ export async function overview(user,billing){
      UNION ALL SELECT (logged AT TIME ZONE 'Asia/Kolkata')::date,0,count(*) FROM lms_credit c JOIN lms_member m ON m.id=c.member
      WHERE m.batch IN (${activeBatches}) AND logged>now()-interval '91 days' GROUP BY 1) a GROUP BY d ORDER BY d`);
   const {drafts}=await queryOne(`SELECT count(*)::int AS drafts FROM lms_item WHERE batch IN (${activeBatches}) AND kind='video' AND NOT published`);
-  return {institute:(await workspace()).name,storage:await mediaPlan(),programs,trash,batches,history,drafts,fees:{expected:Number(fees.expected),collected:Number(fees.collected)},creditPaise:billing.creditPaise,mail:{credits:mail.credits,sender:mail.sender},today:iso(),user:{name:user.name||'Admin',email:user.email},
+  return {institute:(await workspace()).name,storage:await mediaPlan(),programs,batches,history,drafts,fees:{expected:Number(fees.expected),collected:Number(fees.collected)},creditPaise:billing.creditPaise,mail:{credits:mail.credits,sender:mail.sender},today:iso(),user:{name:user.name||'Admin',email:user.email},
     purchases:billing.activeProducts,productLinks:billing.productLinks};
 }
 
@@ -85,7 +86,7 @@ export async function list({kind,batch,program,q,status,offset}){
     else if(status)where.push('a.status='+param(status));
   }else if(status)where.push('a.published='+param(status==='published'));
   const fields=members?'a.id,a.name,a.batch,a.email,a.enrolled::text,a.last_seen,a.done,a.required,a.status,a.certificate,a.issued,a.fee,coalesce((SELECT sum(amount) FROM lms_receipt WHERE member=a.id),0)::int AS paid,(SELECT max(sent) FROM lms_mail WHERE member=a.id) AS invited':
-    'a.id,a.name,a.batch,a.kind,a.body,a.due::text,a.published,a.created,a.bytes,a.seconds,a.week_id,(SELECT count(*)::int FROM lms_submission s WHERE s.item=a.id) AS submissions';
+    'a.id,a.name,a.batch,a.kind,a.body,a.due::text,a.published,a.created,a.bytes,a.filename,a.seconds,a.week_id,(SELECT count(*)::int FROM lms_submission s WHERE s.item=a.id) AS submissions';
   const order=members?'a.enrolled DESC,a.created DESC':'a.created DESC';
   const sql=(members?counts:'')+' SELECT '+fields+',count(*) OVER()::int AS total FROM '+
     (members?'progress':'lms_item')+' a JOIN lms_batch b ON b.id=a.batch '+
@@ -111,12 +112,11 @@ export async function save(x,actor){
       switch(x.op){
         case 'program':
           check(Number.isInteger(x.art)&&x.art>=0&&x.art<6,'Choose a cover.');
-          await query('INSERT INTO lms_program(id,name,art,cover) VALUES($1,$2,$3,$4)',[key,str(x.name,65),x.art,image(x.cover)]);break;
-        case 'trash':
-          found(await queryOne('UPDATE lms_program SET deleted_at=now() WHERE id=$1 AND name=$2 AND deleted_at IS NULL RETURNING id',[id(x.id),str(x.name,65)]));break;
-        case 'restore':
-          found(await queryOne('UPDATE lms_program SET deleted_at=NULL WHERE id=$1 RETURNING id',[id(x.id)]));break;
-        case 'week':return addWeek(x.batch,x.name);
+          await query('INSERT INTO lms_program(id,name,art,cover,description) VALUES($1,$2,$3,$4,$5)',[key,str(x.name,65),x.art,image(x.cover),optional(x.description,2000)]);break;
+        case 'deleteProgram':return deleteProgram(id(x.id),str(x.name,65));
+        case 'module':case 'outline':case 'move':case 'clone':case 'reuse':
+        case 'text':case 'youtube':case 'link':return editModule(x);
+        case 'week':return addWeek(x.batch,x.name,x.module,optional(x.description,250));
         case 'payment':return recordPayment(x,actor);
         case 'fee':{
           const member=id(x.member),fee=money(x.fee);
@@ -128,7 +128,8 @@ export async function save(x,actor){
         }
         case 'batch':
           await query('INSERT INTO lms_batch(id,program,name,start_date,tutor,fee) VALUES($1,$2,$3,$4,$5,$6)',
-            [key,id(x.program),str(x.name,55),date(x.start),x.tutor?str(x.tutor,60):'',money(x.fee??0)]);break;
+            [key,id(x.program),str(x.name,55),date(x.start),x.tutor?str(x.tutor,60):'',money(x.fee??0)]);
+          await query('INSERT INTO lms_module(id,batch,name) VALUES($1,$1,$2)',[key,str(x.moduleName||x.name,80)]);break;
         case 'member':{
           const email=str(x.email,190).toLowerCase();
           check(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'Check the email address.');
@@ -138,11 +139,11 @@ export async function save(x,actor){
             [key,x.batch,str(x.name,70),email,x.enrolled,money(x.fee??b.fee)]);break;
         }
         case 'post':case 'assignment':
-          await query('INSERT INTO lms_item(id,batch,kind,name,body,due,week_id) VALUES($1,$2,$3,$4,$5,$6,$7)',
-            [key,id(x.batch),x.op,str(x.name),str(x.body,3000),x.op==='assignment'?date(x.due):null,x.op==='assignment'?await weekId(x.batch,x.week):null]);break;
+          await query('INSERT INTO lms_item(id,batch,kind,name,body,due,week_id,published) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+            [key,id(x.batch),x.op,str(x.name),str(x.body,3000),x.op==='assignment'?date(x.due):null,x.op==='assignment'?await weekId(x.batch,x.week):null,x.published!==false]);break;
         case 'rename':
-          if(x.type==='program')found(await queryOne('UPDATE lms_program SET name=$1,cover=CASE WHEN $3 THEN $4 ELSE cover END WHERE id=$2 RETURNING id',[str(x.name,65),id(x.id),x.cover!==undefined,image(x.cover)]));
-          else if(x.type==='week')found(await queryOne('UPDATE lms_week SET name=$1 WHERE id=$2 RETURNING id',[str(x.name,80),id(x.id)]));
+          if(x.type==='program')found(await queryOne('UPDATE lms_program SET name=$1,description=coalesce($5,description),cover=CASE WHEN $3 THEN $4 ELSE cover END WHERE id=$2 RETURNING id',[str(x.name,65),id(x.id),x.cover!==undefined,image(x.cover),x.description===undefined?null:optional(x.description,2000)]));
+          else if(x.type==='week')found(await queryOne('UPDATE lms_week SET name=$1,description=$3 WHERE id=$2 RETURNING id',[str(x.name,80),id(x.id),optional(x.description,250)]));
           else if(x.type==='batch')found(await queryOne('UPDATE lms_batch SET name=$1,tutor=$2,start_date=$3,fee=coalesce($5,fee) WHERE id=$4 RETURNING id',[str(x.name,55),x.tutor?str(x.tutor,60):'',date(x.start),id(x.id),x.fee==null?null:money(x.fee)]));
           else if(['video','assignment'].includes(x.type)&&x.week){
             const item=found(await queryOne('SELECT batch FROM lms_item WHERE id=$1 AND kind=$2',[id(x.id),x.type]));
@@ -184,16 +185,10 @@ export async function save(x,actor){
   }
 }
 
-function location(key){
-  const dir=process.env.LMS_MEDIA_DIR;
-  check(dir&&path.isAbsolute(dir)&&!path.resolve(dir).startsWith(process.cwd()+path.sep)&&path.resolve(dir)!==process.cwd(),
-    'Configure LMS_MEDIA_DIR on a private persistent volume outside the app first.',503);
-  return path.join(dir,campus(),id(key));
-}
 export async function upload(req,params){
   const mime=req.headers['content-type']?.split(';')[0];
   const bytes=Number(req.headers['content-length']);
-  check(['video/mp4','video/webm'].includes(mime),'Choose an MP4 or WebM video.');
+  check(format(mime),'Choose a supported file.');
   check(bytes>0&&bytes<=1073741824,'Video must be between 1 byte and 1 GB.',413);
   const name=str(params.get('name')),batch=id(params.get('batch'));
   const fields=await videoFields(Object.fromEntries(params));
@@ -209,27 +204,28 @@ export async function upload(req,params){
     check(received===bytes,'Incomplete upload.');
     const f=await open(file,'r'),buf=Buffer.alloc(12);
     try{await f.read(buf,0,12,0)}finally{await f.close()}
-    check(mime==='video/mp4'?buf.toString('ascii',4,8)==='ftyp':buf.readUInt32BE(0)===0x1a45dfa3,'Invalid video header.');
-    await query(`INSERT INTO lms_item(id,batch,name,kind,published,mime,bytes,week_id,body,seconds) VALUES($1,$2,$3,'video',$4,$5,$6,$7,$8,$9)`,
-      [key,batch,name,params.get('published')==='true',mime,bytes,...fields]);
+    check(matches(mime,buf),'Invalid file header.');
+    await query(`INSERT INTO lms_item(id,batch,name,kind,published,mime,bytes,week_id,body,seconds,filename) VALUES($1,$2,$3,$10,$4,$5,$6,$7,$8,$9,$11)`,
+      [key,batch,name,params.get('published')==='true',mime,bytes,...fields,format(mime),optional(params.get('filename'),250)]);
     return {id:key};
   }catch(e){await unlink(file).catch(()=>{});throw e}
 }
 export async function prepareUpload(x,user,getBucket=openBucket){
   const bytes=x.bytes,mime=x.mime,name=str(x.name),batch=id(x.batch);
-  check(['video/mp4','video/webm'].includes(mime)&&Number.isSafeInteger(bytes)&&bytes>=12&&bytes<=1073741824,'Invalid video type or size.');
+  const kind=format(mime),filename=optional(x.filename,250);
+  check(kind&&Number.isSafeInteger(bytes)&&bytes>=12&&bytes<=1073741824,'Invalid video type or size.');
   await activeBatch(batch);
   if(!process.env.LMS_BUCKET&&!process.env.LMS_MEDIA_DIR){
     const fields=await videoFields(x);
-    return reserveClip([newId(),batch,user.id,name,x.published===true,mime,bytes,...fields]);
+    return reserveClip([newId(),batch,user.id,name,x.published===true,mime,bytes,...fields],kind,filename);
   }
   if(!process.env.LMS_BUCKET){location(newId());return {direct:false}}
   const key=newId(),bucket=await getBucket();
   const url=await bucket.put(campus()+'/'+key,mime,bytes);
   await query('DELETE FROM lms_upload WHERE expires<now()');
   const fields=await videoFields(x);
-  await query('INSERT INTO lms_upload(id,batch,actor,name,published,mime,bytes,week_id,body,seconds) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
-    [key,batch,user.id,name,x.published===true,mime,bytes,...fields]);
+  await query('INSERT INTO lms_upload(id,batch,actor,name,published,mime,bytes,week_id,body,seconds,kind,filename) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
+    [key,batch,user.id,name,x.published===true,mime,bytes,...fields,kind,filename]);
   return {direct:true,id:key,url};
 }
 export async function finishUpload(x,user,getBucket=openBucket){
@@ -239,23 +235,26 @@ export async function finishUpload(x,user,getBucket=openBucket){
   const object=campus()+'/'+row.id;
   const {head,mime,bytes}=await (await getBucket()).inspect(object);
   check(bytes===Number(row.bytes)&&mime===row.mime&&head.length===12&&
-    (mime==='video/mp4'?head.toString('ascii',4,8)==='ftyp':head.readUInt32BE(0)===0x1a45dfa3),'Stored video did not match the upload.');
+    matches(mime,head),'Stored video did not match the upload.');
   return inTransaction(async()=>{
     found(await queryOne('DELETE FROM lms_upload WHERE id=$1 AND actor=$2 AND expires>now() RETURNING id',args));
-    await query("INSERT INTO lms_item(id,batch,name,kind,published,mime,bytes,object_key,week_id,body,seconds) VALUES($1,$2,$3,'video',$4,$5,$6,$7,$8,$9,$10)",
-      [row.id,row.batch,row.name,row.published,mime,bytes,object,await weekId(row.batch,row.week_id),row.body,row.seconds]);
+    await query("INSERT INTO lms_item(id,batch,name,kind,published,mime,bytes,object_key,week_id,body,seconds,filename) VALUES($1,$2,$3,$11,$4,$5,$6,$7,$8,$9,$10,$12)",
+      [row.id,row.batch,row.name,row.published,mime,bytes,object,await weekId(row.batch,row.week_id),row.body,row.seconds,row.kind,row.filename]);
     return {id:row.id};
   });
 }
 export async function stream(req,res,key,getBucket=openBucket,studentEmail=null){
-  const video=found(await queryOne(`SELECT mime,object_key,inline_clip,bytes FROM lms_item i WHERE id=$1 AND kind='video'
-    AND i.batch IN (${activeBatches}) AND ($2::text IS NULL OR (published AND EXISTS
+  const video=found(await queryOne(`SELECT src.id,src.disk_key,src.mime,src.object_key,src.inline_clip,src.bytes FROM lms_item i
+    JOIN lms_item src ON src.id=coalesce(i.source_id,i.id)
+    WHERE i.id=$1 AND i.kind IN ('video','audio','pdf','image')
+    AND i.batch IN (${activeBatches}) AND ($2::text IS NULL OR (i.published AND EXISTS
       (SELECT 1 FROM lms_member WHERE batch=i.batch AND lower(email)=lower($2))))`,[id(key),studentEmail]));
+  key=video.id;
   if(video.object_key){
     const url=await (await getBucket()).read(video.object_key);
     res.writeHead(302,{Location:url,'Referrer-Policy':'no-referrer'});res.end();return true;
   }
-  const file=video.inline_clip?null:location(key);
+  const file=video.inline_clip?null:location(video.disk_key||key);
   const size=video.inline_clip?Number(video.bytes):found(await stat(file).catch(()=>null)).size;
   const range=req.headers.range;
   let start=0,end=size-1;
@@ -287,7 +286,7 @@ export async function ask(question,user,run=callLlm){
     (SELECT count(*) FROM lms_batch WHERE id IN (${activeBatches}))::int AS batches,(SELECT count(*) FROM lms_program WHERE deleted_at IS NULL)::int AS programs,
     (SELECT count(*) FROM lms_item WHERE batch IN (${activeBatches}) AND kind='video' AND published)::int AS videos FROM progress`);
   const result=await run({
-    systemPrompt:'You are the LMS-only admin assistant. Answer only LMS questions, in the language of the question. Use only the supplied aggregate totals. Inactive means no recorded progress in seven days. Programs contain batches with weeks, video sessions and assignments. Open Programs, a batch and Curriculum to add a week and session. Video library > Upload video requires a program and a batch. Progress opens individual checklists. Certificates are issued manually after all published work. Never give job or billing advice, personal data, credentials or instructions unrelated to learning. Never claim to change data. Keep answers below 90 words.',
+    systemPrompt:'You are the LMS-only admin assistant. Answer only LMS questions, in the language of the question. Use only the supplied aggregate totals. Inactive means no recorded progress in seven days. Programs contain batches with weeks, video sessions and assignments. Open Programs, select a batch and use View modules. Add a section then choose Add material. Curriculum holds the text outline. Video library > Upload video requires a program and a batch. Progress opens individual checklists. Certificates are issued manually after all published work. Never give job or billing advice, personal data, credentials or instructions unrelated to learning. Never claim to change data. Keep answers below 90 words.',
     userPrompt:JSON.stringify({question:q,totals}),route:'/api/admin/lms/ask',tier:'cheap',maxTokens:220,jsonMode:false,userId:user.id
   });
   return {answer:str(result.text,4000)};
@@ -303,7 +302,7 @@ export async function handleLms({req,res,url,parsedUrl,user,done,readJsonBody,de
     if(route==='/weeks'){
       const batch=params.get('batch');
       await activeBatch(batch);
-      return done({weeks:await queryAll('SELECT id,name,position FROM lms_week WHERE batch=$1 ORDER BY position',[batch])});
+      return done({weeks:await queryAll(`SELECT w.id,m.name||' / '||w.name AS name,w.position FROM lms_week w JOIN lms_module m ON w.module_id=m.id WHERE w.batch=$1 ORDER BY w.position`,[batch])});
     }
     if(route==='/curriculum')return done(await curriculum(params.get('batch')));
     if(route==='/list')return done(await list(Object.fromEntries(params)));
@@ -337,5 +336,10 @@ export async function handleLms({req,res,url,parsedUrl,user,done,readJsonBody,de
     return done(await ask(data.question,user,deps.callLlm));
   }
   check(route==='/save'&&data&&typeof data==='object','Unknown LMS operation.');
-  return done(await save(data,user.id));
+  const result=await save(data,user.id);
+  if(data.op==='deleteProgram'){
+    // A storage outage must not turn a committed deletion into a failed request.
+    result.cleanupPending=await cleanMedia(deps.lmsBucket).catch(()=>true);
+  }
+  return done(result);
 }

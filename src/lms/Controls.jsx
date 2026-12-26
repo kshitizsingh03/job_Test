@@ -104,12 +104,12 @@ export function Invite({ctx,row,busy,lock,onSent}){
 export function Manage({ctx,lock,busy}){
   const {d,modal:{type,row},go,open,client,close,notify,profile}=ctx;
   const [error,fail]=useState(''),[name,confirm]=useState('');
-  async function save(op,p){
+  async function deleteProgram(){
     lock(true);
     try{
-      await client.save({op,id:p.id,name:p.name});
+      const result=await client.save({op:'deleteProgram',id:row.id,name});
       await ctx.refresh();close();go('Programs');
-      notify(op==='trash'?'Moved to Trash':'Program restored');
+      notify(result?.cleanupPending?'Program deleted. File cleanup pending.':'Program permanently deleted.');
     }catch(e){fail(e.message)}finally{lock(false)}
   }
   return <div className="lm-stack">
@@ -120,11 +120,11 @@ export function Manage({ctx,lock,busy}){
       <button className="btn primary" onClick={()=>open('member')}><Mail/>Enrol & invite</button>
       <button className="btn" onClick={()=>go('Learners')}>Open learners <ArrowRight/></button>
       {profile&&<button className="link" onClick={profile}>Sender settings</button>}
-    </>:type==='bin'?d.trash.map(p=><div key={p.id} className="between"><b>{p.name}</b>
-      <button className="btn" disabled={busy} onClick={()=>save('restore',p)}>Restore</button></div>):<>
-      <p>All batches, sessions and enrolments will be hidden. Learners lose access immediately. Restore the program from Trash to recover access and payment history.</p>
+    </>:<>
+      <p>This permanently deletes the program, its batches, materials, enrolments and learner progress. Learners lose access immediately. This cannot be undone.</p>
+      <p>Files used in other programs and payment records are kept.</p>
       <label>Type <b>{row.name}</b> to confirm<input value={name} onChange={e=>confirm(e.target.value)}/></label>
-      <button className="btn lm-danger" disabled={busy||name!==row.name} onClick={()=>save('trash',row)}><Trash2/>Move to Trash</button>
+      <button className="btn lm-danger" disabled={busy||name!==row.name} onClick={deleteProgram}><Trash2/>Delete permanently</button>
     </>}
     {error&&<p role="alert" className="lm-error">{error}</p>}
   </div>;

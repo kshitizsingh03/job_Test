@@ -22,7 +22,7 @@ export function guide(q,d){
   if(/job|pricing|payment|billing|career|wallet|resume/i.test(q))return ['I only cover LMS administration. Try asking about programs, batches or learner progress.'];
   if(/certif/i.test(q))return [total(bs,'ready')+' enrolments are ready for a certificate. Review completed work, then choose Issue certificate.','Certificates','ready'];
   if(/idle|inactive|attention|behind|stuck|risk|follow.up|track/i.test(q))return [total(bs,'idle')+' enrolments have no recorded progress for at least 7 days. Review their lesson checklists and follow up with the learners.','Progress','idle'];
-  if(/upload|video|lesson|publish|draft|curricul|week|session/i.test(q))return [total(bs,'videos')+' published videos and '+d.drafts+' drafts. Open Programs → batch → Curriculum. Add a week, then add a session and publish the video.','Video library'];
+  if(/upload|video|lesson|publish|draft|curricul|week|session/i.test(q))return [total(bs,'videos')+' published videos and '+d.drafts+' drafts. Open Programs → Batches → View modules. Add a section, choose Add material → Video, then continue to the upload form.','Video library'];
   if(/batch|program|course/i.test(q))return [d.programs.length+' programs and '+bs.length+' batches. Open a program and select New batch to add an intake.','Programs'];
   if(/assign/i.test(q))return ['Create an assignment for a batch and set a due date. Record approved work on the learner’s checklist under Progress.','Assignments'];
   if(/student|learn|progress|enrol|bach|complet/i.test(q))return [total(bs,'learners')+' enrolments, '+total(bs,'complete')+' completed. Open a learner to see or record completed lessons and approved assignments.','Learners'];
