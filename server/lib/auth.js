@@ -1,6 +1,6 @@
 import {OWNER,newStudent,canSetPricing} from '../services/platform.js';
 import {campus} from '../db.js';
-const scoped=name=>campus()==='main'?name:name+'_'+campus();
+const scoped=(name,portal)=>name+'_'+portal+'_'+campus();
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { OAuth2Client } from 'google-auth-library';
@@ -375,7 +375,7 @@ export async function loginSuperAdminWithPassword({ email, password }) {
   return linkPaidOnboardingOnSignIn(await queryOne('SELECT * FROM users WHERE id = $1', [user.id]));
 }
 
-export async function createSession(userId,ownerVerified=false,verifiedEmail=null) {
+export async function createSession(userId,ownerVerified=false,verifiedEmail=null,portal='student') {
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashSessionToken(rawToken);
   const csrfToken = crypto.randomBytes(24).toString('hex');
@@ -383,19 +383,24 @@ export async function createSession(userId,ownerVerified=false,verifiedEmail=nul
   const expiresAt = new Date(now + (ownerVerified?4*3600000:SESSION_TTL_MS)).toISOString();
   const createdAt = new Date(now).toISOString();
 
-  await query(
-    `INSERT INTO sessions (token_hash, user_id, csrf_token, expires_at, created_at,owner_verified,verified_email)
-     VALUES ($1, $2, $3, $4, $5,$6,$7)`,
-    [tokenHash, userId, csrfToken, expiresAt, createdAt,ownerVerified,verifiedEmail]
-  );
-
-  return { sessionToken: rawToken, tokenHash, csrfToken, expiresAt };
+  if(portal==='learn'){
+    await query('DELETE FROM lms_session WHERE expires_at<=now()');
+    await query('INSERT INTO lms_session(token_hash,csrf_token,expires_at,email) VALUES($1,$2,$3,$4)',
+      [tokenHash,csrfToken,expiresAt,verifiedEmail]);
+  }else{
+    await query(
+      `INSERT INTO sessions (token_hash,user_id,csrf_token,expires_at,created_at,owner_verified,verified_email,portal)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [tokenHash,userId,csrfToken,expiresAt,createdAt,ownerVerified,verifiedEmail,portal]
+    );
+  }
+  return {sessionToken:rawToken,tokenHash,csrfToken,expiresAt,portal};
 }
 
-export async function deleteSession(rawToken) {
+export async function deleteSession(rawToken,portal='student') {
   if (!rawToken) return;
-  const tokenHash = hashSessionToken(rawToken);
-  await query('DELETE FROM sessions WHERE token_hash = $1', [tokenHash]);
+  const table=portal==='learn'?'lms_session':'sessions';
+  await query('DELETE FROM '+table+' WHERE token_hash=$1',[hashSessionToken(rawToken)]);
 }
 
 export async function revokeAllUserSessions(userId) {
@@ -429,29 +434,37 @@ function isHttpsRequest(req) {
   );
 }
 
-export function setAuthCookies(req, res, { sessionToken, csrfToken }) {
+export function setAuthCookies(req, res, { sessionToken, csrfToken, portal }) {
   const secureFlag = isHttpsRequest(req) ? '; Secure' : '';
   const maxAge = Math.floor(SESSION_TTL_MS / 1000);
   res.setHeader('Set-Cookie', [
-    `${scoped(SESSION_COOKIE_NAME)}=${encodeURIComponent(sessionToken)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secureFlag}`,
-    `${scoped(CSRF_COOKIE_NAME)}=${encodeURIComponent(csrfToken)}; SameSite=Lax; Path=/; Max-Age=${maxAge}${secureFlag}`,
+    `${scoped(SESSION_COOKIE_NAME,portal)}=${encodeURIComponent(sessionToken)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secureFlag}`,
+    `${scoped(CSRF_COOKIE_NAME,portal)}=${encodeURIComponent(csrfToken)}; SameSite=Lax; Path=/; Max-Age=${maxAge}${secureFlag}`,
   ]);
 }
 
 export function clearAuthCookies(req, res) {
+  const portal=req.sessionPortal;
   const secureFlag = isHttpsRequest(req) ? '; Secure' : '';
   res.setHeader('Set-Cookie', [
-    `${scoped(SESSION_COOKIE_NAME)}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureFlag}`,
-    `${scoped(CSRF_COOKIE_NAME)}=; SameSite=Lax; Path=/; Max-Age=0${secureFlag}`,
+    `${scoped(SESSION_COOKIE_NAME,portal)}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureFlag}`,
+    `${scoped(CSRF_COOKIE_NAME,portal)}=; SameSite=Lax; Path=/; Max-Age=0${secureFlag}`,
   ]);
 }
 
 export async function getSessionFromRequest(req) {
   const cookies = parseCookies(req);
-  const rawToken = cookies[scoped(SESSION_COOKIE_NAME)];
+  const portal=req.sessionPortal;
+  const rawToken = cookies[scoped(SESSION_COOKIE_NAME,portal)];
   if (!rawToken) return null;
 
   const tokenHash = hashSessionToken(rawToken);
+  if(portal==='learn'){
+    const row=await queryOne('SELECT email,csrf_token FROM lms_session WHERE token_hash=$1 AND expires_at>now()',[tokenHash]);
+    if(!row)return null;
+    return {sessionToken:rawToken,csrfToken:row.csrf_token,verifiedEmail:row.email,
+      user:{email:row.email,role:'student',id:null}};
+  }
   const row = await queryOne(
     `SELECT s.verified_email,s.owner_verified,s.token_hash, s.csrf_token, s.expires_at,
             u.id, u.email, u.name, u.role, u.photo_url, u.batch, u.active,
@@ -461,11 +474,13 @@ export async function getSessionFromRequest(req) {
             u.last_active_at, u.created_at
      FROM sessions s
      JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = $1`,
-    [tokenHash]
+     WHERE s.token_hash = $1 AND s.portal=$2`,
+    [tokenHash,portal]
   );
 
   if (!row) return null;
+  if ((portal==='student')!==(row.role==='student'))return null;
+  if (portal==='owner'&&(!row.owner_verified||row.email!==OWNER||campus()!=='main'))return null;
   if (row.email===OWNER&&process.env.OWNER_ONLY==='true'&&!row.owner_verified)return null;
   if (row.active !== true || new Date(row.expires_at).getTime() <= Date.now()) {
     await query('DELETE FROM sessions WHERE token_hash = $1', [tokenHash]);
@@ -506,7 +521,8 @@ export function verifyCsrfIfSession(req, session) {
 
   const headerToken = String(req.headers['x-csrf-token'] || '').trim();
   const cookies = parseCookies(req);
-  const cookieToken = String(cookies[scoped(CSRF_COOKIE_NAME)] || '').trim();
+  const portal=req.sessionPortal;
+  const cookieToken = String(cookies[scoped(CSRF_COOKIE_NAME,portal)] || '').trim();
 
   if (
     !headerToken ||

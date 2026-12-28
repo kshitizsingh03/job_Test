@@ -1,3 +1,4 @@
+import {portal as currentPortal,base as campusBase} from '../services/campus.js';
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 
 
@@ -302,6 +303,11 @@ export function AppProvider({ children }) {
       try {
         const me = await apiFetch('/api/auth/me');
         if (!active) return;
+        if(me.lmsOnly)document.title='Learning workspace';
+        if(me.lmsOnly&&currentPortal()==='student'){
+          window.location.replace((campusBase==='/'?'':campusBase)+'/learn');
+          return;
+        }
         setGoogleClientId(me.googleClientId || '');
         if (me.csrfToken) setCsrfToken(me.csrfToken);
 
@@ -419,7 +425,7 @@ export function AppProvider({ children }) {
     setAtsScore(null);
     setAppliedJobs({});
     setCsrfToken('');
-    clearLocalResumeDrafts();
+    if(currentPortal()==='student')clearLocalResumeDrafts();
     addToast('Signed out');
   }, [addToast]);
 

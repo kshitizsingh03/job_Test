@@ -1,4 +1,5 @@
 import {randomBytes} from 'node:crypto';
+import {requestPortal,oauthKey} from './lib/portal.js';
 import {parseCookies} from './lib/auth.js';
 import {campus,inCampus,prefix,inTransaction} from './db.js';
 import {client,assertAdmission,check,OWNER,settings,admit,runBilling,ownerAction,ownerView,advice} from './services/platform.js';
@@ -80,7 +81,7 @@ import {
 import {
   getAdminDashboardSummary,
   getJobReadyAdminSnapshot,
-  assertWorkspaceProductAccess,
+  assertWorkspaceProductAccess,getAdminBillingState,
   syncAndListBatches,
   createAdminBatch,
   submitAdminContactEnquiry,
@@ -456,7 +457,7 @@ export async function handleApiRequest(req, res, deps = {}) {
     if(/^\/api\/(admin|student)\/lms\/(media|cover)$/.test(url))slug=parsedUrl.searchParams.get('campus')||slug;
     if(url==='/api/auth/google/start'||url==='/api/razorpay/webhook')slug=parsedUrl.searchParams.get('campus')||'main';
     if(url==='/api/auth/google/callback'){
-      const pin=parseCookies(req).jr_oauth;
+      const pin=parseCookies(req)[oauthKey(parsedUrl.searchParams.get('state'))];
       check(pin,'Login expired. Restart sign-in.',403);
       slug=pin.split('.')[0];
     }
@@ -469,7 +470,25 @@ export async function handleApiRequest(req, res, deps = {}) {
   } catch(e){handleRouteError(res,e);return true}
 }
 
+async function googleSession(googleUser,portal){
+  if(portal==='learn'){
+    const {checkEnrolment}=await import('./services/lmsService.js');
+    await checkEnrolment(googleUser.email);
+    const user={email:googleUser.email,name:googleUser.name,role:'student'};
+    return {user,session:await createSession(null,false,user.email,'learn')};
+  }
+  if(portal==='student')await assertWorkspaceProductAccess('Job Ready');
+  const owner=campus()==='main'&&googleUser.email===OWNER&&portal!=='student';
+  if(portal==='owner')check(owner,'Owner access required.',403);
+  const user=await authenticateWithVerifiedGoogleUser(googleUser,portal==='owner'?'admin':portal);
+  user.owner=owner;
+  user.ownerOnly=owner&&process.env.OWNER_ONLY==='true';
+  if(user.ownerOnly)portal='owner';
+  return {user,session:await createSession(user.id,owner,googleUser.email,portal)};
+}
+
 async function dispatch(req,res,deps,url,parsedUrl){
+  req.sessionPortal=requestPortal(url,req);
   const isPost=req.method==='POST';
   const done=data=>{sendJson(res,200,{ok:true,...data});return true};
   if(url==='/api/student/lms'||url.startsWith('/api/student/lms/')){
@@ -523,9 +542,12 @@ async function dispatch(req,res,deps,url,parsedUrl){
   if (req.method === 'GET' && url === '/api/auth/me') {
     try {
       const session = await getSessionFromRequest(req);
+      const {activeProducts}=await getAdminBillingState();
       sendJson(res, 200, {
+        lmsOnly:activeProducts.includes('LMS')&&!activeProducts.includes('Job Ready'),
         ok: true,
-        user: session ? serializeUserForClient(session.user) : null,
+        user: session ? {...serializeUserForClient(session.user),
+          products:req.sessionPortal==='admin'?activeProducts:undefined} : null,
         csrfToken: session ? session.csrfToken : null,
         googleClientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
       });
@@ -535,6 +557,7 @@ async function dispatch(req,res,deps,url,parsedUrl){
     return true;
   }
 
+  if(url==='/api/auth/register'||url==='/api/auth/login')await assertWorkspaceProductAccess('Job Ready');
   if (req.method === 'POST' && url === '/api/auth/register') {
     try {
       checkAuthRateLimit(req, 'register');
@@ -576,11 +599,12 @@ async function dispatch(req,res,deps,url,parsedUrl){
       checkAuthRateLimit(req, 'admin-login');
       const body = await readJsonBody(req);
       const user = await loginSuperAdminWithPassword(body);
-      const session = await createSession(user.id);
+      const {activeProducts}=await getAdminBillingState();
+      const session = await createSession(user.id,false,null,'admin');
       setAuthCookies(req, res, session);
       sendJson(res, 200, {
         ok: true,
-        user: serializeUserForClient(user),
+        user: {...serializeUserForClient(user),products:activeProducts},
         csrfToken: session.csrfToken,
       });
     } catch (err) {
@@ -593,12 +617,9 @@ async function dispatch(req,res,deps,url,parsedUrl){
     try {
       checkAuthRateLimit(req, 'google-auth');
       const body = await readJsonBody(req);
-      const portal = body.portal === 'admin' ? 'admin' : 'student';
+      const portal = ['admin','owner','learn'].includes(body.portal)?body.portal:'student';
       const googleUser = await verifyGoogleIdToken(body.idToken, deps.verifyGoogleToken);
-      const user = await authenticateWithVerifiedGoogleUser(googleUser, portal);
-      user.owner=campus()==='main'&&user.email===OWNER&&portal==='admin';
-      user.ownerOnly=user.owner&&process.env.OWNER_ONLY==='true';
-      const session = await createSession(user.id,user.owner,googleUser.email);
+      const {user,session}=await googleSession(googleUser,portal);
       setAuthCookies(req, res, session);
       sendJson(res, 200, {
         ok: true,
@@ -615,10 +636,10 @@ async function dispatch(req,res,deps,url,parsedUrl){
     try {
       checkAuthRateLimit(req, 'google-oauth-start');
       const target = parsedUrl.searchParams.get('portal');
-      const portal = ['admin','learn'].includes(target) ? target : 'student';
+      const portal = ['admin','owner','learn'].includes(target) ? target : 'student';
       const redirectUri = `${getPublicBaseUrl(req)}/api/auth/google/callback`;
       const stateNonce = randomBytes(32).toString('hex');
-      res.setHeader('Set-Cookie','jr_oauth='+campus()+'.'+portal+'.'+stateNonce+'; Path=/api/auth/google; HttpOnly; SameSite=Lax; Max-Age=600'+(redirectUri.startsWith('https:')?'; Secure':''));
+      res.setHeader('Set-Cookie','jr_oauth_'+stateNonce+'='+campus()+'.'+portal+'.'+stateNonce+'; Path=/api/auth/google; HttpOnly; SameSite=Lax; Max-Age=600'+(redirectUri.startsWith('https:')?'; Secure':''));
       const authUrl = buildGoogleOAuthUrl({ portal, redirectUri, state: stateNonce });
       sendRedirect(res, authUrl);
     } catch (err) {
@@ -632,13 +653,13 @@ async function dispatch(req,res,deps,url,parsedUrl){
     try {
       const stateRaw = parsedUrl.searchParams.get('state') || '{}';
       const stateObj = JSON.parse(stateRaw);
-      portal = ['admin','learn'].includes(stateObj.portal) ? stateObj.portal : 'student';
+      portal = ['admin','owner','learn'].includes(stateObj.portal) ? stateObj.portal : 'student';
     } catch {
       portal = 'student';
     }
 
     const errorParam = parsedUrl.searchParams.get('error');
-    const loginPath = prefix()+(portal === 'admin' ? '/admin/login' : portal==='learn'?'/learn':'/login');
+    const loginPath = prefix()+(portal==='owner'?'/saas':portal === 'admin' ? '/admin/login' : portal==='learn'?'/learn':'/login');
     if (errorParam) {
       sendRedirect(res, `${loginPath}?error=${encodeURIComponent('Google sign-in was cancelled.')}`);
       return true;
@@ -646,21 +667,15 @@ async function dispatch(req,res,deps,url,parsedUrl){
 
     try {
       const nonce=JSON.parse(parsedUrl.searchParams.get('state')||'{}').nonce;
-      check(nonce&&parseCookies(req).jr_oauth===campus()+'.'+portal+'.'+nonce,'Restart Google sign-in.',403);
+      check(oauthKey(parsedUrl.searchParams.get('state'))&&parseCookies(req)['jr_oauth_'+nonce]===campus()+'.'+portal+'.'+nonce,'Restart Google sign-in.',403);
       const code = parsedUrl.searchParams.get('code');
       if (!code) throw new ApiError(400, 'Missing authorization code from Google.');
       const redirectUri = `${getPublicBaseUrl(req)}/api/auth/google/callback`;
-      const googleUser = await exchangeGoogleCode({ code, redirectUri });
-      if(portal==='learn'){
-        const {checkEnrolment}=await import('./services/lmsService.js');
-        await checkEnrolment(googleUser.email);
-      }
-      const user = await authenticateWithVerifiedGoogleUser(googleUser, portal);
-      user.owner=campus()==='main'&&user.email===OWNER&&portal==='admin';
-      user.ownerOnly=user.owner&&process.env.OWNER_ONLY==='true';
-      const session = await createSession(user.id,user.owner,googleUser.email);
-      setAuthCookies(req, res, session);
-      sendRedirect(res,prefix()+(portal==='admin'?'/enter':portal==='learn'?'/learn':'/'));
+      const googleUser = await (deps.exchangeGoogleCode||exchangeGoogleCode)({ code, redirectUri });
+      const {session}=await googleSession(googleUser,portal);
+      setAuthCookies(req,res,session);
+      res.setHeader('Set-Cookie',[...res.getHeader('Set-Cookie'),'jr_oauth_'+nonce+'=; Path=/api/auth/google; HttpOnly; SameSite=Lax; Max-Age=0'+(redirectUri.startsWith('https:')?'; Secure':'')]);
+      sendRedirect(res,prefix()+(session.portal==='owner'?'/saas':portal==='admin'?'/enter':portal==='learn'?'/learn':'/'));
     } catch (err) {
       const msg = err instanceof ApiError?err.message:'Google sign-in failed. Please try again.';
       sendRedirect(res, `${loginPath}?error=${encodeURIComponent(msg)}`);
@@ -673,7 +688,7 @@ async function dispatch(req,res,deps,url,parsedUrl){
       const session = await getSessionFromRequest(req);
       if (session) {
         verifyCsrfIfSession(req,session);
-        await deleteSession(session.sessionToken);
+        await deleteSession(session.sessionToken,req.sessionPortal);
       }
       clearAuthCookies(req, res);
       sendJson(res, 200, { ok: true });
@@ -686,6 +701,7 @@ async function dispatch(req,res,deps,url,parsedUrl){
   // -------------------------------------------------------------------------
   // Resume Routes (also persist to Postgres if authenticated)
   // -------------------------------------------------------------------------
+  if(req.sessionPortal==='student'&&url!=='/api/razorpay/webhook')await assertWorkspaceProductAccess('Job Ready');
   if (req.method === 'POST' && url === '/api/resume/import') {
     let step = 'upload_parse';
     try {

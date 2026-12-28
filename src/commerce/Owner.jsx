@@ -17,7 +17,7 @@ export function Entrance(){
   useEffect(()=>{
     if(!target)return;
     const skip=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const timer=setTimeout(()=>navigate(target,{replace:true}),skip?300:choice?1100:2850);
+    const timer=setTimeout(()=>target==='/saas'?window.location.replace('/saas'):navigate(target,{replace:true}),skip?300:choice?1100:2850);
     return ()=>clearTimeout(timer);
   },[target,navigate,choice]);
   return <main className={'commerce co-intro'+(target?' depart':'')+(choice?' choosing':'')}>
@@ -26,7 +26,7 @@ export function Entrance(){
       <div className="co-flight"><div className="co-friend"><Orb/></div></div>
       <h1>Hey, <em>{(u.name||'there').split(' ')[0]}!</em></h1>
       <p>{!target?'Where would you like to go?':target==='/saas'?'Opening your owner portal…':'Let’s get your workspace ready.'}</p>
-      {target?<button className="co-skip" onClick={()=>navigate(target,{replace:true})}>Skip intro <ArrowRight size={15}/></button>:<div className="co-dest">
+      {target?<button className="co-skip" onClick={()=>target==='/saas'?window.location.replace('/saas'):navigate(target,{replace:true})}>Skip intro <ArrowRight size={15}/></button>:<div className="co-dest">
         <button onClick={()=>set('/saas')}><ShieldCheck/><b>SaaS dashboard</b><span>Clients, wallet and pricing</span><ArrowRight/></button>
         <button onClick={()=>set('/admin')}><GraduationCap/><b>Client dashboard</b><span>Manage the main workspace</span><ArrowRight/></button>
       </div>}
@@ -63,7 +63,7 @@ export function Owner(){
         {name==='Recharges'&&!!data.requests.length&&<b>{data.requests.length}</b>}</button>)}
         <button aria-current={tab==='Support'?'page':undefined} onClick={()=>go('Support')}><Orb size="sm"/>AI support</button>
       </nav>
-      <footer>{!u.ownerOnly&&<Link to="/enter"><LayoutGrid/> Switch workspace</Link>}<button onClick={()=>logout()}><LogOut/> Sign out</button></footer>
+      <footer>{!u.ownerOnly&&<Link reloadDocument to="/enter"><LayoutGrid/> Switch workspace</Link>}<button onClick={()=>logout()}><LogOut/> Sign out</button></footer>
     </aside>
     <main>
       <header className="co-line"><span className="co-row"><LockKeyhole size={15}/>Owner access</span>

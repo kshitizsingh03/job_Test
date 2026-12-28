@@ -85,7 +85,9 @@ export async function list({kind,batch,program,q,status,offset}){
     else if(status==='issued')where.push('a.issued IS NOT NULL');
     else if(status)where.push('a.status='+param(status));
   }else if(status)where.push('a.published='+param(status==='published'));
-  const fields=members?'a.id,a.name,a.batch,a.email,a.enrolled::text,a.last_seen,a.done,a.required,a.status,a.certificate,a.issued,a.fee,coalesce((SELECT sum(amount) FROM lms_receipt WHERE member=a.id),0)::int AS paid,(SELECT max(sent) FROM lms_mail WHERE member=a.id) AS invited':
+  const fields=members?`a.id,a.name,a.batch,a.email,a.suspended,
+    EXISTS(SELECT 1 FROM lms_discussion d WHERE d.member=a.id AND d.kind='mentor' AND d.instructor_reply IS NULL) AS needs_reply,
+    a.enrolled::text,a.last_seen,a.done,a.required,a.status,a.certificate,a.issued,a.fee,coalesce((SELECT sum(amount) FROM lms_receipt WHERE member=a.id),0)::int AS paid,(SELECT max(sent) FROM lms_mail WHERE member=a.id) AS invited`:
     'a.id,a.name,a.batch,a.kind,a.body,a.due::text,a.published,a.created,a.bytes,a.filename,a.seconds,a.week_id,(SELECT count(*)::int FROM lms_submission s WHERE s.item=a.id) AS submissions';
   const order=members?'a.enrolled DESC,a.created DESC':'a.created DESC';
   const sql=(members?counts:'')+' SELECT '+fields+',count(*) OVER()::int AS total FROM '+
@@ -95,14 +97,15 @@ export async function list({kind,batch,program,q,status,offset}){
   return {rows,total:rows[0]?.total||0};
 }
 export async function details(member){
-  const row=found(await queryOne(`SELECT id,batch,email,name,enrolled::text,last_seen,certificate,issued,fee,
+  const row=found(await queryOne(`SELECT id,batch,email,name,suspended,enrolled::text,last_seen,certificate,issued,fee,
     (SELECT max(sent) FROM lms_mail WHERE member=$1) AS invited FROM lms_member WHERE id=$1 AND batch IN (${activeBatches})`,[id(member)]));
   const receipts=await queryAll('SELECT id,amount,method,reference,created FROM lms_receipt WHERE member=$1 ORDER BY created DESC',[member]);
   const items=await queryAll(`SELECT i.id,i.kind,i.name,c.logged,s.answer,s.submitted FROM lms_item i
     LEFT JOIN lms_submission s ON s.item=i.id AND s.member=$2
     LEFT JOIN lms_credit c ON c.item=i.id AND c.member=$2
     WHERE i.batch=$1 AND i.published AND i.kind<>'post' ORDER BY i.created`,[row.batch,member]);
-  return {receipts,row:{...row,paid:receipts.reduce((sum,r)=>sum+r.amount,0),required:items.length,done:items.filter(i=>i.logged).length},items};
+  const mentoring=await queryAll("SELECT id,body,instructor_reply FROM lms_discussion WHERE member=$1 AND kind='mentor' ORDER BY created DESC LIMIT 100",[member]);
+  return {mentoring,receipts,row:{...row,paid:receipts.reduce((sum,r)=>sum+r.amount,0),required:items.length,done:items.filter(i=>i.logged).length},items};
 }
 
 export async function save(x,actor){
@@ -130,6 +133,17 @@ export async function save(x,actor){
           await query('INSERT INTO lms_batch(id,program,name,start_date,tutor,fee) VALUES($1,$2,$3,$4,$5,$6)',
             [key,id(x.program),str(x.name,55),date(x.start),x.tutor?str(x.tutor,60):'',money(x.fee??0)]);
           await query('INSERT INTO lms_module(id,batch,name) VALUES($1,$1,$2)',[key,str(x.moduleName||x.name,80)]);break;
+        case 'replyMentor':
+          return found(await queryOne("UPDATE lms_discussion SET instructor_reply=$3 WHERE member=$1 AND id=$2 AND kind='mentor' RETURNING id",
+            [id(x.member),id(x.message),str(x.reply,1600)]));
+        case 'access':{
+          check(typeof x.suspended==='boolean','Choose the new access status.');
+          const row=found(await queryOne(`UPDATE lms_member SET suspended=$2 WHERE id=$1 AND batch IN (${activeBatches}) RETURNING email`,
+            [id(x.member),x.suspended]));
+          if(x.suspended)await query(`DELETE FROM lms_session WHERE lower(email)=lower($1)
+            AND NOT EXISTS (SELECT 1 FROM lms_member WHERE lower(email)=lower($1) AND NOT suspended AND batch IN (${activeBatches}))`,[row.email]);
+          return {suspended:x.suspended};
+        }
         case 'member':{
           const email=str(x.email,190).toLowerCase();
           check(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'Check the email address.');
@@ -248,7 +262,7 @@ export async function stream(req,res,key,getBucket=openBucket,studentEmail=null)
     JOIN lms_item src ON src.id=coalesce(i.source_id,i.id)
     WHERE i.id=$1 AND i.kind IN ('video','audio','pdf','image')
     AND i.batch IN (${activeBatches}) AND ($2::text IS NULL OR (i.published AND EXISTS
-      (SELECT 1 FROM lms_member WHERE batch=i.batch AND lower(email)=lower($2))))`,[id(key),studentEmail]));
+      (SELECT 1 FROM lms_member WHERE batch=i.batch AND NOT suspended AND lower(email)=lower($2))))`,[id(key),studentEmail]));
   key=video.id;
   if(video.object_key){
     const url=await (await getBucket()).read(video.object_key);

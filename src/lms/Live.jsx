@@ -2,6 +2,9 @@ import React from 'react';
 import {useSteps} from '../useSteps.js';
 import {apiSource} from '../components/ui/dashboard-data';
 import {client} from './client';
+import AdminProfile,{useMailProfile} from '../pages/admin/AdminProfile';
+import {ClientPayments} from '../commerce/Panels';
+import {apiFetch} from '../services/apiClient';
 import Dashboard from './Dashboard';
 import {switchTo} from './ProductSwitch';
 
@@ -21,9 +24,31 @@ function batchPreview(program,batch){
   };
 }
 
-export default function Live({signOut}){
+function Profile({signOut}){
+  const mail=useMailProfile();
+  return <AdminProfile mail={mail} onSignOut={signOut}/>;
+}
+
+function Wallet(){
+  const [data,set]=React.useState(null),[error,fail]=React.useState('');
+  const refresh=React.useCallback(async()=>{
+    const {billing}=await apiFetch('/api/admin/billing');
+    set({commerce:billing,batches:[]});
+  },[]);
+  React.useEffect(()=>{refresh().catch(e=>fail(e.message))},[refresh]);
+  if(!data)return <p>{error||'Opening wallet…'}</p>;
+  return <ClientPayments data={data} refresh={refresh} walletOnly/>;
+}
+
+export default function Live({signOut,account}){
   const {location,visit}=useSteps();
   const [preview,show]=React.useState(null);
+  if(account==='profile'||account==='payments')return <div className="jr"><div className="shell light lm">
+    <main className="lm-stack" style={{maxWidth:1080,margin:'auto'}}>
+      <button className="link" onClick={()=>visit('/admin/lms')}>← Back to LMS</button>
+      {account==='profile'?<Profile signOut={signOut}/>:<Wallet/>}
+    </main>
+  </div></div>;
   if(preview)return <React.Suspense fallback={<div role="status">Opening student preview…</div>}>
     <Student api={preview} leave={()=>show(null)}/>
   </React.Suspense>;

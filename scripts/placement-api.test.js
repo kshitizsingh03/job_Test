@@ -28,8 +28,8 @@ test('HTTP routes, sessions and resume import with a simulated model',async t=>{
   async function session(role) {
     const id=newId(),email=id+'@example.test';
     await queryOne('INSERT INTO users(id,email,name,role) VALUES ($1,$2,$3,$4) RETURNING id',[id,email,'Demo',role]);
-    const {sessionToken,csrfToken}=await createSession(id);
-    return {email,headers:{'x-csrf-token':csrfToken,cookie:'jr_session='+sessionToken+'; jr_csrf='+csrfToken}};
+    const {sessionToken,csrfToken}=await createSession(id,false,null,role);
+    return {email,headers:{'x-csrf-token':csrfToken,cookie:'jr_session_'+role+'_main='+sessionToken+'; jr_csrf_'+role+'_main='+csrfToken}};
   }
   const admin=await session('admin'),student=await session('student');
   let sent;
@@ -42,12 +42,12 @@ test('HTTP routes, sessions and resume import with a simulated model',async t=>{
     assert.equal(res.statusCode,expected,url+' '+(response?.error||''));
     return response;
   }
-  await api(student,'admin/invites',{},403);
+  await api(student,'admin/invites',{},401);
   await api(admin,'admin/promote',{},403);
   await api({headers:{cookie:admin.headers.cookie}},'admin/invites',{},403);
-  await api(student,'admin/profile',undefined,403);
-  await api(student,'admin/gmail/connect',{},403);
-  await api(admin,'student/posters/like',{id:newId(),liked:true},403);
+  await api(student,'admin/profile',undefined,401);
+  await api(student,'admin/gmail/connect',{},401);
+  await api(admin,'student/posters/like',{id:newId(),liked:true},401);
   const {poster}=await api(admin,'admin/posters',{headline:'Campus meetup',batch:'all'},201);
   const feedback={id:poster.id,liked:true};
   await api({headers:{cookie:student.headers.cookie}},'student/posters/like',feedback,403);
@@ -58,7 +58,7 @@ test('HTTP routes, sessions and resume import with a simulated model',async t=>{
   await api(student,'student/posters/like',{...feedback,liked:false});
   assert.equal((await api(student,'posters')).posters[0].liked,false);
   assert.equal((await api(admin,'admin/posters')).posters[0].likes,0);
-  await api(admin,'student/practice/analysis',{},403);
+  await api(admin,'student/practice/analysis',{},401);
   await api(student,'jobs/search',{},410);
   assert.equal((await api(student,'student/practice/analysis',{})).attempts,0);
   const practiceId=newId();

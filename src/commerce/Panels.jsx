@@ -183,7 +183,7 @@ export function ClientSettings({data,refresh}){
     </section>
   </div>;
 }
-export function ClientPayments({data,refresh,assign}){
+export function ClientPayments({data,refresh,assign,walletOnly=false}){
   const b=data.commerce;
   const [run,busy,msg]=useTask();
   const [amount,setAmount]=useState('4000');
@@ -194,22 +194,23 @@ export function ClientPayments({data,refresh,assign}){
   const pending=b.requests.find(r=>r.status==='Pending');
   const batches=data.batches.filter(g=>g.name.toLowerCase()!=='unassigned');
   async function recharge(manual){
-    if(!await ask(manual?'Send a manual request for '+cash(amount)+'? Credit is added after Job Ready confirms receipt.':'Pay '+cash(amount)+' to Job Ready for your wallet?',manual?'Send request':'Proceed to checkout'))return;
+    if(!await ask(manual?'Send a manual request for '+cash(amount)+'? Credit is added after payment is confirmed.':'Pay '+cash(amount)+' for your wallet?',manual?'Send request':'Proceed to checkout'))return;
     run(async()=>{
       if(manual)await post('admin/billing/settings',{action:'request',amount});
       else await checkoutSubscription({topup:Number(amount)});
-      await refresh();return manual?'Request sent. Contact Job Ready to arrange your transfer.':'Recharge verified and credited.';
+      await refresh();return manual?'Request sent. Contact support to arrange your transfer.':'Recharge verified and credited.';
     });
   }
   return <div className="commerce co-stack">
     <div className="co-pair">
       <section className="co-card co-dark co-stack">
-        <div className="co-line"><span className="co-cap">Job Ready wallet</span><Wallet/></div>
+        <div className="co-line"><span className="co-cap">Workspace wallet</span><Wallet/></div>
         <strong className="co-amount">{cash(b.balance/100)}</strong>
-        <p>{b.paused?'New admissions are paused by Job Ready.':b.balance<0?'Recharge to clear your dues and resume admissions. Existing students retain access.':cash(b.available)+' available after pending checkouts.'}</p>
-        <div className="co-track"><i style={{width:Math.min(100,b.active_count/60*100)+'%'}}/></div>
+        <p>{b.paused?'New admissions are paused.':b.balance<0?'Recharge to clear your dues and resume admissions. Existing students retain access.':cash(b.available)+' available after pending checkouts.'}</p>
+        {!walletOnly&&<><div className="co-track"><i style={{width:Math.min(100,b.active_count/60*100)+'%'}}/></div>
         <div><b>{b.active_count} active students</b><p>First 60 included. Above 60, ₹2,500 per month.</p>
         {b.due&&<small>Next fee review · {date(b.due)}</small>}</div>
+      </>}
       </section>
       <section className="co-card co-stack"><h2>Recharge wallet</h2>
         <label>Amount in rupees<input type="number" min="1" max="10000000" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
@@ -221,6 +222,7 @@ export function ClientPayments({data,refresh,assign}){
       </section>
     </div>
     {msg}
+    {walletOnly?<section className="co-card co-stack"><h2>Wallet history</h2><Ledger rows={b.journal}/></section>:<>
     <section className="co-card co-stack"><div className="co-line"><h2>Monthly plan costs</h2><Link to="/admin/settings">Student prices <MoveUpRight size={14}/></Link></div>
       <div className="co-grid">{plans.map(p=><div className="co-tile" key={p.id}><small>{p.name}</small><strong>{cash(b.rates[p.id])}</strong><small>You sell for {cash(b.retail[p.id])}</small></div>)}</div>
       <small>{b.checkout?'Students pay your Razorpay account.':'Student checkout is waiting for your payment account.'} Job Ready deducts the plan cost from your wallet once per activation.</small>
@@ -244,5 +246,6 @@ export function ClientPayments({data,refresh,assign}){
             <button className="co-btn" disabled={busy}>Assign</button></form>}
         </div>)}</>}
     </section>
+    </>}
   </div>;
 }

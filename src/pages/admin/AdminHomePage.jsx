@@ -9,7 +9,9 @@ import { useApp } from '../../context/AppContext.jsx';
 export default function AdminHomePage({ initialPage = 'Home' }) {
   const { authUser, logout } = useApp();
   const navigate = useNavigate();
-  const lms = /^\/admin\/lms\/?$/.test(useLocation().pathname);
+  const {pathname}=useLocation();
+  const onlyLearning=authUser?.products?.includes('LMS')&&!authUser.products.includes('Job Ready');
+  const lms=onlyLearning||/^\/admin\/lms\/?$/.test(pathname);
   const source = useMemo(() => apiSource('/api/admin'), []);
 
   const handleSignOut = async () => {
@@ -20,7 +22,7 @@ export default function AdminHomePage({ initialPage = 'Home' }) {
   return (<>
     <ProductSwitch/>
     {lms ? <React.Suspense fallback={<div className="jr"><div className="loading">Opening LMS…</div></div>}>
-      <LiveLms key={authUser?.id} signOut={handleSignOut}/>
+      <LiveLms account={onlyLearning&&pathname.split('/')[2]} key={authUser?.id} signOut={handleSignOut}/>
     </React.Suspense> :
     <AppDashboardShell
       key={authUser?.id || 'admin'}

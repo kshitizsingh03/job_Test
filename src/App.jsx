@@ -32,6 +32,10 @@ function AdminWorkspaceGuard({ children }) {
   if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'super_admin')) {
     return <Navigate to="/admin/login" replace />;
   }
+  if(authUser.products?.includes('LMS')&&!authUser.products.includes('Job Ready')){
+    const path=window.location.pathname;
+    if(!/\/admin\/(lms|profile|payments)\/?$/.test(path)&&!path.endsWith('/enter'))return <Navigate to="/admin/lms" replace/>;
+  }
   return children;
 }
 
@@ -52,7 +56,7 @@ function AppRoutes() {
     return (
       <div className="min-h-screen flex items-center justify-center text-xs text-[#65676B]">
         <Loader2 className="w-4 h-4 animate-spin mr-2" />
-        Loading JobReady...
+        Loading workspace…
       </div>
     );
   }
@@ -60,7 +64,9 @@ function AppRoutes() {
   return (
     <Routes>
       <Route path="/enter" element={<AdminWorkspaceGuard><Entrance/></AdminWorkspaceGuard>}/>
-      <Route path="/saas" element={authUser?.owner?<Owner/>:<Navigate to="/admin/login" replace/>}/>
+      <Route path="/saas" element={authUser?.owner?<Owner/>:<main className="min-h-screen grid place-content-center text-center gap-5"><h1 className="text-3xl font-semibold">Owner portal</h1>
+        <p>{new URLSearchParams(location.search).get('error')}</p>
+        <a className="bg-black text-white p-4 rounded-xl" href="/api/auth/google/start?portal=owner&campus=main">Continue with Google</a></main>}/>
       <Route
         path="/login"
         element={
@@ -118,6 +124,10 @@ function AppRoutes() {
 export default function App() {
   // Standalone entry. LMS-only sessions skip Job Ready onboarding and dashboard requests.
   const learn=(base==='/'?'':base)+'/learn';
+  React.useEffect(()=>{
+    if([learn,learn+'/'].includes(window.location.pathname))document.title='Student portal';
+    else if(!/\/(admin|enter|saas)(?:\/|$)/.test(window.location.pathname))document.title='JobReady by SkillFlow Learning';
+  },[learn]);
   if([learn,learn+'/'].includes(window.location.pathname)){
     return <React.Suspense fallback={<div role="status">Opening your courses…</div>}><LearningPortal/></React.Suspense>;
   }

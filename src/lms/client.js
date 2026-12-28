@@ -77,7 +77,12 @@ export const client={
 const learn='/api/student/lms';
 export const learning={
   login:'/api/auth/google/start?'+new URLSearchParams({campus,portal:'learn'}),
-  load:signal=>request('',{},null,signal,learn),
+  async load(signal){
+    const data=await request('',{},null,signal,learn);
+    for(const c of data.courses)if(c.cover)c.cover=learn+'/cover?'+new URLSearchParams({campus,id:c.id,v:c.cover});
+    return data;
+  },
+  study:(member,action,fields={})=>request('/study',{},{...fields,member,action},undefined,learn),
   course:(id,signal)=>request('/course',{id},null,signal,learn),
   media:id=>learn+'/media?'+new URLSearchParams({campus,id}),
   submit:(member,item,answer)=>request('/submit',{},{member,item,answer},null,learn),

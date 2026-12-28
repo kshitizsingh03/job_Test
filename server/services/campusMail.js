@@ -113,7 +113,7 @@ async function deliver(profile,to,message,access,requestId,fetcher,subject='Your
   }else{
     url='https://api.resend.com/emails';
     headers={Authorization:'Bearer '+process.env.RESEND_API_KEY,'Idempotency-Key':requestId};
-    body={from:'Job Ready <'+email(process.env.MAIL_FROM)+'>',to:[to],subject,text:message};
+    body={from:(requestId.startsWith('lms-')?'Learning portal <':'Job Ready <')+email(process.env.MAIL_FROM)+'>',to:[to],subject,text:message};
   }
   try{
     const res=await fetcher(url,{method:'POST',headers:{...headers,'Content-Type':'application/json'},
@@ -147,8 +147,8 @@ export async function sendLmsInvite(actor,member,requestId,fetcher=fetch){
     const message=['Hello '+clean(row.name,70,'learner name')+',','',
       (profile.company||'Your instructor')+' enrolled you in '+clean(row.program,65,'program')+' · '+clean(row.batch,55,'batch')+'.',
       'Sign in with your Google account ('+to+') to see your weekly sessions and assignments.',
-      '',origin()+prefix()+'/learn','','Job Ready LMS'].join('\n');
-    const provider=await deliver(profile,to,message,access,'lms-'+campus()+'-'+requestId,fetcher,'Your course is ready on Job Ready LMS');
+      '',origin()+prefix()+'/learn','','Learning portal'].join('\n');
+    const provider=await deliver(profile,to,message,access,'lms-'+campus()+'-'+requestId,fetcher,'Your course is ready');
     await query('INSERT INTO lms_mail(id,member,actor,provider_id) VALUES($1,$2,$3,$4)',[requestId,member,actor.id,provider]);
     if(platform)await query("UPDATE workspace_mail SET remaining=remaining-1 WHERE workspace_id='default'");
     return {sent:true};

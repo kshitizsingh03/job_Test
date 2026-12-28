@@ -156,7 +156,8 @@ function Members({ctx,rows,type}){
       const inspect=()=>open(pay?'payment':'detail',{id:r.id});
       const status=cert?(r.issued?'issued':'ready'):r.status;
       return <tr key={r.id} onClick={inspect}>
-        <td><button className="row lm-person"><span className="avatar">{initials(r.name)}</span><span><b>{r.name}</b><small>{r.email}</small></span></button></td>
+        <td><button className="row lm-person"><span className="avatar">{initials(r.name)}</span><span><b>{r.name}</b><small>{r.email}</small>
+          {r.suspended&&<small>Access paused</small>}{r.needs_reply&&<small>Mentor reply needed</small>}</span></button></td>
         <td><b>{programName(d,b?.program)}</b><small>{b?.name}</small></td>
         <td data-label={isProgress?'Last recorded':cert?'Issued':'Enrolled'}>{label(isProgress?r.last_seen:cert?r.issued:r.enrolled,true)}</td>
         {pay?<><td>{price(r.paid)} / {price(r.fee)}</td><td><span className={'lm-tag '+(r.paid<r.fee?'idle':'complete')}>{r.paid<r.fee?price(r.fee-r.paid):r.fee?'Paid':'Free'}</span></td></>:<><td><Meter n={percent(r)}/>{isProgress&&<small>{r.done} of {r.required} tasks</small>}</td>

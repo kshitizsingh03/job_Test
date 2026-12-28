@@ -34,7 +34,7 @@ export default function AdminProfile({mail,onSignOut,invite}){
       const r=await post(path,fields);
       if(r.url){window.location.assign(r.url);return}
       setProfile(r.profile);choose('');
-      set({ok:path==='profile'?'Profile saved.':'Gmail disconnected. Job Ready is now your sender.'});
+      set({ok:path==='profile'?'Profile saved.':'Gmail disconnected. Platform email is now your sender.'});
     }catch(e){set({error:e.message})}finally{busy(false)}
   }
   return <div className="desk">
@@ -54,7 +54,7 @@ export default function AdminProfile({mail,onSignOut,invite}){
       <small>Choose the address that students see on their invitation.</small>
       <div className="desk-grid sender-grid">
         <button type="button" className="panel" aria-pressed={selected==='platform'} onClick={()=>choose('platform')}>
-          <span><Send size={18}/> Job Ready {selected==='platform'&&<Check size={16}/>}</span>
+          <span><Send size={18}/> Platform email {selected==='platform'&&<Check size={16}/>}</span>
           <small>{p.credits} of 100 free workspace emails left</small>
           <small>{p.platformReady?'One credit per accepted email':'Sender setup required on the server'}</small>
         </button>
@@ -68,10 +68,10 @@ export default function AdminProfile({mail,onSignOut,invite}){
       <div className="desk-bar">
         <button type="submit" disabled={working} className="btn primary"><Save/>Save profile</button>
         {p.gmail?<button type="button" disabled={working} className="btn" onClick={async()=>{
-          if(await ask('Remove access from this workspace and switch back to Job Ready?','Disconnect Gmail',true))save('gmail/disconnect');
+          if(await ask('Remove access from this workspace and switch back to platform email?','Disconnect Gmail',true))save('gmail/disconnect');
         }}>Disconnect Gmail</button>:
           <button className="btn" type="button" disabled={working||!p.gmailReady} onClick={async()=>{
-            if(await ask('Save any changes first. You’ll continue to Google to allow Job Ready to send invitations from your account.','Connect Gmail'))save('gmail/connect');
+            if(await ask('Save any changes first. You’ll continue to Google to allow the platform to send invitations from your account.','Connect Gmail'))save('gmail/connect');
           }}>Connect Gmail <ArrowUpRight/></button>}
         {invite&&<button type="button" className="link" onClick={invite}>Invite a student</button>}
       </div>

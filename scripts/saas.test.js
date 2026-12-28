@@ -24,8 +24,8 @@ test('Owner, workspace isolation and live ledger rules',async t=>{
  await t.test('Tenant scope never falls through to public',async()=>{
    assert.equal(user.role,'super_admin');
    assert.equal(await queryOne('SELECT id FROM users WHERE id=$1',[user.id]),null);
-   const session=await tenant(()=>createSession(user.id));
-   const req={headers:{cookie:'jr_session_west='+session.sessionToken+'; jr_session='+session.sessionToken}};
+   const session=await tenant(()=>createSession(user.id,false,null,'admin'));
+   const req={sessionPortal:'admin',headers:{cookie:'jr_session_admin_west='+session.sessionToken+'; jr_session_admin_main='+session.sessionToken}};
    assert.equal(await getSessionFromRequest(req),null);
    assert.equal((await tenant(()=>getSessionFromRequest(req))).user.owner,false);
    await assert.rejects(()=>ownerAction(user,{action:'pause',slug:'main'}),/Owner/);
@@ -111,29 +111,33 @@ test('Owner HTTP gate and Google workspace journeys',async t=>{
   const google=(idToken,portal='admin')=>({portal,idToken});
   await send('owner/overview',{},null,401);
   const password=await send('auth/admin/login',{},{email:OWNER,password:process.env.ADMIN_PASSWORD});
-  await send('owner/overview',password.headers,null,403);
+  await send('owner/overview',password.headers,null,401);
   await send('auth/google',{},google('unverified@test.invalid'),403);
   const {headers:h,data}=await send('auth/google',{},google(OWNER));
+  const {headers:ownerLogin}=await send('auth/google',{},google(OWNER,'owner'));
+  const oh={...ownerLogin,'x-portal':'owner'};
+  await send('owner/overview',h,null,401);
+  await send('admin/dashboard',oh,null,401);
   assert.ok(data.user.owner);
-  assert.ok((await send('auth/me',h)).data.user.owner);
-  await send('owner/overview',h);
-  await send('owner/action',{cookie:h.cookie},{action:'defaults',prices},403);
-  await send('owner/action',{...h,origin:'https://wrong.invalid'},{action:'defaults',prices},403);
+  assert.ok((await send('auth/me',{...h,'x-portal':'admin'})).data.user.owner);
+  await send('owner/overview',oh);
+  await send('owner/action',{cookie:oh.cookie},{action:'defaults',prices},403);
+  await send('owner/action',{...oh,origin:'https://wrong.invalid'},{action:'defaults',prices},403);
   assert.equal(data.user.canSetPricing,true);
   assert.equal(password.data.user.canSetPricing,false);
   await send('admin/billing/settings',password.headers,{action:'retail',prices},403);
   await send('admin/billing/settings',h,{action:'retail',prices});
-  await send('owner/action',h,{action:'retail',slug:'main',prices},400);
+  await send('owner/action',oh,{action:'retail',slug:'main',prices},400);
   const main=(await send('admin/dashboard',h)).data.commerce;
   assert.deepEqual(main.retail,prices);
   assert.equal(main.rates.pro_400,400);
-  await send('owner/action',h,{action:'create',slug:'north',name:'College',email:'admin@test.invalid'});
+  await send('owner/action',oh,{action:'create',slug:'north',name:'College',email:'admin@test.invalid'});
   const campusHeaders={'x-campus':'north'};
   await send('admin/dashboard',{...campusHeaders,...h},null,401);
   const login=await send('auth/google',campusHeaders,google('admin@test.invalid'));
   const admin={...campusHeaders,...login.headers};
   assert.equal(login.data.user.canSetPricing,true);
-  await send('owner/overview',admin,null,403);
+  await send('owner/overview',admin,null,401);
   await send('admin/billing/settings',admin,{action:'retail',prices});
   await send('admin/billing/settings',admin,{action:'costs',prices},400);
   const snapshot=(await send('admin/dashboard',admin)).data;
@@ -145,8 +149,8 @@ test('Owner HTTP gate and Google workspace journeys',async t=>{
   const sh={...campusHeaders,...student.headers};
   const dash=(await send('student/dashboard',sh)).data;
   assert.equal((dash.dashboard||dash).branding.plans.find(p=>p.id==='pro_400').priceInr,995);
-  await send('admin/billing',sh,null,403);
-  await send('admin/billing/settings',sh,{action:'retail',prices},403);
+  await send('admin/billing',sh,null,401);
+  await send('admin/billing/settings',sh,{action:'retail',prices},401);
   await tenantAdminTest();
   async function tenantAdminTest(){
     await inCampus('north',()=>query("INSERT INTO users(id,email,name,role) VALUES($1,'staff@test.invalid','Staff','admin')",[newId()]));
@@ -170,9 +174,9 @@ test('Owner HTTP gate and Google workspace journeys',async t=>{
     const form={batchId,name:'Learner',email:'learner@test.invalid',phone:'9876543210',college:'North',stream:'BSc',
       planId:'pro_400',amountReceived:650,expectedCost:400,expectedFee:0,expectedRetail:799};
     const read=async()=> (await send('admin/dashboard',admin)).data;
-    await send(url,sh,form,403);
+    await send(url,sh,form,401);
     await send(url,admin,form,402);
-    await send('owner/action',h,{action:'credit',slug:'north',amount:4000,ref:'deposit-north'});
+    await send('owner/action',oh,{action:'credit',slug:'north',amount:4000,ref:'deposit-north'});
     for(const amountReceived of [-5,800,5.5,'',false,[],null,'1e2','   ']){
       await send(url,admin,{...form,amountReceived},400);
     }
@@ -219,7 +223,7 @@ test('Owner HTTP gate and Google workspace journeys',async t=>{
   process.env.OWNER_ONLY='true';
   await send('admin/billing/settings',h,{action:'retail',prices},403);
   await send('admin/dashboard',h,null,403);
-  await send('owner/overview',h);
-  await send('auth/logout',h,{});
-  await send('owner/overview',h,null,401);
+  await send('owner/overview',oh);
+  await send('auth/logout',oh,{});
+  await send('owner/overview',oh,null,401);
 });

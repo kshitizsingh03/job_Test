@@ -1,0 +1,90 @@
+import React,{useState,useEffect} from 'react';
+import {ChevronRight,Award,CalendarDays} from 'lucide-react';
+import {label,price,percent} from './common';
+
+const threads={'Communities':'community','Peer Evaluations':'peer','Mentorships':'mentor'};
+export default function StudentTools({ctx}){
+  const {courses,course,page,name,data,activity,today,go,api,refresh}=ctx;
+  const [msg,tell]=useState('');
+  if(threads[page])return <Discussion ctx={ctx} kind={threads[page]}/>;
+  if(page==='Profile')return <div className="box stack">
+    <h2>{name}</h2><p>{data.user.email} · {data.institute}</p>
+    <form className="stack" onSubmit={async e=>{
+      e.preventDefault();
+      try{await api.study(course.id,'goal',{body:e.currentTarget.elements.goal.value});refresh();tell('Goal saved.')}catch(err){tell(err.message)}
+    }}>
+      <label>My goal for {course.name}<input name="goal" required maxLength={160} placeholder="What would you like to learn?" defaultValue={course.study_goal}/></label>
+      <button className="go">Save goal</button><p role="status">{msg}</p>
+    </form>
+  </div>;
+  if(page==='Help')return <div className="box stack">
+    <h2>Learning help</h2>
+    {[['Missing a course?','Confirm your enrolled Google email in Profile. Ask your institute to check the batch and whether access is paused.'],
+      ['How do I submit work?','Open Exams, choose an assignment and submit your answer in the lesson. Your instructor reviews the submission.'],
+      ['Where is my certificate?','Once every required lesson and assignment is approved, your instructor can issue your certificate. Open Certificates to print it.'],
+      ['How can I contact a mentor?','Open Mentorships and choose your course. Your question is private to you and the institute team.']].map(([q,a])=>
+        <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
+    <button className="go" onClick={()=>go('Mentorships')}>Ask a mentor</button>
+  </div>;
+  if(['Memberships','My Purchases','Certificates'].includes(page)){
+    const list=courses.filter(c=>page!=='Certificates'||c.certificate);
+    return <div className="stack">
+      {!list.length&&<p className="box">Certificates will appear here once your instructor issues them.</p>}
+      {list.map(c=><div key={c.id} className="box line">
+        <div><h2>{c.name}</h2><p>{c.intake} · {page==='Certificates'?'Issued '+label(c.issued,true):
+          page==='My Purchases'?c.fee?price(c.paid)+' paid · '+price(c.fee-c.paid)+' due':'Free enrolment':
+            'Active since '+label(c.enrolled,true)+' · '+percent(c)+'% complete'}</p></div>
+        <button onClick={()=>go('Classroom',c.id)}>{page==='Certificates'?<><Award/>View & print</>:'Open course'}<ChevronRight/></button>
+      </div>)}
+    </div>;
+  }
+  const starts=courses.map(c=>({id:c.id,member:c.id,name:'Batch starts',due:c.start})).filter(c=>c.due);
+  const exams=activity.filter(a=>a.kind==='assignment');
+  const dated=[...starts,...exams].sort((a,b)=>a.due.localeCompare(b.due));
+  const entries=page==='Calendar'?dated:page==='Exams'?exams:activity.filter(a=>a.kind==='post');
+  return <div className="stack">
+    {!entries.length&&<div className="box">Your instructor hasn’t posted any {page==='Exams'?'assignments':page==='Calendar'?'dates':'announcements'} yet.</div>}
+    {entries.map(a=><section key={a.id} className="box stack">
+      <small>{courses.find(c=>c.id===a.member)?.name} · {label(a.due||a.created,true)} {today===a.due?' · Today':''}</small>
+      <h2>{page==='Calendar'&&<CalendarDays/>}{a.name}</h2>
+      {a.body&&<p className="body">{a.body}</p>}
+      {a.kind==='assignment'&&<small>{a.completed?'Approved':a.submitted?'Submitted':a.due<today?'Past due':'Open assignment'}</small>}
+      <button onClick={()=>go('Classroom',a.member,a.kind==='assignment'?a.id:null)}>{a.kind==='assignment'?'View assignment':'Open course'} <ChevronRight/></button>
+    </section>)}
+  </div>;
+}
+
+function Discussion({ctx,kind}){
+  const {api,course}=ctx;
+  const [items,set]=useState([]),[parent,reply]=useState(null),[error,fail]=useState(''),[busy,lock]=useState(false),[rev,refresh]=useState(0);
+  useEffect(()=>{
+    let live=true;
+    api.study(course.id,'messages',{kind}).then(r=>{if(live)set(r.messages)}).catch(e=>{if(live)fail(e.message)});
+    return ()=>{live=false};
+  },[api,course.id,kind,rev]);
+  async function post(e){
+    e.preventDefault();
+    const form=e.currentTarget;
+    lock(true);fail('');
+    try{
+      await api.study(course.id,'post',{kind,body:form.elements.body.value,parent:parent?.id});
+      form.reset();reply(null);refresh(n=>n+1);
+    }catch(e){fail(e.message)}finally{lock(false)}
+  }
+  return <div className="stack">
+    <form className="box stack" onSubmit={post}>
+      <p>{kind==='mentor'?'Private conversation with your institute.':kind==='peer'?'Share work for feedback or review a classmate’s submission. Visible to this batch.':'Discuss a lesson with your batch. Your name and message will be visible to classmates.'}</p>
+      {parent&&<button type="button" onClick={()=>reply(null)}>Replying to {parent.name} · Cancel</button>}
+      <textarea name="body" rows={4} maxLength={1600} aria-label="Message" placeholder="Write your message…" required/>
+      <div className="actions"><button className="go" disabled={busy}>{kind==='mentor'?'Send to mentor':parent?'Reply':'Post to batch'}</button>
+        <button type="button" onClick={()=>refresh(n=>n+1)}>Refresh</button></div>
+      {error&&<p role="alert">{error}</p>}
+    </form>
+    {items.map(m=><article className="box stack" key={m.id}><small>{m.mine?'You':m.name} · {label(m.created,true)}</small>
+      {m.parent&&<blockquote>{items.find(i=>i.id===m.parent)?.body?.slice(0,120)||'Earlier message'}</blockquote>}
+      <p className="body">{m.body}</p>
+      {m.instructor_reply&&<blockquote>Mentor · {m.instructor_reply}</blockquote>}
+      {!m.parent&&kind!=='mentor'&&<button onClick={()=>{reply(m);window.scrollTo(0,0)}}>{kind==='peer'?'Give feedback':'Reply'}</button>}
+    </article>)}
+  </div>;
+}

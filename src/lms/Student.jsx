@@ -1,132 +1,169 @@
-import React,{useState,useEffect} from 'react';
-import {BookOpenCheck,Play,FileText,Check,ChevronDown,ArrowRight,LogOut,Award} from 'lucide-react';
-import Material from './Material';
-import {duration,price,label} from './common';
+import React,{useState,useEffect,useCallback} from 'react';
+import {House,BookOpen,NotebookPen,MessagesSquare,Megaphone,CalendarDays,ClipboardList,Award,Layers,ReceiptText,
+  Users,LifeBuoy,GraduationCap,Menu,ArrowRight,LogOut,ChevronRight,ArrowLeft,Bell,Search,X,RefreshCw,Check,Play,Clock3} from 'lucide-react';
+import {AIOrbAvatar} from '../components/ui/ai-orb-avatar';
+import {initials,label,percent,dateAt} from './common';
+import {Cover} from './StudentArt';
+import Classroom from './Classroom';
+import Study from './Study';
+import StudentTools from './StudentTools';
+import './student.css';
 
-export default function Student({api,leave,initial}){
-  const [data,set]=useState(),[error,fail]=useState(''),[selected,choose]=useState(initial);
-  const [revision,retry]=useState(0);
-  useEffect(()=>{
-    const ctl=new AbortController();
-    api.load(ctl.signal).then(d=>{if(!ctl.signal.aborted)set(d)})
-      .catch(e=>{if(!ctl.signal.aborted)fail(e.status===401?'login':e.message)});
-    return ()=>ctl.abort();
-  },[api,revision]);
-  const course=data?.courses.find(c=>c.id===selected)||data?.courses[0];
+const menu=[
+  ['Home',House],['My Learning',BookOpen],['Your Notebook',NotebookPen],['Communities',MessagesSquare],
+  ['Announcements',Megaphone],['Calendar',CalendarDays],['Exams',ClipboardList],['Certificates',Award],
+  ['Memberships',Layers],['My Purchases',ReceiptText],['Peer Evaluations',Users],['Help',LifeBuoy],['Mentorships',GraduationCap]
+];
+const dateKey=d=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(d);
+
+export function Login({api,error,retry,enter}){
   const issue=new URLSearchParams(window.location.search).get('error');
-  return <div className="jr"><div className="shell light lm lm-student">
-    <header>
-      <span className="mark"><BookOpenCheck size={19}/></span><b>{data?.institute||'Job Ready'} <span className="muted">/ LMS</span></b>
-      <div className="tools row">
-        {data&&<small>{course?.learner||data.user.name}</small>}
-        {(data||api.demo)&&<button className="btn" onClick={()=>Promise.resolve(leave()).catch(e=>fail(e.message))}><LogOut/>{api.demo?'Back to admin':'Sign out'}</button>}
-      </div>
-    </header>
-    <main>
-      {!data||error?<section className="panel lm-login lm-stack">
-        <span className="lm-glyph"><BookOpenCheck/></span>
-        <h1>{!error?'Opening your courses…':'Student portal'}</h1>
-        {error==='login'?<>
-          <p>Use the Google account your instructor enrolled to open your classes.</p>
-          {issue&&<p role="alert">{issue}</p>}
-          <a className="btn primary" href={api.login}>Continue with Google <ArrowRight/></a>
-        </>:error&&<><p role="alert">{error}</p><button className="btn" onClick={()=>{fail('');retry(n=>n+1)}}>Retry</button>
-          {api.login&&<a className="link" href={api.login}>Switch Google account</a>}</>}
-      </section>:!course?<div className="lm-empty">No active courses for {data.user.email}. Ask your instructor to check your enrolment.</div>:
-      <>
-        <div className="between intro lm-wrap">
-          <div><h1>{course.name}</h1><p>{[course.intake,course.tutor,course.fee&&!api.readOnly?'Fees paid '+price(course.paid)+' of '+price(course.fee):''].filter(Boolean).join(' · ')}</p></div>
-          {data.courses.length>1&&<select aria-label="Switch course" value={course.id} onChange={e=>choose(e.target.value)}>
-            {data.courses.map(c=><option key={c.id} value={c.id}>{c.name} · {c.intake}</option>)}
-          </select>}
-        </div>
-        <Classroom key={course.id} course={course} api={api}/>
+  const waiting=!error&&!enter;
+  return <main className="stu stu-login">
+    <div className="stu-orbit"><i/><i/><AIOrbAvatar size="lg" thinking={waiting}/></div>
+    <section>
+      <small>STUDENT PORTAL</small>
+      <h1>{waiting?'Opening your courses…':'Welcome back'}</h1>
+      {!waiting&&<>
+        <p>{enter?'Try the student dashboard with four sample courses.':'Sign in with the Google account your institute enrolled.'}</p>
+        {(issue||error!=='login'&&error)&&<p role="alert">{issue||error}</p>}
+        {enter?<button className="go" onClick={enter}>Open student demo <ArrowRight/></button>:
+          <>{api.login&&<a href={api.login} className="go">Continue with Google <ArrowRight/></a>}
+          {error!=='login'&&<button onClick={retry}>Try again</button>}</>}
       </>}
-    </main>
-  </div></div>;
+    </section>
+  </main>;
 }
 
-function Classroom({course,api}){
-  const [data,set]=useState(),[active,pick]=useState(''),[error,fail]=useState(''),[busy,save]=useState(false);
-  const [completed,mark]=useState([]);
+export default function Student({api,leave,initial}){
+  const [data,set]=useState(),[error,fail]=useState(''),[rev,reload]=useState(0);
+  const [page,view]=useState(api.readOnly?'Classroom':'Home'),[id,choose]=useState(initial),[item,pick]=useState();
+  const [drawer,toggle]=useState(false),[search,filter]=useState(''),[notice,warn]=useState('');
+  const refresh=useCallback(()=>reload(n=>n+1),[]);
   useEffect(()=>{
     const ctl=new AbortController();
-    api.course(course.id,ctl.signal).then(d=>{
+    api.load(ctl.signal).then(d=>{
+      if(!ctl.signal.aborted){set(d);fail('');warn('')}
+    }).catch(e=>{
       if(ctl.signal.aborted)return;
-      const items=d.weeks.flatMap(w=>w.items);
-      mark(items.filter(i=>i.logged).map(i=>i.id));
-      pick((items.find(i=>!i.logged)||items[0])?.id);
-      set(d);
-    }).catch(e=>{if(!ctl.signal.aborted)fail(e.message)});
+      if([401,403].includes(e.status)){set(null);fail(e.status===401?'login':e.message)}
+      else fail(e.message);
+    });
     return ()=>ctl.abort();
-  },[api,course.id]);
-  if(!data)return <p role="status">{error||'Loading curriculum…'}</p>;
-  const items=data.weeks.flatMap(w=>w.items);
-  const index=items.findIndex(i=>i.id===active),item=items[index];
-  const progress=items.length?Math.round(completed.length*100/items.length):0;
-  async function finish(){
-    if(api.readOnly||busy||completed.includes(item.id))return;
-    save(true);fail('');
-    try{await api.complete(course.id,item.id);mark(prev=>[...new Set([...prev,item.id])])}
-    catch(e){fail(e.message)}finally{save(false)}
+  },[api,rev]);
+  useEffect(()=>{
+    const focus=()=>refresh(),escape=e=>{if(e.key==='Escape')toggle(false)};
+    window.addEventListener('focus',focus);window.addEventListener('keydown',escape);
+    return ()=>{window.removeEventListener('focus',focus);window.removeEventListener('keydown',escape)};
+  },[refresh]);
+  if(!data||error)return <Login api={api} error={error} retry={()=>{fail('');refresh()}}/>;
+  const {courses,user,activity=[]}=data;
+  const course=courses.find(c=>c.id===id)||courses[0];
+  const name=course?.learner||user.name||'Learner';
+  const today=dateKey(new Date());
+  function go(next,member=course?.id,lesson){
+    toggle(false);filter('');choose(member);pick(lesson);view(next);window.scrollTo(0,0);
   }
-  return <div className="lm-class">
-    <div className="lm-stack">
-      {data.outline&&<details className="panel lm-outline"><summary>Curriculum</summary><div className="lm-text">{data.outline}</div></details>}
-      {item?<section className="panel lm-player">
-        <Material key={item.id} item={item} api={api} finish={finish}/>
-        <div className="lm-stack">
-          <small>{item.kind==='assignment'?'Assignment · Due '+label(item.due,true):'Session '+(index+1)+' of '+items.length}</small>
-          <h2>{item.name}</h2>
-          {item.body&&<div className="lm-text">{item.body}</div>}
-          {item.kind==='assignment'&&!api.readOnly&&<Submission onSaved={answer=>set(prev=>({...prev,weeks:prev.weeks.map(w=>({...w,items:w.items.map(i=>i.id===item.id?{...i,answer}:i)}))}))} key={item.id} item={item} api={api} member={course.id}/>}
-          {error&&<p role="alert" className="lm-error">{error}</p>}
-          <div className="between lm-wrap">
-            {api.readOnly?<small>Student preview · Progress is disabled</small>:completed.includes(active)?<span className="row lm-tag complete"><Check size={14}/>Completed</span>:
-              item.kind!=='assignment'?<button className="btn" disabled={busy} onClick={finish}><Check/>Mark complete</button>:<small>Your instructor verifies this assignment.</small>}
-            {items[index+1]&&<button className="btn primary" onClick={()=>pick(items[index+1].id)}>Next lesson <ArrowRight/></button>}
-          </div>
+  const ctx={api,course,courses,data,activity,today,page,go,refresh,name};
+  const home=page==='Home'||page==='My Learning',room=page==='Classroom';
+  const current=room?'My Learning':page;
+  const heading=page==='Home'?'Your Courses':room?course?.name:page;
+  const study=page==='Your Notebook'||page==='Mock Interview';
+  const leavePortal=()=>Promise.resolve(leave()).catch(e=>warn(e.message));
+  return <div className={'stu stu-shell'+(drawer?' showing':'')}>
+    {!api.readOnly&&<div className="stu-arrival" aria-hidden="true"><AIOrbAvatar size="lg" thinking/><strong>Welcome, {name.split(' ')[0]}</strong></div>}
+    {drawer&&<button className="shade" aria-label="Close menu" onClick={()=>toggle(false)}/>}
+    <aside className="rail">
+      <div className="identity"><span className="crest">{data.logo?<img alt="" src={data.logo}/>:<GraduationCap/>}</span>
+        <div><strong>{data.institute||'Student portal'}</strong><small>Learning space</small></div>
+        <button className="mobile" aria-label="Close" onClick={()=>toggle(false)}><X/></button>
+      </div>
+      <button className="mock" onClick={()=>go('Mock Interview')} aria-current={page==='Mock Interview'?'page':undefined}>
+        <AIOrbAvatar size="sm" preset="ember"/>Mock Interview<ChevronRight/></button>
+      <nav aria-label="Student navigation">{menu.map(([title,Icon])=>
+        <button key={title} aria-current={title===current?'page':undefined} onClick={()=>go(title)}><Icon/>{title}</button>)}</nav>
+      <button className="leave" onClick={leavePortal}><LogOut/>{api.readOnly?'Back to admin':'Sign out'}</button>
+    </aside>
+    <div className="space">
+      <header>
+        <button className="mobile" aria-label="Open menu" onClick={()=>toggle(true)}><Menu/></button>
+        <button className="crumb" onClick={()=>go('Home')}>Student portal</button><ChevronRight/><b>{current}</b>
+        <div className="tools">
+          <button title="Refresh" aria-label="Refresh" onClick={refresh}><RefreshCw/></button>
+          <button aria-label="View announcements" onClick={()=>go('Announcements')}><Bell/>{activity.some(a=>a.kind==='post')&&<i/>}</button>
+          <button className="mini" aria-label="My profile" onClick={()=>go('Profile')}>{initials(name)}</button>
+          <button title="Sign out" onClick={leavePortal}><LogOut/></button>
         </div>
-      </section>:<div className="panel lm-empty">Your instructor hasn’t published any sessions yet.</div>}
-      {course.certificate&&<section className="panel lm-paper"><Award/><small>Certificate of completion</small><h1>{course.learner||course.student}</h1>
-        <b>{course.name} · {course.intake}</b><small>{label(course.issued,true)} · {course.certificate}</small>
-        <button className="btn" onClick={()=>window.print()}>Print certificate</button></section>}
-      {data.posts.map(post=><section className="panel lm-note" key={post.id}><small>Batch announcement · {label(post.created,true)}</small>
-        <h2>{post.name}</h2><div className="lm-text">{post.body}</div></section>)}
+      </header>
+      <main key={page}>
+        {notice&&<p role="alert">{notice}</p>}
+        {room&&<button className="back" onClick={()=>go('Home')}><ArrowLeft/>Your Courses</button>}
+        <div className="intro">
+          <div><h1>{heading}{home&&<small>{courses.length}</small>}</h1>
+            {room&&course&&<p>{[course.intake,course.tutor].filter(Boolean).join(' · ')}</p>}</div>
+          {home?<label className="find"><Search/><input type="search" placeholder="Search courses" aria-label="Search courses" value={search} onChange={e=>filter(e.target.value)}/></label>:
+            courses.length>1&&!['Announcements','Calendar','Exams','Certificates','Memberships','My Purchases','Help'].includes(page)&&
+            <select value={course.id} aria-label="Choose course" onChange={e=>go(page,e.target.value)}>
+              {courses.map(c=><option key={c.id} value={c.id}>{c.name} · {c.intake}</option>)}
+            </select>}
+        </div>
+        {!course?<div className="box">No active courses for {user.email}. Contact your institute to check enrolment.</div>:
+          home?<Home ctx={ctx} search={search}/>:
+          room?<div className="jr"><div className="shell light lm lm-student course-body">
+            <Classroom key={course.id+(item||'')} api={api} course={course} start={item} onChange={refresh}/>
+          </div></div>:
+          api.readOnly?<div className="box">This feature needs a learner account. Sign in using your student link to try it.</div>:
+          study?<Study key={course.id} ctx={ctx} selected={item}/>:<StudentTools ctx={ctx} key={course.id}/>}
+      </main>
     </div>
-    <section className="panel lm-playlist">
-      <div><div className="between"><h2>Learning materials</h2><b>{progress}%</b></div>
-        <span className="meter"><span style={{width:progress+'%'}}/></span>
-        <small>{completed.length} of {items.length} completed</small></div>
-      {data.weeks.map(w=><details key={w.id} open>
-        <summary className="row"><b>{w.module_name} · {w.name}</b><ChevronDown size={15}/></summary>
-        {w.items.map(i=>{
-          const Icon=completed.includes(i.id)?Check:i.kind==='video'?Play:FileText;
-          return <button className="row" key={i.id} aria-current={i.id===active?'step':undefined} onClick={()=>pick(i.id)}>
-            <Icon size={15}/><span>{i.name}</span><small>{duration(i.seconds)}</small>
-          </button>;
-        })}
-      </details>)}
-    </section>
   </div>;
 }
 
-function Submission({item,api,member,onSaved}){
-  const [answer,edit]=useState(item.answer||''),[sent,confirm]=useState(item.answer||'');
-  const [busy,set]=useState(false),[error,fail]=useState('');
-  async function send(e){
-    e.preventDefault();set(true);fail('');
-    try{
-      await api.submit(member,item.id,answer.trim());
-      confirm(answer.trim());onSaved(answer.trim());
-    }catch(e){fail(e.message)}finally{set(false)}
-  }
-  if(item.logged)return item.answer?<div className="lm-response">{item.answer}</div>:null;
-  return <form onSubmit={send} className="lm-stack">
-    <label>Your answer<textarea rows={5} required maxLength={4000} value={answer} disabled={busy}
-      onChange={e=>edit(e.target.value)} placeholder="Write your answer or paste a link to your project"/></label>
-    {error&&<p role="alert">{error}</p>}
-    {sent===answer.trim()&&sent?<p role="status">Submitted for review. Edit your answer to resubmit.</p>:
-      <button className="btn primary" disabled={busy||!answer.trim()}>{busy?'Submitting…':sent?'Update answer':'Submit answer'}</button>}
-  </form>;
+function Home({ctx,search}){
+  const {courses,go,page,activity,today,name}=ctx;
+  const learning=page==='My Learning';
+  const [tab,select]=useState('All');
+  const status=c=>percent(c)===100?'Completed':c.done?'In progress':'Not started';
+  const shown=courses.filter(c=>(c.name+' '+c.intake).toLowerCase().includes(search.toLowerCase())&&(tab==='All'||tab===status(c)));
+  const tasks=activity.filter(a=>a.kind==='assignment'&&!a.submitted&&!a.completed);
+  const focus=courses.reduce((sum,c)=>sum+(c.done||0),0),total=courses.reduce((sum,c)=>sum+(c.required||0),0);
+  const pct=total?Math.round(100*focus/total):0;
+  return <div className={'overview'+(learning?' all':'')}>
+    <div>{learning&&<div className="tabs">{['All','In progress','Not started','Completed'].map(t=>
+      <button key={t} aria-pressed={t===tab} onClick={()=>select(t)}>{t}</button>)}</div>}
+      <div className="grid">{shown.map(c=><button className="course" key={c.id} onClick={()=>go('Classroom',c.id)}>
+        <div className="cover"><Cover course={c}/><span>{c.intake}</span></div>
+        <div className="meta">
+          <strong>{c.name}</strong>
+          <p>{[c.tutor,c.modules?c.modules+' module'+(c.modules>1?'s':''):null].filter(Boolean).join('  ·  ')||'Self-paced'}</p>
+          <div className="line"><small>{c.done||0} of {c.required||0} lessons</small><b>{percent(c)}%</b></div>
+          <progress value={percent(c)} max="100"/>
+          <div className="line action"><span>{percent(c)===100?<Check/>:<Play/>}{percent(c)===100?'Review course':c.done?'Continue learning':c.required?'Start learning':'View course'}</span><ArrowRight/></div>
+        </div>
+      </button>)}</div>
+      {!shown.length&&<div className="box">No matching courses. Try another title or filter.</div>}
+    </div>
+    {!learning&&<aside className="summary">
+      <section className="box hello">
+        <div className="line"><div><h2>Hey, {name.split(' ')[0]}!</h2><p>Overall progress</p></div>
+          <span className="ring" style={{'--angle':pct*3.6+'deg'}}><b>{pct}%</b></span></div>
+        <button onClick={()=>go('Profile')}>View profile <ArrowRight/></button>
+      </section>
+      <section className="box">
+        <div className="line"><h2>Today’s Classes</h2><button title="Calendar" onClick={()=>go('Calendar')}><CalendarDays/></button></div>
+        <div className="week">{Array.from({length:7},(_,i)=>dateAt(today,i-3)).map(d=>
+          <span className={d===today?'now':''} key={d}><small>{new Date(d).toLocaleDateString('en-GB',{weekday:'narrow',timeZone:'UTC'})}</small>{d.slice(-2)}</span>)}</div>
+        {courses.some(c=>c.start===today)?courses.filter(c=>c.start===today).map(c=>
+          <button key={c.id} className="entry" onClick={()=>go('Classroom',c.id)}>{c.name} · Batch starts today <ChevronRight/></button>):
+          <p className="quiet"><Clock3/>No scheduled classes today</p>}
+      </section>
+      <section className="box">
+        <h2>At a Glance</h2>
+        {[[ClipboardList,'Open assignments',tasks.length,'Exams'],[NotebookPen,'Saved notes',courses.reduce((s,c)=>s+(c.notes||0),0),'Your Notebook'],
+          [Award,'Certificates',courses.filter(c=>c.certificate).length,'Certificates']].map(([Icon,title,n,to])=>
+          <button key={title} className="entry" onClick={()=>go(to,to==='Your Notebook'?courses.find(c=>c.notes)?.id:undefined)}><Icon/>{title}<b>{n}</b></button>)}
+        {tasks[0]&&<button className="due" onClick={()=>go('Classroom',tasks[0].member,tasks[0].id)}>Due {label(tasks[0].due)} · {tasks[0].name}</button>}
+      </section>
+    </aside>}
+  </div>;
 }

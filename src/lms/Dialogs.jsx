@@ -148,6 +148,14 @@ function Detail({ctx,lock,busy}){
   const {value,error}=useFetch(signal=>client.details(id,signal),[rev,id]);
   if(!value)return <Empty>{error||'Loading progress…'}</Empty>;
   const {row,items}=value;
+  async function change(fields){
+    lock(true);fail('');
+    try{
+      await client.save({member:id,...fields});
+      update(n=>n+1);await refresh();
+      notify(fields.op==='access'?(fields.suspended?'Access paused':'Access restored'):'Reply saved');
+    }catch(e){fail(e.message)}finally{lock(false)}
+  }
   async function record(item,checked){
     lock(true);fail('');
     try{
@@ -160,7 +168,15 @@ function Detail({ctx,lock,busy}){
   return <div className="lm-stack">
     <div><h2>{row.name}</h2><p>{row.email}</p></div>
     <div>{batchName(d,row.batch)}<p>Enrolled {label(row.enrolled,true)} · Last recorded {label(row.last_seen,true)}</p></div>
-    <Invite ctx={ctx} row={row} lock={lock} busy={busy} onSent={()=>update(n=>n+1)}/>
+    <div className="between"><b>{row.suspended?'Course access paused':'Course access active'}</b>
+      <button className="btn" disabled={busy} onClick={()=>change({op:'access',suspended:!row.suspended})}>{row.suspended?'Restore access':'Pause access'}</button>
+    </div>
+    {!row.suspended&&<Invite ctx={ctx} row={row} lock={lock} busy={busy} onSent={()=>update(n=>n+1)}/>}
+    {value.mentoring?.map(q=><form key={q.id} className="lm-stack" onSubmit={e=>{e.preventDefault();change({op:'replyMentor',message:q.id,reply:e.currentTarget.elements.reply.value})}}>
+      <strong>Mentorship request</strong><p>{q.body}</p>
+      <textarea name="reply" required maxLength={1600} defaultValue={q.instructor_reply||''} placeholder="Private reply to learner"/>
+      <button className="btn" disabled={busy}>Save reply</button>
+    </form>)}
     <div className="between"><b>{row.done} of {row.required} complete</b><Meter n={percent(row)}/></div>
     <p>Tick a lesson after verifying completion or an assignment after approving the work. Each change is saved immediately.</p>
     {!items.length&&<Empty>No published tasks in this batch yet.</Empty>}

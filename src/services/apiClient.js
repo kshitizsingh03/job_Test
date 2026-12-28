@@ -1,15 +1,15 @@
-import {campus,apiHeaders} from './campus.js';
-let memoryCsrfToken = '';
+import {campus,apiHeaders,portal} from './campus.js';
+const memoryCsrfToken = new Map();
 
 export function setCsrfToken(token) {
-  memoryCsrfToken = String(token || '');
+  memoryCsrfToken.set(portal(),String(token||''));
 }
 
 export function getCsrfToken() {
-  if (memoryCsrfToken) return memoryCsrfToken;
+  const key=portal();
   try {
-    const match = document.cookie.match(new RegExp('(?:^|;\\s*)jr_csrf'+(campus==='main'?'':'_'+campus)+'=([^;]+)'));
-    return match ? decodeURIComponent(match[1]) : '';
+    const match = document.cookie.match(new RegExp('(?:^|;\\s*)jr_csrf_'+key+'_'+campus+'=([^;]+)'));
+    return match ? decodeURIComponent(match[1]) : memoryCsrfToken.get(key)||'';
   } catch {
     return '';
   }

@@ -35,9 +35,9 @@ export default function AdminLoginPage() {
 
   return (
     <SmokeLogin
-      brand="JobReady Admin"
+      brand="Admin workspace"
       headline="Guide every batch with precision."
-      tagline="Live readiness metrics, weekly progress & instant student alerts."
+      tagline="Manage your learners, resources and memberships."
       title="Admin Portal"
       subtitle="Continue with your approved Google account."
       onSubmit={handleBackupSubmit}
@@ -50,7 +50,8 @@ export default function AdminLoginPage() {
       footer={
         <span>
           Authorized admins &amp; super admin only &nbsp;·&nbsp;{' '}
-          <Link to="/login" className="underline underline-offset-4 hover:opacity-80">
+          {campus==="main"&&<a href="/saas">Owner portal · </a>}
+          <Link reloadDocument to="/login" className="underline underline-offset-4 hover:opacity-80">
             Back to Student Login
           </Link>
         </span>

@@ -81,7 +81,7 @@ export async function recordPayment(x,actor){
 }
 
 const myCourses=` FROM lms_member m JOIN lms_batch b ON b.id=m.batch JOIN lms_program p ON p.id=b.program
-  WHERE lower(m.email)=lower($1) AND p.deleted_at IS NULL`;
+  WHERE lower(m.email)=lower($1) AND NOT m.suspended AND p.deleted_at IS NULL`;
 export async function checkEnrolment(email){
   await assertWorkspaceProductAccess('LMS');
   check(await queryOne('SELECT 1'+myCourses+' LIMIT 1',[email]),'No active enrolment for this email. Contact your instructor.',403);
@@ -93,11 +93,37 @@ export async function studentPortal({req,res,url,parsedUrl,user,done,readJsonBod
   if(path==='/media'&&['GET','HEAD'].includes(req.method)){
     return stream(req,res,params.get('id'),deps.lmsBucket,user.email);
   }
+  if(path==='/cover'&&req.method==='GET'){
+    const m=found(await queryOne('SELECT p.id'+myCourses+' AND m.id=$2',[user.email,id(params.get('id'))]));
+    return cover(res,m.id);
+  }
+  if(path==='/study'&&req.method==='POST'){
+    const x=await readJsonBody(req);
+    const m=found(await queryOne('SELECT m.id,m.batch'+myCourses+' AND m.id=$2',[user.email,id(x.member)]));
+    const {studyAction}=await import('./lmsStudy.js');
+    return done(await studyAction(req,m,x,deps.callLlm));
+  }
   if(!path&&req.method==='GET'){
-    const courses=await queryAll(`SELECT m.id,m.name AS learner,m.batch,m.fee,m.issued,m.certificate,b.name AS intake,
-      b.tutor,p.name,p.art,coalesce((SELECT sum(amount) FROM lms_receipt WHERE member=m.id),0)::int AS paid
+    const courses=await queryAll(`SELECT m.id,m.name AS learner,m.batch,m.fee,m.issued,m.certificate,
+      m.enrolled::text,m.study_goal,b.name AS intake,b.start_date::text AS start,b.tutor,p.name,p.art,p.cover_version AS cover,
+      coalesce((SELECT sum(amount) FROM lms_receipt WHERE member=m.id),0)::int AS paid,
+      (SELECT count(*)::int FROM lms_item WHERE batch=b.id AND published AND kind<>'post') AS required,
+      (SELECT count(*)::int FROM lms_credit c JOIN lms_item i ON i.id=c.item
+        WHERE c.member=m.id AND i.published AND i.kind<>'post') AS done,
+      (SELECT count(*)::int FROM lms_note WHERE member=m.id) AS notes,
+      (SELECT count(*)::int FROM lms_module WHERE batch=b.id) AS modules
       ${myCourses} ORDER BY m.created DESC`,[user.email]);
-    return done({institute:(await workspace()).name,courses,user:{name:user.name,email:user.email}});
+    const activity=await queryAll(`SELECT m.id AS member,i.id,i.name,i.kind,i.due::text,i.created,
+      CASE WHEN i.kind='post' THEN i.body END AS body,
+      EXISTS(SELECT 1 FROM lms_credit c WHERE c.member=m.id AND c.item=i.id) AS completed,
+      EXISTS(SELECT 1 FROM lms_submission s WHERE s.member=m.id AND s.item=i.id) AS submitted
+      FROM lms_member m JOIN lms_batch b ON b.id=m.batch JOIN lms_program p ON p.id=b.program
+      JOIN lms_item i ON i.batch=m.batch
+      WHERE lower(m.email)=lower($1) AND NOT m.suspended AND p.deleted_at IS NULL AND i.published
+      AND i.kind IN ('assignment','post') ORDER BY i.created DESC LIMIT 200`,[user.email]);
+    const {name,logo}=await workspace();
+    const institute=/^job\s*ready(?:\s+lms)?$/i.test(name)?'Student portal':name;
+    return done({institute,logo,courses,activity,user:{name:courses[0]?.learner||'Learner',email:user.email}});
   }
   if(path==='/course'&&req.method==='GET'){
     const m=found(await queryOne('SELECT m.id,m.batch'+myCourses+' AND m.id=$2',[user.email,id(params.get('id'))]));

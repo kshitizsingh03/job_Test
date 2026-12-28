@@ -36,10 +36,19 @@ test('LMS admin integration on an isolated database',async t=>{
     return {ok:true,json:async()=>({id:'mail-test'})};
   };
   const verifyGoogleToken=async token=>({
-    sub:'user',iss:'accounts.google.com',aud:'test',email:'user@test.invalid',
-    email_verified:token==='verified',name:'Demo learner'
+    sub:token==='staff'?'staff':'user',iss:'accounts.google.com',aud:'test',email:token==='staff'?'west@test.invalid':'user@test.invalid',
+    email_verified:token==='verified'||token==='staff',name:'Demo learner'
   });
-  const server=createServer((req,res)=>handleApiRequest(req,res,{lmsBucket,lmsMail,verifyGoogleToken,callLlm:async input=>{
+  const exchangeGoogleCode=async({code})=>({
+    sub:code==='teacher'?'staff':'user',name:'Demo',
+    email:code==='teacher'?'west@test.invalid':code==='student'?'user@test.invalid':'unassigned@test.invalid'
+  });
+  const server=createServer((req,res)=>handleApiRequest(req,res,{lmsBucket,lmsMail,verifyGoogleToken,exchangeGoogleCode,callLlm:async input=>{
+    if(input.route==='/api/student/lms/interview'){
+      assert.ok(input.userPrompt.includes('precision'));
+      assert.ok(!input.userPrompt.includes('@test.invalid'));
+      return {text:input.jsonMode?'{"questions":["Define precision","Use it","Compare it"]}':'Good start.'};
+    }
     assert.equal(input.route,'/api/admin/lms/ask');
     assert.equal(input.userPrompt.includes('private@example.test'),false);
     return {text:'Based on aggregate LMS data.'};
@@ -60,8 +69,9 @@ test('LMS admin integration on an isolated database',async t=>{
   const headers=async(slug,member=false)=>inCampus(slug,async()=>{
     const user=member?await authenticateWithVerifiedGoogleUser({email:'user@test.invalid',name:'Learner',sub:'user'},'student'):
       await queryOne("SELECT * FROM users WHERE role='super_admin' LIMIT 1");
-    const session=await createSession(user.id);
-    return {'x-campus':slug,cookie:'jr_session_'+slug+'='+session.sessionToken,'x-csrf-token':session.csrfToken};
+    const portal=member?'student':'admin';
+    const session=await createSession(user.id,false,null,portal);
+    return {'x-campus':slug,cookie:'jr_session_'+portal+'_'+slug+'='+session.sessionToken,'x-csrf-token':session.csrfToken};
   });
   const enable=slug=>inCampus(slug,()=>query("INSERT INTO workspace_products(id,workspace_id,product_name,status) VALUES($1,'default','LMS','active')",[newId()]));
   for(const slug of ['west','east']){
@@ -72,7 +82,7 @@ test('LMS admin integration on an isolated database',async t=>{
   await t.test('Admin role, active LMS entitlement and CSRF',async()=>{
     await request('',a,null,403);
     await enable('west');await enable('east');
-    await request('',await headers('west',true),null,403);
+    await request('',await headers('west',true),null,401);
     await save({op:'program',name:'AI',art:0},403,{...a,'x-csrf-token':''});
     assert.deepEqual((await request('',a)).programs,[]);
   });
@@ -133,7 +143,7 @@ test('LMS admin integration on an isolated database',async t=>{
     const state=JSON.parse(new URL(start.headers.get('location')).searchParams.get('state'));
     assert.equal(state.portal,'learn');
     const login=token=>fetch(base+'/api/auth/google',{method:'POST',headers:{origin:base,'x-campus':'west','content-type':'application/json'},
-      body:JSON.stringify({idToken:token,portal:'student'})});
+      body:JSON.stringify({idToken:token,portal:'learn'})});
     assert.equal((await login('unverified')).status,403);
     const result=await login('verified');
     assert.equal(result.status,200);
@@ -143,10 +153,30 @@ test('LMS admin integration on an isolated database',async t=>{
     await inCampus('west',()=>checkEnrolment('user@test.invalid'));
     await assert.rejects(inCampus('east',()=>checkEnrolment('user@test.invalid')),/enrolment/);
   });
+  await t.test('Concurrent Google callbacks bind each tab to its own portal and campus',async()=>{
+    const begin=async portal=>{
+      const r=await fetch(base+'/api/auth/google/start?campus=west&portal='+portal,{redirect:'manual'});
+      const state=new URL(r.headers.get('location')).searchParams.get('state');
+      return {state,pin:r.headers.getSetCookie()[0].split(';')[0]};
+    };
+    const [teacher,studentFlow]=await Promise.all([begin('admin'),begin('learn')]);
+    const cookie=teacher.pin+'; '+studentFlow.pin;
+    const callback=async(flow,code)=>fetch(base+'/api/auth/google/callback?'+new URLSearchParams({state:flow.state,code}),
+      {redirect:'manual',headers:{cookie}});
+    const denied=await callback(studentFlow,'unknown');
+    assert.match(denied.headers.get('location'),/^\/c\/west\/learn\?error=/);
+    assert.equal(denied.headers.getSetCookie().length,0);
+    const [staff,learner]=await Promise.all([callback(teacher,'teacher'),callback(studentFlow,'student')]);
+    assert.equal(staff.headers.get('location'),'/c/west/enter');
+    assert.equal(learner.headers.get('location'),'/c/west/learn');
+    const combined={cookie:[staff,learner].flatMap(r=>r.headers.getSetCookie().slice(0,2).map(c=>c.split(';')[0])).join('; '),'x-campus':'west'};
+    assert.equal((await request('student:',combined)).courses[0].name,'Cloud');
+    assert.equal((await request('',combined)).user.email,'west@test.invalid');
+  });
   let uploaded;
   await t.test('Verified student access, week ordering, published video, HTTP ranges and completion',async()=>{
     await request('student:',await headers('west',true),null,401);
-    await request('student:',a,null,403);
+    await request('student:',a,null,401);
     assert.deepEqual((await request('student:',student)).courses.map(r=>r.id),[learner]);
     await request('student:/course?id='+member,student,null,404);
     await request('student:/media?id='+video,student,null,404);
@@ -366,6 +396,69 @@ test('LMS admin integration on an isolated database',async t=>{
     assert.equal(result.weeks[0].items.find(i=>i.kind==='pdf').filename,'notes.pdf');
     await request('student:/complete',student,{item:lesson.id,member:person.id});
     await save({op:'deleteProgram',id:course,name:'Robotics'});
+  });
+  await t.test('Separate cookies, enrolled admin email, four simultaneous courses and revocation',async()=>{
+    const sign=async(token,portal,status=200)=>{
+      const response=await fetch(base+'/api/auth/google',{method:'POST',headers:{origin:base,'x-campus':'west','content-type':'application/json'},
+        body:JSON.stringify({idToken:token,portal})});
+      assert.equal(response.status,status);
+      const data=await response.json();
+      return {'x-campus':'west','x-csrf-token':data.csrfToken,cookie:response.headers.getSetCookie().map(s=>s.split(';')[0]).join('; ')};
+    };
+    await sign('staff','learn',403);
+    const staff=await sign('staff','admin');
+    const job=await sign('verified','student');
+    const groups=[];
+    for(let i=0;i<4;i++){
+      const name='Admin course '+i;
+      const program=(await save({op:'program',name,art:i})).id;
+      const intake=(await save({op:'batch',program,name:'Spring',start:'2026-12-01'})).id;
+      const member=(await save({...memberInput,batch:intake,email:'WEST@test.invalid'})).id;
+      groups.push({program,name,member,intake});
+    }
+    const learn=await sign('staff','learn');
+    const cookie=[staff,job,learn].map(s=>s.cookie).join('; ');
+    const all={...learn,cookie};
+    assert.equal((await request('student:',all)).courses.length,4);
+    assert.ok((await request('',{...staff,cookie})).programs.length);
+    await request('student:',job,null,401);
+    await request('student:',{...all,'x-campus':'east'},null,401);
+    const fake=staff.cookie.replaceAll('_admin_','_learn_');
+    await request('student:',{...all,cookie:fake},null,401);
+    const {member}=groups[0];
+    const study=(action,data={},status=200,h=all)=>request('student:/study',h,{action,member,...data},status);
+    const note={title:'AI practice',body:'Use precision to measure positive predictions.'};
+    await study('saveNote',note,403,{...all,'x-csrf-token':staff['x-csrf-token']});
+    const {id}=await study('saveNote',note);
+    assert.equal((await study('notes')).notes.length,1);
+    await study('notes',{},404,student);
+    await study('removeNote',{id,member:groups[1].member},404);
+    const interview=await study('interview',{id});
+    assert.equal(interview.questions.length,3);
+    const answers=interview.questions.map(question=>({question,answer:'Precision'}));
+    assert.ok((await study('interview',{id,answers})).feedback);
+    await study('removeNote',{id});
+    const {id:message}=await study('post',{kind:'mentor',body:'Help with recall'});
+    await save({op:'replyMentor',message,member,reply:'Review module two'});
+    assert.equal((await study('messages',{kind:'mentor'})).messages[0].instructor_reply,'Review module two');
+    await study('post',{kind:'peer',body:'Can you review?',parent:message},404);
+    await save({op:'access',member,suspended:true});
+    assert.equal((await request('student:',all)).courses.length,3);
+    await request('student:/course?id='+member,all,null,404);
+    await save({op:'access',member,suspended:false});
+    assert.equal((await request('student:',all)).courses.length,4);
+    const out=await fetch(base+'/api/auth/logout',{method:'POST',headers:{...all,origin:base,'x-portal':'learn'}});
+    assert.equal(out.status,200);
+    await request('student:',all,null,401);
+    assert.ok((await request('',{...staff,cookie})).programs.length);
+    const me=await fetch(base+'/api/auth/me',{headers:{...job,cookie}});
+    assert.equal((await me.json()).user.email,'user@test.invalid');
+    for(const g of groups)await save({op:'deleteProgram',name:g.name,id:g.program});
+    await sign('staff','learn',403);
+    await inCampus('west',()=>query("UPDATE workspace_products SET status='expired' WHERE product_name='Job Ready'"));
+    await sign('verified','student',403);
+    assert.deepEqual((await request('',a)).purchases,['LMS']);
+    await inCampus('west',()=>query("UPDATE workspace_products SET status='active' WHERE product_name='Job Ready'"));
   });
   await t.test('Checklist, eligibility, duplicate issuance, activity and AI isolation',async()=>{
     await save({op:'issue',member},409);
