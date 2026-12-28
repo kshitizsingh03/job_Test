@@ -52,6 +52,10 @@ export default function LoginPage() {
       footer={
         <span>
           JobReady Portal • SkillFlow Learning &nbsp;·&nbsp;{' '}
+          <Link reloadDocument to="/learn" className="underline underline-offset-4 hover:opacity-80">
+            LMS Student Portal
+          </Link>
+          {' '}&nbsp;·&nbsp;{' '}
           <Link reloadDocument to="/admin/login" className="underline underline-offset-4 hover:opacity-80">
             Admin Login
           </Link>

@@ -9,8 +9,10 @@ async function request(path,params={},body,signal,base=root){
     headers:{...headers(),...(body?{'Content-Type':'application/json'}:{})},
     body:body?JSON.stringify(body):undefined
   });
-  const data=await res.json();
-  if(!res.ok)throw Object.assign(new Error(data.error||'Request failed. Please retry.'),{status:res.status});
+  const text=await res.text();
+  let data={};
+  try{data=text?JSON.parse(text):{}}catch{}
+  if(!res.ok)throw Object.assign(new Error(data.error||`Request failed (HTTP ${res.status}).`),{status:res.status});
   return data;
 }
 async function uploadParts(plan,file,progress,signal){

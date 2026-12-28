@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Loader2, AlertCircle } from 'lucide-react';
 import { apiFetch } from '../../services/apiClient.js';
+import { campus } from '../../services/campus.js';
 
 let gsiScriptPromise = null;
 
@@ -102,7 +103,7 @@ export default function GoogleSignInButton({
       return;
     }
     setLoading(true);
-    window.location.assign(`/api/auth/google/start?portal=${encodeURIComponent(portal)}`);
+    window.location.assign(`/api/auth/google/start?portal=${encodeURIComponent(portal)}&campus=${encodeURIComponent(campus)}`);
   };
 
   return (

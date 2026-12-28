@@ -1,4 +1,4 @@
-import {base} from './services/campus.js';
+import {base,campus} from './services/campus.js';
 import {Entrance,Owner} from './commerce/Owner.jsx';
 import React from 'react';
 import {ConfirmActions} from './components/ui/ConfirmAction.jsx';
@@ -123,6 +123,10 @@ function AppRoutes() {
 
 export default function App() {
   // Standalone entry. LMS-only sessions skip Job Ready onboarding and dashboard requests.
+  if(campus==='main'&&/^\/c\/main\/learn\/?$/.test(window.location.pathname)){
+    window.location.replace('/learn'+window.location.search);
+    return null;
+  }
   const learn=(base==='/'?'':base)+'/learn';
   React.useEffect(()=>{
     if([learn,learn+'/'].includes(window.location.pathname))document.title='Student portal';

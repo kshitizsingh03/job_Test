@@ -474,5 +474,87 @@ test('LMS admin integration on an isolated database',async t=>{
     assert.match((await request('/ask',a,{question:'Jobs?'})).answer,/LMS/);
     await inCampus('west',()=>query("UPDATE workspace_products SET status='expired' WHERE product_name='LMS'"));
     await request('/media?id='+video,a,null,403);
+    await inCampus('west',()=>query("UPDATE workspace_products SET status='active' WHERE product_name='LMS'"));
+  });
+  await t.test('Existing Job Ready user, enrolled admin and all four portals stay independent on main',async()=>{
+    await enable('main');
+    const adminSess=await headers('main');
+    const prog=(await request('/save',adminSess,{op:'program',name:'Main AI',art:2})).id;
+    const grp=(await request('/save',adminSess,{op:'batch',program:prog,name:'Dec',start:'2026-12-01'})).id;
+    const learnerEmail='user@test.invalid';
+    const staffEmail='west@test.invalid';
+    await request('/save',adminSess,{op:'member',name:'Existing JR',email:learnerEmail,batch:grp,enrolled:'2026-12-01'});
+    await request('/save',adminSess,{op:'member',name:'Enrolled Staff',email:staffEmail,batch:grp,enrolled:'2026-12-01'});
+    await query("INSERT INTO users(id,email,name,role,active) VALUES($1,$2,'Main Admin','admin',true) ON CONFLICT(email) DO UPDATE SET role='admin',active=true",[newId(),staffEmail]);
+
+    const prevBase=process.env.BASE_URL;
+    process.env.BASE_URL='https://jobtest-phi.vercel.app';
+    try{
+      const oauthLearn=async code=>{
+        const r1=await fetch(base+'/api/auth/google/start?campus=main&portal=learn',{redirect:'manual'});
+        const state=new URL(r1.headers.get('location')).searchParams.get('state');
+        const pin=r1.headers.getSetCookie()[0].split(';')[0];
+        const r2=await fetch(base+'/api/auth/google/callback?'+new URLSearchParams({state,code}),{redirect:'manual',headers:{cookie:pin}});
+        assert.equal(r2.status,302);
+        assert.equal(r2.headers.get('location'),'/learn');
+        const cookies=r2.headers.getSetCookie().filter(c=>!c.includes('Max-Age=0'));
+        assert.ok(cookies.every(c=>!c.includes('; Secure')),'HTTP localhost cookies omit Secure even when BASE_URL is https');
+        return {cookie:cookies.map(c=>c.split(';')[0]).join('; ')};
+      };
+
+      const signMain=async(token,portal)=>{
+        const r=await fetch(base+'/api/auth/google',{method:'POST',headers:{origin:base,'content-type':'application/json'},
+          body:JSON.stringify({idToken:token,portal})});
+        assert.equal(r.status,200);
+        const body=await r.json();
+        return {cookie:r.headers.getSetCookie().map(c=>c.split(';')[0]).join('; '),csrf:body.csrfToken};
+      };
+
+      // Existing Job Ready student can hold both Job Ready Student and LMS Student sessions simultaneously.
+      const jrStudent=await signMain('verified','student');
+      const lmsStudent=await oauthLearn('student');
+      const bothCookies=jrStudent.cookie+'; '+lmsStudent.cookie;
+      const lmsRes=await request('student:',{cookie:bothCookies,'x-campus':'main'});
+      assert.equal(lmsRes.courses[0].name,'Main AI');
+      const jrMe=await (await fetch(base+'/api/auth/me',{headers:{cookie:bothCookies}})).json();
+      assert.equal(jrMe.user.email,learnerEmail);
+
+      // Deactivating the Job Ready user account does not block explicit LMS enrolment login.
+      await query("UPDATE users SET active=false WHERE email=$1",[learnerEmail]);
+      const lmsAfterDeactivate=await oauthLearn('student');
+      assert.equal((await request('student:',{cookie:lmsAfterDeactivate.cookie,'x-campus':'main'})).courses.length,1);
+
+      // Enrolled admin can use LMS learner session without gaining admin or owner privileges.
+      const adminLearn=await oauthLearn('teacher');
+      assert.equal((await request('student:',{cookie:adminLearn.cookie,'x-campus':'main'})).courses[0].name,'Main AI');
+      await request('',{cookie:adminLearn.cookie,'x-campus':'main'},null,401);
+      assert.equal((await fetch(base+'/api/admin/dashboard',{headers:{cookie:adminLearn.cookie}})).status,401);
+      assert.equal((await fetch(base+'/api/owner/overview',{headers:{cookie:adminLearn.cookie}})).status,401);
+
+      // All four independent sessions (Job Ready Student, LMS Student, Client Admin, SaaS Owner) coexist cleanly.
+      await query("UPDATE users SET active=true WHERE email=$1",[learnerEmail]);
+      const jr2=await signMain('verified','student');
+      const mainAdmin=await signMain('staff','admin');
+      const ownerRow=await queryOne("INSERT INTO users(id,email,name,role,active) VALUES($1,$2,'Owner','super_admin',true) ON CONFLICT(email) DO UPDATE SET role='super_admin',active=true RETURNING id",[newId(),OWNER]);
+      const ownerSess=await createSession(ownerRow.id,true,OWNER,'owner');
+      const ownerCookie='jr_session_owner_main='+ownerSess.sessionToken+'; jr_csrf_owner_main='+ownerSess.csrfToken;
+      const allFour=[jr2.cookie,adminLearn.cookie,mainAdmin.cookie,ownerCookie].join('; ');
+
+      assert.equal((await (await fetch(base+'/api/auth/me',{headers:{cookie:allFour}})).json()).user.email,learnerEmail);
+      assert.equal((await (await fetch(base+'/api/auth/me',{headers:{cookie:allFour,'x-portal':'learn'}})).json()).user.email,staffEmail);
+      assert.equal((await (await fetch(base+'/api/auth/me',{headers:{cookie:allFour,'x-portal':'admin'}})).json()).user.email,staffEmail);
+      assert.equal((await (await fetch(base+'/api/auth/me',{headers:{cookie:allFour,'x-portal':'owner'}})).json()).user.email,OWNER);
+
+      // Logging out of LMS Student keeps the other three sessions active.
+      const lmsCsrf=adminLearn.cookie.split('; ').find(c=>c.startsWith('jr_csrf_learn_main=')).split('=')[1];
+      const logoutRes=await fetch(base+'/api/auth/logout',{method:'POST',headers:{origin:base,cookie:allFour,'x-portal':'learn','x-csrf-token':lmsCsrf}});
+      assert.equal(logoutRes.status,200);
+      await request('student:',{cookie:allFour},null,401);
+      assert.equal((await (await fetch(base+'/api/auth/me',{headers:{cookie:allFour}})).json()).user.email,learnerEmail);
+      assert.equal((await (await fetch(base+'/api/auth/me',{headers:{cookie:allFour,'x-portal':'admin'}})).json()).user.email,staffEmail);
+      assert.equal((await (await fetch(base+'/api/auth/me',{headers:{cookie:allFour,'x-portal':'owner'}})).json()).user.email,OWNER);
+    }finally{
+      process.env.BASE_URL=prevBase;
+    }
   });
 });

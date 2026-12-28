@@ -425,13 +425,12 @@ export function parseCookies(req) {
 }
 
 function isHttpsRequest(req) {
+  const host = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').trim();
+  const forwardedProto = String(req?.headers?.['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  if (forwardedProto === 'https' || Boolean(req?.socket?.encrypted)) return true;
+  if (/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)) return false;
   const baseUrl = (process.env.BASE_URL || '').trim().toLowerCase();
-  return (
-    req.headers?.['x-forwarded-proto'] === 'https' ||
-    Boolean(req.socket?.encrypted) ||
-    baseUrl.startsWith('https://') ||
-    process.env.NODE_ENV === 'production'
-  );
+  return baseUrl.startsWith('https://') || process.env.NODE_ENV === 'production';
 }
 
 export function setAuthCookies(req, res, { sessionToken, csrfToken, portal }) {
