@@ -31,7 +31,18 @@ async function uploadParts(plan,file,progress,signal){
     throw error;
   }
 }
+async function brochure(base,id){
+  const res=await fetch(base+'/brochure?'+new URLSearchParams({id}),{
+    credentials:'same-origin',cache:'no-store',headers:apiHeaders
+  });
+  if(!res.ok||!res.headers.get('content-type')?.startsWith('application/pdf')){
+    throw Error('Brochure unavailable. Refresh your courses and try again.');
+  }
+  return res.blob();
+}
 export const client={
+  brochure:id=>brochure(root,id),
+  programModules:(id,signal)=>request('/program-modules',{id},null,signal),
   portal:location.origin+(campus==='main'?'':'/c/'+campus)+'/learn',
   answers:(id,signal)=>request('/answers',{id},null,signal),
   load:async signal=>{
@@ -41,6 +52,8 @@ export const client={
   },
   weeks:(batch,signal)=>request('/weeks',{batch},null,signal),
   curriculum:(batch,signal)=>request('/curriculum',{batch},null,signal),
+  transcript:(id,signal)=>request('/transcript',{id},null,signal),
+  setTranscript:(id,text)=>request('/transcript',{},{id,text}),
   invite:(member,requestId)=>request('/invite',{},{member,requestId}),
   list:(params,signal)=>request('/list',params,null,signal),
   details:(id,signal)=>request('/member',{id},null,signal),
@@ -59,7 +72,7 @@ export const client={
         req.open('PUT',prepared.url);
         req.setRequestHeader('If-None-Match','*');
       }else{
-        req.open('POST',root+'/upload?'+new URLSearchParams({name:x.name,filename,batch:x.batch,published:x.published,
+        req.open('POST',root+'/upload?'+new URLSearchParams({name:x.name,filename,batch:x.batch,program:x.program||'',published:x.published,
           week:x.week||'',body:x.body||'',seconds:x.seconds||0}));
         Object.entries(headers()).forEach(([k,v])=>req.setRequestHeader(k,v));
       }
@@ -78,6 +91,11 @@ export const client={
 
 const learn='/api/student/lms';
 export const learning={
+  brochure:id=>brochure(learn,id),
+  async openJob(){
+    const {destination}=await request('/open-job',{},{},undefined,learn);
+    window.location.assign(destination);
+  },
   login:'/api/auth/google/start?'+new URLSearchParams({campus,portal:'learn'}),
   async load(signal){
     const data=await request('',{},null,signal,learn);

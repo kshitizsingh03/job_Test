@@ -1,0 +1,27 @@
+.stu-login{background:radial-gradient(ellipse at 50% 22%,#ffdfc6,transparent 54%),linear-gradient(150deg,#fff9f3,#fff 52%,#fff5ed)}
+.stu-login::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(#bc703c32 .9px,transparent 1px) center/21px 21px;mask-image:radial-gradient(ellipse,#000 10%,transparent 74%)}
+.stu-login section{box-shadow:0 22px 64px -18px #883e241e,0 3px 5px #ac6c4612;padding:clamp(24px,5vw,38px)}
+.stu-login section h1{font-family:JRInter,system-ui,sans-serif;font-size:clamp(25px,4.3vw,31px)}
+.stu-login .login-links{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:15px;font-size:12px;color:#655c58;margin-top:20px}
+.stu-login .login-links a{color:inherit}
+.stu-login .login-links a:hover,.stu .choose-out:hover{color:var(--rust)}
+.stu .stu-orbit{flex:none;isolation:isolate}
+.stu .stu-orbit>i{animation:student-orbit 8s linear infinite}
+.stu .stu-orbit>i+i{animation-direction:reverse;animation-duration:11s}
+.stu .stu-orbit>i::before{top:9%;left:15%;box-shadow:0 0 11px #f67437}
+.stu .stu-orbit::after{content:"";position:absolute;z-index:-1;inset:17px -26px;border-radius:50%;background:#ff914b27;animation:student-ripple 2.5s ease-out infinite}
+.stu .choose-product{width:min(480px,100%)}
+.stu .product-grid{margin:24px 0 18px;display:grid;gap:12px}
+.stu .product-grid button{border:1px solid #eae6e4;background:white;padding:16px;border-radius:17px;gap:15px;animation:student-enter .5s .08s backwards}
+.stu .product-grid button+button{animation-delay:.19s}
+.stu .product-grid button:hover{border-color:#ffb18a;transform:translateY(-2px);box-shadow:0 4px 16px #cc662216}
+.stu .product-grid svg:first-child{width:44px;height:44px;padding:11px;border-radius:14px;background:#ffeddf;color:#c4531b}
+.stu .product-grid button+button svg:first-child{background:#f1efff;color:#6350b5}
+.stu .product-grid span{color:#666570;font-size:13px}
+.stu .product-grid b{color:var(--ink);display:block;font-size:17px}
+.stu .product-grid svg:last-child{margin-left:auto}
+.stu .choose-out{font-size:13px;color:#6d655c}
+@keyframes student-enter{from{opacity:0;transform:translateY(13px) scale(.97)}}
+@keyframes student-orbit{to{rotate:360deg}}
+@keyframes student-ripple{0%{opacity:0;transform:scale(.65)}24%{opacity:1}100%{opacity:0;transform:scale(1.7)}}
+@media(prefers-reduced-motion:reduce){.stu-login::before{animation:none}.stu .stu-orbit::after{display:none}}

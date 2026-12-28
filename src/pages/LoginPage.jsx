@@ -5,6 +5,9 @@ import { useSteps } from '../useSteps.js';
 import { SmokeLogin } from '@/components/ui/smoke-login';
 import { useApp } from '../context/AppContext.jsx';
 
+const StudentLogin=React.lazy(()=>import('../lms/Entry.jsx'));
+const studentSignIn='/api/auth/google/start?portal=hub&campus='+encodeURIComponent(campus);
+
 export default function LoginPage() {
   const {
     loginWithPassword,
@@ -29,9 +32,17 @@ export default function LoginPage() {
     if (!googleClientId) {
       throw new Error('Google Sign-In is not configured yet (GOOGLE_CLIENT_ID missing on server).');
     }
-    window.location.assign('/api/auth/google/start?portal=student&campus='+campus);
+    window.location.assign(studentSignIn);
   };
 
+  if(!params.has('password')&&!params.has('signup')){
+    return <React.Suspense fallback={<p role="status">Opening student sign-in…</p>}>
+      <StudentLogin api={{login:studentSignIn}} error="login">
+        {campus==='main'&&<Link to="/login?password=1">Sign in with password</Link>}
+        <Link reloadDocument to="/admin/login">Admin login</Link>
+      </StudentLogin>
+    </React.Suspense>;
+  }
   return (
     <SmokeLogin
       jobReadyFace

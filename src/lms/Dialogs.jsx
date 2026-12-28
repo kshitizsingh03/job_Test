@@ -1,3 +1,6 @@
+import {ProgramFields,programFields} from './ProgramInfo';
+import {PdfInput,asBrochure} from './Brochure';
+import TranscriptField from './TranscriptField';
 import React,{useEffect,useRef,useState} from 'react';
 import {Upload,X,ArrowUp,FileCheck2,ArrowRight,Search,Printer,PlayCircle,ClipboardList,Award,ChevronRight} from 'lucide-react';
 import {AIOrbAvatar} from '../components/ui/ai-orb-avatar';
@@ -40,6 +43,7 @@ function Edit({ctx,busy,lock}){
   const [program,pick]=useState(m.program||''),[batch,setBatch]=useState(m.batch||'');
   const [art,choose]=useState(d.programs.length%6),[error,fail]=useState('');
   const [title,name]=useState(row?.name||'');
+  const [pdf,pickPdf]=useState();
   const [cover,setCover]=useState(),[processing,work]=useState(false);
   async function pickCover(file){
     if(!file)return;
@@ -58,6 +62,10 @@ function Edit({ctx,busy,lock}){
     lock(true);
     try{
       if(type==='service'){await contact(m.name,fields.body);notify('Enquiry sent');close();return}
+      if(type==='program'||kind==='program'){
+        x.info=programFields(fields);
+        if(pdf)x.brochure=await asBrochure(pdf,row?.brochure?.revision,fields.publishPdf==='on');
+      }
       const r=await client.save(x);
       let mail='';
       if(type==='member'&&fields.invite){
@@ -88,10 +96,12 @@ function Edit({ctx,busy,lock}){
         <SelectBatch d={d} program={program} batch={batch} onProgram={pick} onBatch={setBatch} required/>
         {program&&!d.batches.some(b=>b.program===program)&&<button className="link" type="button" onClick={()=>ctx.open('batch',{program})}>Create the first batch <ArrowRight/></button>}
       </div>}
+      {needsBatch&&batch&&<div className="lm-destination">Selected batch · <b>{batchName(d,batch)}</b></div>}
       {batch&&type==='assignment'&&<WeekField key={batch} client={client} batch={batch} week={m.week}/>}
       {type==='rename'&&['video','assignment'].includes(kind)&&<>
         <WeekField client={client} batch={row.batch} week={row.week_id}/>
         <label>{kind==='video'?'Session overview':'Instructions'}<textarea name="body" rows={3} required={kind==='assignment'} defaultValue={row.body} maxLength={kind==='video'?600:3000}/></label>
+        {kind==='video'&&<TranscriptField client={client} item={row.id}/>}
       </>}
       {type==='batch'&&<p>{programName(d,program)}</p>}
       {type==='service'?<p>Ask about {m.name} access for your workspace.</p>:type==='publish'?
@@ -100,6 +110,12 @@ function Edit({ctx,busy,lock}){
       {type==='batch'&&<label>Linked module name (optional)<input name="moduleName" placeholder="Defaults to batch name" maxLength={80}/></label>}
       {(type==='program'||kind==='program')&&<>
         <label>Program description<textarea defaultValue={row?.description} rows={4} maxLength={2000} name="description"/></label>
+        <ProgramFields info={row?.info}/>
+        <PdfInput key={pdf?.name||'empty'} file={pdf} existing={row?.brochure} onFile={pickPdf}/>
+        {pdf?<><label className="row"><input name="publishPdf" type="checkbox"/>Publish this PDF to all enrolled batches</label>
+          <small>Leave unchecked to save a draft. This replaces the current brochure.</small>
+          <button type="button" className="link" onClick={()=>pickPdf()}>Clear selection</button></>:
+          row?.brochure&&<small>{row.brochure.filename} · {row.brochure.published?'Published':'Draft'}</small>}
         <label className="lm-drop">
           {(cover===undefined?row?.cover:cover)&&<img className="lm-cover" alt="Program cover" src={cover||row.cover}/>}
           <Upload size={18}/>{processing?'Preparing image…':'Upload program cover'}<small>JPG, PNG or WebP · Up to 8 MB</small>
@@ -172,11 +188,6 @@ function Detail({ctx,lock,busy}){
       <button className="btn" disabled={busy} onClick={()=>change({op:'access',suspended:!row.suspended})}>{row.suspended?'Restore access':'Pause access'}</button>
     </div>
     {!row.suspended&&<Invite ctx={ctx} row={row} lock={lock} busy={busy} onSent={()=>update(n=>n+1)}/>}
-    {value.mentoring?.map(q=><form key={q.id} className="lm-stack" onSubmit={e=>{e.preventDefault();change({op:'replyMentor',message:q.id,reply:e.currentTarget.elements.reply.value})}}>
-      <strong>Mentorship request</strong><p>{q.body}</p>
-      <textarea name="reply" required maxLength={1600} defaultValue={q.instructor_reply||''} placeholder="Private reply to learner"/>
-      <button className="btn" disabled={busy}>Save reply</button>
-    </form>)}
     <div className="between"><b>{row.done} of {row.required} complete</b><Meter n={percent(row)}/></div>
     <p>Tick a lesson after verifying completion or an assignment after approving the work. Each change is saved immediately.</p>
     {!items.length&&<Empty>No published tasks in this batch yet.</Empty>}

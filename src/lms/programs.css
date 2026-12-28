@@ -1,0 +1,30 @@
+.jr .lm-profile-fields{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.jr .lm-overview-copy{display:grid;gap:15px;overflow-wrap:anywhere}
+.jr .lm-program-tags{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.jr .lm-program-tags:empty,.jr .lm-overview-copy:has(>.lm-program-tags:only-child:empty){display:none}
+.jr .lm-program-tags span{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:#56515c;background:#f6f6f8;border:1px solid #ebebef;border-radius:9px;padding:6px 9px}
+.jr .lm-program-tags svg,.jr .lm-overview-copy section svg,.jr .lm-pdf-card>svg,.jr .lm-course-intro .row>svg{color:var(--warm);flex:none}
+.jr .lm-overview-copy h3{font-size:14px;font-weight:650;margin:0 0 7px}
+.jr .lm-overview-copy p,.jr .lm-overview-copy section>div{line-height:1.65;white-space:pre-line;color:var(--muted);font-size:14px}
+.jr .lm-overview-copy section>div{display:flex;gap:9px;align-items:baseline;margin:4px 0}
+.jr .lm-overview-copy section svg{transform:translateY(3px)}
+.jr .lm-details.lm-program-info{align-items:start;border-radius:17px}
+.jr .lm-program-info .lm-art{height:auto;aspect-ratio:16/9}
+.jr .lm-program-info .lm-program-cover{display:grid;gap:13px;min-width:0}
+.jr .lm-handout{padding:clamp(17px,3vw,32px);display:grid;grid-template-columns:1.25fr 1fr;gap:28px;align-items:start}
+.jr .lm-handout fieldset{border:0;padding:0;margin:0;min-width:0}
+.jr .lm-handout .lm-drop{position:relative;overflow:hidden;min-height:175px;padding:18px;border:1px dashed #dfb496;border-radius:15px;background:linear-gradient(145deg,#fffdfa,#fff6ee);display:flex;align-items:center;justify-content:center;flex-direction:column;color:var(--warm);gap:10px;cursor:pointer}
+.jr .lm-handout .lm-drop:hover{border-color:var(--accent)}
+.jr .lm .lm-handout .lm-drop input{position:absolute;inset:0;opacity:0;width:100%;height:100%}
+.jr .lm-handout .lm-drop:focus-within{outline:2px solid var(--accent)}
+.jr .lm-handout>:is(div,fieldset),.jr .lm-pdf-card>div{min-width:0;overflow-wrap:anywhere}
+.jr .lm-pdf-card{display:flex;align-items:center;gap:13px;padding:15px;border-radius:14px;border:1px solid var(--line)}
+.jr .lm-pdf-card small{display:block;margin-top:5px}
+.jr .lm-pdf-card .lm-tag{margin-left:auto}
+.jr .lm-handout-help{padding-top:20px;margin-top:6px;border-top:1px solid var(--line);display:grid;gap:7px;justify-items:start}
+.jr .lm-course-intro{padding:17px 20px;display:grid;gap:12px}
+.jr .lm-course-intro summary{cursor:pointer;display:flex;gap:8px;align-items:center;justify-content:space-between;color:var(--muted);font-size:13px}
+.jr .lm-course-intro .lm-overview-copy{padding-top:16px}
+.jr .lm-course-intro svg{flex:none}
+.jr .lm-destination{padding:12px 14px;background:#fff6ed;font-size:13px;color:#803e17;border-radius:12px;overflow-wrap:anywhere}
+@media(max-width:850px){.jr .lm-handout,.jr .lm-profile-fields{grid-template-columns:1fr}.jr .lm-pdf-card{flex-wrap:wrap}.jr .lm-handout{gap:18px}}

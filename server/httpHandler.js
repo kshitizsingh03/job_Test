@@ -1,3 +1,4 @@
+import {learningSeat,jobStudentAccess,switchStudent} from './services/studentAccess.js';
 import {randomBytes} from 'node:crypto';
 import {requestPortal,oauthKey} from './lib/portal.js';
 import {parseCookies} from './lib/auth.js';
@@ -471,11 +472,15 @@ export async function handleApiRequest(req, res, deps = {}) {
 }
 
 async function googleSession(googleUser,portal){
+  const shared=portal==='hub';
+  if(shared)portal=await learningSeat(googleUser.email)?'learn':'student';
   if(portal==='learn'){
     const {checkEnrolment}=await import('./services/lmsService.js');
     await checkEnrolment(googleUser.email);
     const user={email:googleUser.email,name:googleUser.name,role:'student'};
-    return {user,session:await createSession(null,false,user.email,'learn')};
+    const choose=shared&&Boolean(await jobStudentAccess(user.email,googleUser.sub));
+    const session=await createSession(null,false,user.email,'learn',googleUser.sub);
+    return {user,session,choose};
   }
   if(portal==='student')await assertWorkspaceProductAccess('Job Ready');
   const owner=campus()==='main'&&googleUser.email===OWNER&&portal!=='student';
@@ -492,10 +497,15 @@ async function dispatch(req,res,deps,url,parsedUrl){
   const isPost=req.method==='POST';
   const done=data=>{sendJson(res,200,{ok:true,...data});return true};
   if(url==='/api/student/lms'||url.startsWith('/api/student/lms/')){
-    const {user,verifiedEmail}=await requireRole(req,['student']);
+    const session=await requireRole(req,['student']);
+    const {user,verifiedEmail}=session;
     check(verifiedEmail && verifiedEmail===user.email,'Sign in with your enrolled Google account.',401);
+    if(url==='/api/student/lms/open-job'&&isPost){
+      await switchStudent(req,res,session);
+      return done({destination:prefix()+'/'});
+    }
     const {handleLearning}=await import('./services/lmsService.js');
-    return handleLearning({req,res,url,parsedUrl,user,done,readJsonBody,deps});
+    return handleLearning({req,res,url,parsedUrl,user,googleSub:session.googleSub,done,readJsonBody,deps});
   }
   if(url==='/api/admin/lms'||url.startsWith('/api/admin/lms/')){
     const {user}=await requireRole(req,['admin','super_admin']);
@@ -617,12 +627,12 @@ async function dispatch(req,res,deps,url,parsedUrl){
     try {
       checkAuthRateLimit(req, 'google-auth');
       const body = await readJsonBody(req);
-      const portal = ['admin','owner','learn'].includes(body.portal)?body.portal:'student';
+      const portal = ['admin','owner','learn','hub'].includes(body.portal)?body.portal:'student';
       const googleUser = await verifyGoogleIdToken(body.idToken, deps.verifyGoogleToken);
-      const {user,session}=await googleSession(googleUser,portal);
+      const {user,session,choose}=await googleSession(googleUser,portal);
       setAuthCookies(req, res, session);
       sendJson(res, 200, {
-        ok: true,
+        ok: true, portal:session.portal, choose:Boolean(choose),
         user: serializeUserForClient(user),
         csrfToken: session.csrfToken,
       });
@@ -636,7 +646,7 @@ async function dispatch(req,res,deps,url,parsedUrl){
     try {
       checkAuthRateLimit(req, 'google-oauth-start');
       const target = parsedUrl.searchParams.get('portal');
-      const portal = ['admin','owner','learn'].includes(target) ? target : 'student';
+      const portal = ['admin','owner','learn','hub'].includes(target) ? target : 'student';
       const redirectUri = `${getPublicBaseUrl(req)}/api/auth/google/callback`;
       const stateNonce = randomBytes(32).toString('hex');
       res.setHeader('Set-Cookie','jr_oauth_'+stateNonce+'='+campus()+'.'+portal+'.'+stateNonce+'; Path=/api/auth/google; HttpOnly; SameSite=Lax; Max-Age=600'+(redirectUri.startsWith('https:')?'; Secure':''));
@@ -653,7 +663,7 @@ async function dispatch(req,res,deps,url,parsedUrl){
     try {
       const stateRaw = parsedUrl.searchParams.get('state') || '{}';
       const stateObj = JSON.parse(stateRaw);
-      portal = ['admin','owner','learn'].includes(stateObj.portal) ? stateObj.portal : 'student';
+      portal = ['admin','owner','learn','hub'].includes(stateObj.portal) ? stateObj.portal : 'student';
     } catch {
       portal = 'student';
     }
@@ -672,10 +682,10 @@ async function dispatch(req,res,deps,url,parsedUrl){
       if (!code) throw new ApiError(400, 'Missing authorization code from Google.');
       const redirectUri = `${getPublicBaseUrl(req)}/api/auth/google/callback`;
       const googleUser = await (deps.exchangeGoogleCode||exchangeGoogleCode)({ code, redirectUri });
-      const {session}=await googleSession(googleUser,portal);
+      const {session,choose}=await googleSession(googleUser,portal);
       setAuthCookies(req,res,session);
       res.setHeader('Set-Cookie',[...res.getHeader('Set-Cookie'),'jr_oauth_'+nonce+'=; Path=/api/auth/google; HttpOnly; SameSite=Lax; Max-Age=0'+(redirectUri.startsWith('https:')?'; Secure':'')]);
-      sendRedirect(res,prefix()+(session.portal==='owner'?'/saas':portal==='admin'?'/enter':portal==='learn'?'/learn':'/'));
+      sendRedirect(res,prefix()+(session.portal==='owner'?'/saas':portal==='admin'?'/enter':session.portal==='learn'?(choose?'/learn?choose=1':'/learn'):'/'));
     } catch (err) {
       const msg = err instanceof ApiError?err.message:'Google sign-in failed. Please try again.';
       sendRedirect(res, `${loginPath}?error=${encodeURIComponent(msg)}`);

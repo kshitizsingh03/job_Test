@@ -1,9 +1,10 @@
 import React,{useState,useEffect} from 'react';
 import {Play,FileText,Check,ChevronDown,ArrowRight,Award} from 'lucide-react';
+import {CourseInfo} from './ProgramInfo';
 import Material from './Material';
 import {duration,label} from './common';
 
-export default function Classroom({course,api,start,onChange}){
+export default function Classroom({course,api,start,onChange,onNotebook,revision}){
   const [data,set]=useState(),[active,pick]=useState(''),[error,fail]=useState(''),[busy,save]=useState(false);
   const [completed,mark]=useState([]);
   useEffect(()=>{
@@ -12,11 +13,11 @@ export default function Classroom({course,api,start,onChange}){
       if(ctl.signal.aborted)return;
       const items=d.weeks.flatMap(w=>w.items);
       mark(items.filter(i=>i.logged).map(i=>i.id));
-      pick((items.find(i=>i.id===start)||items.find(i=>!i.logged)||items[0])?.id);
+      pick(prev=>(items.find(i=>i.id===prev)||items.find(i=>i.id===start)||items.find(i=>!i.logged)||items[0])?.id);
       set(d);
-    }).catch(e=>{if(!ctl.signal.aborted)fail(e.message)});
+    }).catch(e=>{if(!ctl.signal.aborted){set(null);fail(e.message)}});
     return ()=>ctl.abort();
-  },[api,course.id]);
+  },[api,course.id,revision,start]);
   if(!data)return <p role="status">{error||'Loading curriculum…'}</p>;
   const items=data.weeks.flatMap(w=>w.items);
   const index=items.findIndex(i=>i.id===active),item=items[index];
@@ -24,11 +25,18 @@ export default function Classroom({course,api,start,onChange}){
   async function finish(){
     if(api.readOnly||busy||completed.includes(item.id))return;
     save(true);fail('');
-    try{await api.complete(course.id,item.id);onChange();mark(prev=>[...new Set([...prev,item.id])])}
+    try{
+      await api.complete(course.id,item.id);
+      onChange();mark(prev=>[...new Set([...prev,item.id])]);
+      if(item.kind==='video')api.study(course.id,'summarise',{item:item.id}).catch(()=>{
+        fail('Lesson completed. Open Your Notebook to retry AI notes.');
+      });
+    }
     catch(e){fail(e.message)}finally{save(false)}
   }
   return <div className="lm-class">
     <div className="lm-stack">
+      <CourseInfo course={course} api={api}/>
       {data.outline&&<details className="panel lm-outline"><summary>Curriculum</summary><div className="lm-text">{data.outline}</div></details>}
       {item?<section className="panel lm-player">
         <Material key={item.id} item={item} api={api} finish={finish}/>
@@ -45,7 +53,9 @@ export default function Classroom({course,api,start,onChange}){
           {error&&<p role="alert" className="lm-error">{error}</p>}
           <div className="between lm-wrap">
             {api.readOnly?<small>Student preview · Progress is disabled</small>:completed.includes(active)?<span className="row lm-tag complete"><Check size={14}/>Completed</span>:
+              item.kind==='video'?<small>{busy?'Saving progress…':'Finish this video to unlock your weekly notebook.'}</small>:
               item.kind!=='assignment'?<button className="btn" disabled={busy} onClick={finish}><Check/>Mark complete</button>:<small>Your instructor verifies this assignment.</small>}
+            {!api.readOnly&&item.kind==='video'&&completed.includes(active)&&<button className="btn" onClick={()=>onNotebook(item.week_id)}>Open weekly notebook</button>}
             {items[index+1]&&<button className="btn primary" onClick={()=>pick(items[index+1].id)}>Next lesson <ArrowRight/></button>}
           </div>
         </div>

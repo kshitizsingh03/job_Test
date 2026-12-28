@@ -1,3 +1,5 @@
+import {downloadBrochure} from './lmsPrograms.js';
+import {jobStudentAccess} from './studentAccess.js';
 import {query,queryAll,queryOne,inTransaction} from '../db.js';
 import {check,client as workspace} from './platform.js';
 import {assertWorkspaceProductAccess} from './adminService.js';
@@ -86,10 +88,14 @@ export async function checkEnrolment(email){
   await assertWorkspaceProductAccess('LMS');
   check(await queryOne('SELECT 1'+myCourses+' LIMIT 1',[email]),'No active enrolment for this email. Contact your instructor.',403);
 }
-export async function studentPortal({req,res,url,parsedUrl,user,done,readJsonBody,deps},stream){
+export async function studentPortal({req,res,url,parsedUrl,user,googleSub,done,readJsonBody,deps},stream){
   res.setHeader('Cache-Control','private, no-store');
   await assertWorkspaceProductAccess('LMS');
   const params=parsedUrl.searchParams,path=url.slice('/api/student/lms'.length);
+  if(path==='/brochure'&&req.method==='GET'){
+    check(user.email,'Sign in with your enrolled Google account.',401);
+    return downloadBrochure(res,params.get('id'),user.email);
+  }
   if(path==='/media'&&['GET','HEAD'].includes(req.method)){
     return stream(req,res,params.get('id'),deps.lmsBucket,user.email);
   }
@@ -105,12 +111,15 @@ export async function studentPortal({req,res,url,parsedUrl,user,done,readJsonBod
   }
   if(!path&&req.method==='GET'){
     const courses=await queryAll(`SELECT m.id,m.name AS learner,m.batch,m.fee,m.issued,m.certificate,
-      m.enrolled::text,m.study_goal,b.name AS intake,b.start_date::text AS start,b.tutor,p.name,p.art,p.cover_version AS cover,
+      m.enrolled::text,m.study_goal,b.name AS intake,b.start_date::text AS start,b.tutor,p.name,p.art,p.cover_version AS cover,p.description,p.info,
+      (SELECT json_build_object('filename',f.filename,'bytes',octet_length(f.pdf))
+        FROM lms_brochure f WHERE f.program=p.id AND f.published) AS brochure,
       coalesce((SELECT sum(amount) FROM lms_receipt WHERE member=m.id),0)::int AS paid,
       (SELECT count(*)::int FROM lms_item WHERE batch=b.id AND published AND kind<>'post') AS required,
       (SELECT count(*)::int FROM lms_credit c JOIN lms_item i ON i.id=c.item
         WHERE c.member=m.id AND i.published AND i.kind<>'post') AS done,
-      (SELECT count(*)::int FROM lms_note WHERE member=m.id) AS notes,
+      (SELECT count(DISTINCT i.week_id)::int FROM lms_item i JOIN lms_credit c ON c.item=i.id
+        WHERE c.member=m.id AND i.published AND i.kind='video' AND i.batch=m.batch) AS notes,
       (SELECT count(*)::int FROM lms_module WHERE batch=b.id) AS modules
       ${myCourses} ORDER BY m.created DESC`,[user.email]);
     const activity=await queryAll(`SELECT m.id AS member,i.id,i.name,i.kind,i.due::text,i.created,
@@ -123,7 +132,8 @@ export async function studentPortal({req,res,url,parsedUrl,user,done,readJsonBod
       AND i.kind IN ('assignment','post') ORDER BY i.created DESC LIMIT 200`,[user.email]);
     const {name,logo}=await workspace();
     const institute=/^job\s*ready(?:\s+lms)?$/i.test(name)?'Student portal':name;
-    return done({institute,logo,courses,activity,user:{name:courses[0]?.learner||'Learner',email:user.email}});
+    const jobTier=courses.length?(await jobStudentAccess(user.email,googleSub))?.tier||null:null;
+    return done({institute,logo,courses,activity,jobReady:!!jobTier,jobTier,user:{name:courses[0]?.learner||'Learner',email:user.email}});
   }
   if(path==='/course'&&req.method==='GET'){
     const m=found(await queryOne('SELECT m.id,m.batch'+myCourses+' AND m.id=$2',[user.email,id(params.get('id'))]));

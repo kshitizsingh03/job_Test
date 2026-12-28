@@ -1,3 +1,5 @@
+import {brochureMeta,programInfo,changeBrochure,downloadBrochure} from './lmsPrograms.js';
+import {getTranscript,setTranscript} from './lmsNotebook.js';
 import {query,queryAll,queryOne,newId,inTransaction,campus} from '../db.js';
 import {ApiError,callLlm} from '../lib/llm.js';
 import {check} from './platform.js';
@@ -40,7 +42,8 @@ const counts=`WITH content AS (
   LEFT JOIN content t ON t.batch=m.batch LEFT JOIN credits c ON c.member=m.id WHERE m.batch IN (${activeBatches})
 )`;
 export async function overview(user,billing){
-  const programs=await queryAll(`SELECT id,name,description,art,cover_version AS cover FROM lms_program WHERE deleted_at IS NULL ORDER BY created DESC`);
+  const programs=await queryAll(`SELECT p.id,p.name,p.description,p.info,p.art,p.cover_version AS cover,
+    ${brochureMeta} AS brochure FROM lms_program p WHERE p.deleted_at IS NULL ORDER BY p.created DESC`);
   const mail=await getAdminProfile(user);
   const fees=await queryOne(`SELECT coalesce(sum(m.fee),0) AS expected,coalesce(sum(r.paid),0) AS collected
     FROM lms_member m LEFT JOIN (SELECT member,sum(amount) AS paid FROM lms_receipt GROUP BY member) r ON m.id=r.member
@@ -86,7 +89,6 @@ export async function list({kind,batch,program,q,status,offset}){
     else if(status)where.push('a.status='+param(status));
   }else if(status)where.push('a.published='+param(status==='published'));
   const fields=members?`a.id,a.name,a.batch,a.email,a.suspended,
-    EXISTS(SELECT 1 FROM lms_discussion d WHERE d.member=a.id AND d.kind='mentor' AND d.instructor_reply IS NULL) AS needs_reply,
     a.enrolled::text,a.last_seen,a.done,a.required,a.status,a.certificate,a.issued,a.fee,coalesce((SELECT sum(amount) FROM lms_receipt WHERE member=a.id),0)::int AS paid,(SELECT max(sent) FROM lms_mail WHERE member=a.id) AS invited`:
     'a.id,a.name,a.batch,a.kind,a.body,a.due::text,a.published,a.created,a.bytes,a.filename,a.seconds,a.week_id,(SELECT count(*)::int FROM lms_submission s WHERE s.item=a.id) AS submissions';
   const order=members?'a.enrolled DESC,a.created DESC':'a.created DESC';
@@ -104,18 +106,30 @@ export async function details(member){
     LEFT JOIN lms_submission s ON s.item=i.id AND s.member=$2
     LEFT JOIN lms_credit c ON c.item=i.id AND c.member=$2
     WHERE i.batch=$1 AND i.published AND i.kind<>'post' ORDER BY i.created`,[row.batch,member]);
-  const mentoring=await queryAll("SELECT id,body,instructor_reply FROM lms_discussion WHERE member=$1 AND kind='mentor' ORDER BY created DESC LIMIT 100",[member]);
-  return {mentoring,receipts,row:{...row,paid:receipts.reduce((sum,r)=>sum+r.amount,0),required:items.length,done:items.filter(i=>i.logged).length},items};
+  return {receipts,row:{...row,paid:receipts.reduce((sum,r)=>sum+r.amount,0),required:items.length,done:items.filter(i=>i.logged).length},items};
 }
 
+// An optional program context comes from the admin picker. The batch remains authoritative.
+async function verifyDestination(batch,program){
+  if(program)found(await queryOne(
+    'SELECT id FROM lms_batch WHERE id=$1 AND program=$2 AND id IN ('+activeBatches+')',
+    [id(batch),id(program)]));
+}
 export async function save(x,actor){
   const key=newId();
   try{
     return await inTransaction(async()=>{
+      if(x.program&&x.batch&&['assignment','post','member','text','link','youtube','reuse','week','module','outline','clone'].includes(x.op)){
+        await verifyDestination(x.batch,x.program);
+      }
       switch(x.op){
         case 'program':
           check(Number.isInteger(x.art)&&x.art>=0&&x.art<6,'Choose a cover.');
-          await query('INSERT INTO lms_program(id,name,art,cover,description) VALUES($1,$2,$3,$4,$5)',[key,str(x.name,65),x.art,image(x.cover),optional(x.description,2000)]);break;
+          await query('INSERT INTO lms_program(id,name,art,cover,description,info) VALUES($1,$2,$3,$4,$5,$6)',
+            [key,str(x.name,65),x.art,image(x.cover),optional(x.description,2000),programInfo(x.info)||'{}']);
+          if(x.brochure)await changeBrochure(key,x.brochure);
+          break;
+        case 'brochure':return changeBrochure(x.id,x);
         case 'deleteProgram':return deleteProgram(id(x.id),str(x.name,65));
         case 'module':case 'outline':case 'move':case 'clone':case 'reuse':
         case 'text':case 'youtube':case 'link':return editModule(x);
@@ -133,9 +147,6 @@ export async function save(x,actor){
           await query('INSERT INTO lms_batch(id,program,name,start_date,tutor,fee) VALUES($1,$2,$3,$4,$5,$6)',
             [key,id(x.program),str(x.name,55),date(x.start),x.tutor?str(x.tutor,60):'',money(x.fee??0)]);
           await query('INSERT INTO lms_module(id,batch,name) VALUES($1,$1,$2)',[key,str(x.moduleName||x.name,80)]);break;
-        case 'replyMentor':
-          return found(await queryOne("UPDATE lms_discussion SET instructor_reply=$3 WHERE member=$1 AND id=$2 AND kind='mentor' RETURNING id",
-            [id(x.member),id(x.message),str(x.reply,1600)]));
         case 'access':{
           check(typeof x.suspended==='boolean','Choose the new access status.');
           const row=found(await queryOne(`UPDATE lms_member SET suspended=$2 WHERE id=$1 AND batch IN (${activeBatches}) RETURNING email`,
@@ -156,7 +167,13 @@ export async function save(x,actor){
           await query('INSERT INTO lms_item(id,batch,kind,name,body,due,week_id,published) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
             [key,id(x.batch),x.op,str(x.name),str(x.body,3000),x.op==='assignment'?date(x.due):null,x.op==='assignment'?await weekId(x.batch,x.week):null,x.published!==false]);break;
         case 'rename':
-          if(x.type==='program')found(await queryOne('UPDATE lms_program SET name=$1,description=coalesce($5,description),cover=CASE WHEN $3 THEN $4 ELSE cover END WHERE id=$2 RETURNING id',[str(x.name,65),id(x.id),x.cover!==undefined,image(x.cover),x.description===undefined?null:optional(x.description,2000)]));
+          if(x.type==='program'){
+            found(await queryOne(`UPDATE lms_program SET name=$1,description=coalesce($5,description),
+              info=coalesce($6::jsonb,info),cover=CASE WHEN $3 THEN $4 ELSE cover END
+              WHERE id=$2 AND deleted_at IS NULL RETURNING id`,
+              [str(x.name,65),id(x.id),x.cover!==undefined,image(x.cover),x.description===undefined?null:optional(x.description,2000),programInfo(x.info)]));
+            if(x.brochure)await changeBrochure(x.id,x.brochure);
+          }
           else if(x.type==='week')found(await queryOne('UPDATE lms_week SET name=$1,description=$3 WHERE id=$2 RETURNING id',[str(x.name,80),id(x.id),optional(x.description,250)]));
           else if(x.type==='batch')found(await queryOne('UPDATE lms_batch SET name=$1,tutor=$2,start_date=$3,fee=coalesce($5,fee) WHERE id=$4 RETURNING id',[str(x.name,55),x.tutor?str(x.tutor,60):'',date(x.start),id(x.id),x.fee==null?null:money(x.fee)]));
           else if(['video','assignment'].includes(x.type)&&x.week){
@@ -164,6 +181,7 @@ export async function save(x,actor){
             const body=x.type==='video'?(x.body?str(x.body,600):''):str(x.body,3000);
             await query('UPDATE lms_item SET name=$1,week_id=$2,body=$3 WHERE id=$4',
               [str(x.name),await weekId(item.batch,x.week),body,x.id]);
+            if(x.type==='video'&&x.transcript!==undefined)await setTranscript(x.id,x.transcript,x.revision);
           }
           else found(await queryOne('UPDATE lms_item SET name=$1 WHERE id=$2 RETURNING id',[str(x.name),id(x.id)]));
           break;
@@ -205,6 +223,7 @@ export async function upload(req,params){
   check(format(mime),'Choose a supported file.');
   check(bytes>0&&bytes<=1073741824,'Video must be between 1 byte and 1 GB.',413);
   const name=str(params.get('name')),batch=id(params.get('batch'));
+  await verifyDestination(batch,params.get('program'));
   const fields=await videoFields(Object.fromEntries(params));
   const key=newId(),file=location(key);
   await mkdir(path.dirname(file),{recursive:true,mode:0o700});
@@ -227,6 +246,7 @@ export async function upload(req,params){
 export async function prepareUpload(x,user,getBucket=openBucket){
   const bytes=x.bytes,mime=x.mime,name=str(x.name),batch=id(x.batch);
   const kind=format(mime),filename=optional(x.filename,250);
+  await verifyDestination(batch,x.program);
   check(kind&&Number.isSafeInteger(bytes)&&bytes>=12&&bytes<=1073741824,'Invalid video type or size.');
   await activeBatch(batch);
   if(!process.env.LMS_BUCKET&&!process.env.LMS_MEDIA_DIR){
@@ -312,6 +332,19 @@ export async function handleLms({req,res,url,parsedUrl,user,done,readJsonBody,de
   if(route==='/media'&&['GET','HEAD'].includes(req.method))return stream(req,res,params.get('id'),deps.lmsBucket);
   if(req.method==='GET'){
     if(!route)return done(await overview(user,billing));
+    if(route==='/program-modules'){
+      const modules=await queryAll(`SELECT mo.id,mo.batch,mo.name,b.name AS intake,
+        count(DISTINCT w.id)::int AS sections,count(i.id)::int AS materials,
+        count(i.id) FILTER(WHERE i.published)::int AS published
+        FROM lms_module mo JOIN lms_batch b ON b.id=mo.batch
+        LEFT JOIN lms_week w ON w.module_id=mo.id AND w.batch=b.id
+        LEFT JOIN lms_item i ON i.week_id=w.id AND i.batch=b.id
+        WHERE b.program=$1 AND b.id IN (${activeBatches})
+        GROUP BY mo.id,b.id ORDER BY b.start_date DESC,mo.created,mo.id`,[id(params.get('id'))]);
+      return done({modules});
+    }
+    if(route==='/brochure')return downloadBrochure(res,id(params.get('id')));
+    if(route==='/transcript')return done(await getTranscript(params.get('id')));
     if(route==='/cover')return cover(res,params.get('id'));
     if(route==='/weeks'){
       const batch=params.get('batch');
@@ -335,6 +368,7 @@ export async function handleLms({req,res,url,parsedUrl,user,done,readJsonBody,de
     return done(await upload(req,params));
   }
   const data=await readJsonBody(req);
+  if(route==='/transcript')return done(await setTranscript(data.id,data.text,data.revision));
   if(route==='/cancel'){
     await query('DELETE FROM lms_upload WHERE id=$1 AND actor=$2 AND inline_clip',[id(data.id),user.id]);
     return done({});

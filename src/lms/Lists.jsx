@@ -1,6 +1,8 @@
 import React,{useEffect,useState} from 'react';
 import {Trash2,Clock3,Search,Pencil,Users,FileText,ChevronRight,ChevronLeft,Play,Video,Eye,EyeOff,ChevronDown,Plus,MessagesSquare} from 'lucide-react';
 import {duration,price,total,label,batchName,programName,percent,initials} from './common';
+import {Overview} from './ProgramInfo';
+import {BrochurePanel} from './Brochure';
 import {ModulePanel} from './Builder';
 import {NextStep} from './Launch';
 import {Artwork,ProgramCard} from './Visuals';
@@ -31,6 +33,29 @@ function Curriculum({ctx}){
   return <ModulePanel ctx={ctx} data={value} Content={Content}/>;
 }
 const types=['Learners','Modules','Curriculum','Video library','Progress','Assignments','Certificates','Community'];
+function ProgramModules({ctx}){
+  const {client,p,d,go}=ctx;
+  const {value,error}=useFetch(signal=>client.programModules(p.id,signal),[d,p.id]);
+  const [q,search]=useState('');
+  if(!value)return error?<Empty>{error}<button className="btn" onClick={ctx.refresh}>Retry</button></Empty>:<div className="lm-skeleton"/>;
+  const rows=value.modules.filter(m=>(m.name+' '+m.intake).toLowerCase().includes(q.trim().toLowerCase()));
+  return <>
+    <div className="lm-filters"><label className="row search"><Search size={15}/>
+      <input aria-label="Search modules" placeholder="Find a module or batch" value={q} onChange={e=>search(e.target.value)}/></label>
+      <small>{rows.length} {rows.length===1?'module':'modules'}</small></div>
+    <section className="panel lm-table">
+      {rows.map(m=><div className="lm-batchline" key={m.id}>
+        <button className="lm-openbatch" onClick={()=>go('Programs',p.id,m.batch,'Modules.'+m.id)}>
+          <Artwork cover={p.cover} art={p.art} mini/><span><b>{m.name}</b><small>{m.intake}</small></span>
+          <span>{m.sections} {m.sections===1?'section':'sections'}</span><span>{m.materials} {m.materials===1?'item':'items'}</span>
+          <span>{m.published} published</span><ChevronRight size={17}/>
+        </button>
+      </div>)}
+      {!rows.length&&<Empty>{q?'No matching modules.':'Create a batch to start building modules.'}</Empty>}
+    </section>
+  </>;
+}
+
 export function Programs({ctx}){
   const {d,p,b,go,open,filter}=ctx;
   const [q,search]=useState('');
@@ -52,10 +77,19 @@ export function Programs({ctx}){
     </>;
   }
   return <>
-    {p&&<div className="lm-tabs">{['Details','Batches','Modules'].map(t=><button key={t} aria-pressed={t===(filter||'Details')} onClick={()=>go('Programs',p.id,'',t)}>{t}</button>)}</div>}
-    {p&&(!filter||filter==='Details')?<div className="panel lm-details">
-      <Artwork art={p.art} cover={p.cover}/><div className="lm-stack"><h2>{p.name}</h2>
-        <div className="lm-text">{p.description||'Add a program description and thumbnail in Edit program.'}</div>
+    {p&&<div className="lm-tabs">{['Details','Batches','Modules','Learners','Brochure'].map(t=><button key={t} aria-pressed={t===(filter||'Details')} onClick={()=>go('Programs',p.id,'',t)}>{t}</button>)}</div>}
+    {p&&filter==='Brochure'?<BrochurePanel key={p.brochure?.revision||p.id} ctx={ctx}/>:
+    p&&filter==='Learners'?<Directory ctx={ctx} type="Learners" fixed/>:
+    p&&filter==='Modules'?<ProgramModules ctx={ctx}/>:
+    p&&(!filter||filter==='Details')?<div className="panel lm-details lm-program-info">
+      <div className="lm-program-cover">
+        <Artwork art={p.art} cover={p.cover}/>
+        <button className="btn" onClick={()=>go('Programs',p.id,'','Brochure')}><FileText/>
+          {p.brochure?'Brochure · '+(p.brochure.published?'Published':'Draft'):'Upload brochure'}<ChevronRight/></button>
+      </div>
+      <div className="lm-stack"><h2>{p.name}</h2>
+        <Overview program={p}/>
+        {!p.description&&!Object.values(p.info||{}).some(Boolean)&&<p>Add a description, duration, language and learning outcomes in Edit program.</p>}
         <div className="row lm-wrap">
           <button className="btn primary" onClick={()=>go('Programs',p.id,'','Batches')}>View batches ({rows.length})<ChevronRight/></button>
           <button className="btn" onClick={()=>open('rename',{row:p,kind:'program'})}><Pencil/>Edit program</button>
@@ -65,16 +99,16 @@ export function Programs({ctx}){
     </div>:<>
     <div className="lm-filters">
       <label className="row search"><Search size={15}/><input aria-label="Filter by name" placeholder={p?'Find a batch':'Find a program'} value={q} onChange={e=>search(e.target.value)}/></label>
-      <small>{displayed.length} {p?'batches':'programs'}</small>
+      <small>{displayed.length} {p?(displayed.length===1?'batch':'batches'):(displayed.length===1?'program':'programs')}</small>
       {!p&&<button className="btn" onClick={()=>layout(!cards)}>{cards?'List view':'Card view'}</button>}
       {p&&<button className="btn" onClick={()=>open('rename',{row:p,kind:'program'})}><Pencil/>Edit program</button>}
       {p&&<button className="btn lm-danger" onClick={()=>open('deleteProgram',{row:p})}><Trash2/>Delete program</button>}
     </div>
     {p?<section className="panel lm-table">{displayed.slice(0,size).map(row=>
       <div className="lm-batchline" key={row.id}>
-        <button className="lm-openbatch" onClick={()=>go('Programs',p.id,row.id,filter==='Modules'?'Modules':'Learners')}>
+        <button className="lm-openbatch" onClick={()=>go('Programs',p.id,row.id,'Learners')}>
           <Artwork cover={p.cover} art={p.art} mini/><span><b>{row.name}</b><small>{label(row.start,true)}{row.tutor?' · '+row.tutor:''}</small></span>
-          <span className="row"><Users size={15}/>{row.learners} enrolled</span><span className="row"><Video size={15}/>{filter==='Modules'?(row.modules||1)+' modules':row.videos+' videos'}</span><Meter n={row.percent}/><ChevronRight size={17}/>
+          <span className="row"><Users size={15}/>{row.learners} enrolled</span><span className="row"><Video size={15}/>{row.videos+' videos'}</span><Meter n={row.percent}/><ChevronRight size={17}/>
         </button>
         <button className="icon" title={'Edit '+row.name} onClick={()=>open('rename',{row,kind:'batch'})}><Pencil/></button>
       </div>)}</section>:!cards?<section className="panel lm-catalog">
@@ -157,7 +191,7 @@ function Members({ctx,rows,type}){
       const status=cert?(r.issued?'issued':'ready'):r.status;
       return <tr key={r.id} onClick={inspect}>
         <td><button className="row lm-person"><span className="avatar">{initials(r.name)}</span><span><b>{r.name}</b><small>{r.email}</small>
-          {r.suspended&&<small>Access paused</small>}{r.needs_reply&&<small>Mentor reply needed</small>}</span></button></td>
+          {r.suspended&&<small>Access paused</small>}</span></button></td>
         <td><b>{programName(d,b?.program)}</b><small>{b?.name}</small></td>
         <td data-label={isProgress?'Last recorded':cert?'Issued':'Enrolled'}>{label(isProgress?r.last_seen:cert?r.issued:r.enrolled,true)}</td>
         {pay?<><td>{price(r.paid)} / {price(r.fee)}</td><td><span className={'lm-tag '+(r.paid<r.fee?'idle':'complete')}>{r.paid<r.fee?price(r.fee-r.paid):r.fee?'Paid':'Free'}</span></td></>:<><td><Meter n={percent(r)}/>{isProgress&&<small>{r.done} of {r.required} tasks</small>}</td>

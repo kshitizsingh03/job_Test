@@ -265,11 +265,24 @@ export async function linkPaidOnboardingOnSignIn(user) {
   try {
     const paidOnboarding = await queryOne(
       `SELECT * FROM onboarding_payments
-       WHERE LOWER(student_email) = LOWER($1) AND status = 'paid'
+       WHERE LOWER(student_email) = LOWER($1) AND status = 'paid' AND (linked_user_id IS NULL OR linked_user_id=$2)
        ORDER BY paid_at DESC NULLS LAST, created_at DESC LIMIT 1`,
-      [user.email]
+      [user.email,user.id]
     );
-    if (!paidOnboarding) return user;
+    if (!paidOnboarding) {
+      // Other services read the account directly. Clear only an obsolete cached grant,
+      // leaving the payment ledger and any separate monthly subscription untouched.
+      if (user.linked_onboarding_id) {
+        await query(`UPDATE users SET linked_onboarding_id=NULL,paid_onboarding_slot=''
+          WHERE id=$1 AND linked_onboarding_id=$2 AND EXISTS(
+            SELECT 1 FROM onboarding_payments WHERE id=$2 AND status<>'paid'
+              AND lower(student_email)=lower($3) AND (linked_user_id IS NULL OR linked_user_id=$1))`,
+          [user.id,user.linked_onboarding_id,user.email]);
+        const account=await queryOne('SELECT * FROM users WHERE id=$1',[user.id]);
+        if(account?.linked_onboarding_id)return account;
+      }
+      return {...user,linked_onboarding_id:null,paid_onboarding_slot:''};
+    }
 
     if (
       user.linked_onboarding_id !== paidOnboarding.id ||
@@ -375,7 +388,7 @@ export async function loginSuperAdminWithPassword({ email, password }) {
   return linkPaidOnboardingOnSignIn(await queryOne('SELECT * FROM users WHERE id = $1', [user.id]));
 }
 
-export async function createSession(userId,ownerVerified=false,verifiedEmail=null,portal='student') {
+export async function createSession(userId,ownerVerified=false,verifiedEmail=null,portal='student',googleSub=null) {
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashSessionToken(rawToken);
   const csrfToken = crypto.randomBytes(24).toString('hex');
@@ -385,8 +398,8 @@ export async function createSession(userId,ownerVerified=false,verifiedEmail=nul
 
   if(portal==='learn'){
     await query('DELETE FROM lms_session WHERE expires_at<=now()');
-    await query('INSERT INTO lms_session(token_hash,csrf_token,expires_at,email) VALUES($1,$2,$3,$4)',
-      [tokenHash,csrfToken,expiresAt,verifiedEmail]);
+    await query('INSERT INTO lms_session(token_hash,csrf_token,expires_at,email,google_sub) VALUES($1,$2,$3,$4,$5)',
+      [tokenHash,csrfToken,expiresAt,verifiedEmail,googleSub]);
   }else{
     await query(
       `INSERT INTO sessions (token_hash,user_id,csrf_token,expires_at,created_at,owner_verified,verified_email,portal)
@@ -459,20 +472,23 @@ export async function getSessionFromRequest(req) {
 
   const tokenHash = hashSessionToken(rawToken);
   if(portal==='learn'){
-    const row=await queryOne('SELECT email,csrf_token FROM lms_session WHERE token_hash=$1 AND expires_at>now()',[tokenHash]);
+    const row=await queryOne('SELECT email,csrf_token,google_sub FROM lms_session WHERE token_hash=$1 AND expires_at>now()',[tokenHash]);
     if(!row)return null;
-    return {sessionToken:rawToken,csrfToken:row.csrf_token,verifiedEmail:row.email,
+    return {sessionToken:rawToken,csrfToken:row.csrf_token,verifiedEmail:row.email,googleSub:row.google_sub,
       user:{email:row.email,role:'student',id:null}};
   }
   const row = await queryOne(
     `SELECT s.verified_email,s.owner_verified,s.token_hash, s.csrf_token, s.expires_at,
             u.id, u.email, u.name, u.role, u.photo_url, u.batch, u.active,
-            u.linked_onboarding_id, u.paid_onboarding_slot,
+            payment.id AS linked_onboarding_id, payment.program_slot AS paid_onboarding_slot,
             u.subscription_plan, u.subscription_status,
             u.subscription_started_at, u.subscription_expires_at,
             u.last_active_at, u.created_at
      FROM sessions s
      JOIN users u ON u.id = s.user_id
+     LEFT JOIN onboarding_payments payment ON payment.id=u.linked_onboarding_id
+       AND payment.status='paid' AND LOWER(payment.student_email)=LOWER(u.email)
+       AND (payment.linked_user_id IS NULL OR payment.linked_user_id=u.id)
      WHERE s.token_hash = $1 AND s.portal=$2`,
     [tokenHash,portal]
   );

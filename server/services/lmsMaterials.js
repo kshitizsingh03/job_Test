@@ -27,9 +27,12 @@ function resourceURL(x){
 async function reuse(source,batch,section,name){
   const row=found(await queryOne(`SELECT * FROM lms_item WHERE id=$1 AND kind<>'post'
     AND batch IN (${activeBatches})`,[id(source)]));
-  return queryOne(`INSERT INTO lms_item(id,batch,week_id,name,kind,body,due,published,seconds,bytes,url,filename,source_id,created)
+  const copy=await queryOne(`INSERT INTO lms_item(id,batch,week_id,name,kind,body,due,published,seconds,bytes,url,filename,source_id,created)
     VALUES($1,$2,$3,$4,$5,$6,$7,false,$8,$9,$10,$11,$12,clock_timestamp()) RETURNING id`,
     [newId(),batch,section,name?str(name):row.name,row.kind,row.body,row.due,row.seconds,row.bytes,row.url,row.filename,row.source_id||source]);
+  if(row.kind==='video')await query(`INSERT INTO lms_transcript(item,transcript,summary)
+    SELECT $1,transcript,summary FROM lms_transcript WHERE item=$2`,[copy.id,source]);
+  return copy;
 }
 export async function editModule(x){
   const batch=id(x.batch);

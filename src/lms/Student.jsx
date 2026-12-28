@@ -7,35 +7,18 @@ import {Cover} from './StudentArt';
 import Classroom from './Classroom';
 import Study from './Study';
 import StudentTools from './StudentTools';
-import './student.css';
+import Login,{DashboardChoice,Orbit} from './Entry';
+export {Login};
 
 const menu=[
   ['Home',House],['My Learning',BookOpen],['Your Notebook',NotebookPen],['Communities',MessagesSquare],
   ['Announcements',Megaphone],['Calendar',CalendarDays],['Exams',ClipboardList],['Certificates',Award],
-  ['Memberships',Layers],['My Purchases',ReceiptText],['Peer Evaluations',Users],['Help',LifeBuoy],['Mentorships',GraduationCap]
+  ['Memberships',Layers],['My Purchases',ReceiptText],['Peer Evaluations',Users],['Help',LifeBuoy]
 ];
 const dateKey=d=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(d);
 
-export function Login({api,error,retry,enter}){
-  const issue=new URLSearchParams(window.location.search).get('error');
-  const waiting=!error&&!enter;
-  return <main className="stu stu-login">
-    <div className="stu-orbit"><i/><i/><AIOrbAvatar size="lg" thinking={waiting}/></div>
-    <section>
-      <small>STUDENT PORTAL</small>
-      <h1>{waiting?'Opening your courses…':'Welcome back'}</h1>
-      {!waiting&&<>
-        <p>{enter?'Try the student dashboard with four sample courses.':'Sign in with the Google account your institute enrolled.'}</p>
-        {(issue||error!=='login'&&error)&&<p role="alert">{issue||error}</p>}
-        {enter?<button className="go" onClick={enter}>Open student demo <ArrowRight/></button>:
-          <>{api.login&&<a href={api.login} className="go">Continue with Google <ArrowRight/></a>}
-          {error!=='login'&&<button onClick={retry}>Try again</button>}</>}
-      </>}
-    </section>
-  </main>;
-}
-
 export default function Student({api,leave,initial}){
+  const [selecting,selectDashboard]=useState(()=>!!api.choose||new URLSearchParams(window.location.search).get('choose')==='1');
   const [data,set]=useState(),[error,fail]=useState(''),[rev,reload]=useState(0);
   const [page,view]=useState(api.readOnly?'Classroom':'Home'),[id,choose]=useState(initial),[item,pick]=useState();
   const [drawer,toggle]=useState(false),[search,filter]=useState(''),[notice,warn]=useState('');
@@ -70,8 +53,13 @@ export default function Student({api,leave,initial}){
   const heading=page==='Home'?'Your Courses':room?course?.name:page;
   const study=page==='Your Notebook'||page==='Mock Interview';
   const leavePortal=()=>Promise.resolve(leave()).catch(e=>warn(e.message));
+  if(selecting&&data.jobReady&&!api.readOnly)return <DashboardChoice jobTier={data.jobTier} email={user.email} openJob={api.openJob}
+    notice={notice} leave={leavePortal} openLMS={()=>{
+      if(!api.demo)window.history.replaceState(null,'',window.location.pathname);
+      selectDashboard(false);
+    }}/>;
   return <div className={'stu stu-shell'+(drawer?' showing':'')}>
-    {!api.readOnly&&<div className="stu-arrival" aria-hidden="true"><AIOrbAvatar size="lg" thinking/><strong>Welcome, {name.split(' ')[0]}</strong></div>}
+    {!api.readOnly&&<div className="stu-arrival" aria-hidden="true"><Orbit thinking/><strong>Welcome, {name.split(' ')[0]}</strong></div>}
     {drawer&&<button className="shade" aria-label="Close menu" onClick={()=>toggle(false)}/>}
     <aside className="rail">
       <div className="identity"><span className="crest">{data.logo?<img alt="" src={data.logo}/>:<GraduationCap/>}</span>
@@ -110,7 +98,7 @@ export default function Student({api,leave,initial}){
         {!course?<div className="box">No active courses for {user.email}. Contact your institute to check enrolment.</div>:
           home?<Home ctx={ctx} search={search}/>:
           room?<div className="jr"><div className="shell light lm lm-student course-body">
-            <Classroom key={course.id+(item||'')} api={api} course={course} start={item} onChange={refresh}/>
+            <Classroom revision={rev} key={course.id+(item||'')} api={api} course={course} start={item} onChange={refresh} onNotebook={week=>go('Your Notebook',course.id,week)}/>
           </div></div>:
           api.readOnly?<div className="box">This feature needs a learner account. Sign in using your student link to try it.</div>:
           study?<Study key={course.id} ctx={ctx} selected={item}/>:<StudentTools ctx={ctx} key={course.id}/>}
@@ -159,7 +147,7 @@ function Home({ctx,search}){
       </section>
       <section className="box">
         <h2>At a Glance</h2>
-        {[[ClipboardList,'Open assignments',tasks.length,'Exams'],[NotebookPen,'Saved notes',courses.reduce((s,c)=>s+(c.notes||0),0),'Your Notebook'],
+        {[[ClipboardList,'Open assignments',tasks.length,'Exams'],[NotebookPen,'Weekly notebooks',courses.reduce((s,c)=>s+(c.notes||0),0),'Your Notebook'],
           [Award,'Certificates',courses.filter(c=>c.certificate).length,'Certificates']].map(([Icon,title,n,to])=>
           <button key={title} className="entry" onClick={()=>go(to,to==='Your Notebook'?courses.find(c=>c.notes)?.id:undefined)}><Icon/>{title}<b>{n}</b></button>)}
         {tasks[0]&&<button className="due" onClick={()=>go('Classroom',tasks[0].member,tasks[0].id)}>Due {label(tasks[0].due)} · {tasks[0].name}</button>}

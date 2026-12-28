@@ -1,3 +1,4 @@
+import TranscriptField from './TranscriptField';
 import React,{useState,useEffect,useRef} from 'react';
 import {ArrowUp,ArrowDown,ArrowRight,ChevronDown,ChevronRight,Check,ClipboardList,Copy,FileText,Headphones,Image,Layers,Library,Link2,Pencil,Play,Plus,Type,Upload,Video} from 'lucide-react';
 import {batchName} from './common';
@@ -107,8 +108,8 @@ export function Builder({ctx,busy,lock}){
     if(busy)return;
     fail('');
     if(step==='material'&&!form){advance(true);return}
-    const values=Object.fromEntries(new FormData(e.currentTarget));
-    const x={...values,batch,op:step,name:name.trim()};
+    const {transcript,...values}=Object.fromEntries(new FormData(e.currentTarget));
+    const x={...values,batch,program:m.program||d.batches.find(b=>b.id===batch)?.program,op:step,name:name.trim()};
     if(step==='week')x.module=module.id;
     if(step==='module')x.id=module?.id;
     if(step==='section')Object.assign(x,{op:'rename',type:'week',id:row.id});
@@ -117,7 +118,8 @@ export function Builder({ctx,busy,lock}){
       if(accept&&!file)return fail('Select a file to continue.');
       if(kind==='reuse'&&!source)return fail('Choose a video.');
       if(values.url){
-        const url=new URL(values.url);
+        let url;
+        try{url=new URL(values.url)}catch{return fail('Use a valid HTTPS link.')}
         if(url.protocol!=='https:'||url.username||url.password)return fail('Use a valid HTTPS link.');
         if(kind==='youtube'&&!['www.youtube.com','youtube.com','m.youtube.com','youtu.be'].includes(url.hostname))return fail('Use a YouTube link.');
       }
@@ -127,6 +129,12 @@ export function Builder({ctx,busy,lock}){
     try{
       if(file&&['video','audio'].includes(kind))x.seconds=await inspect(file,kind,ctl.current.signal);
       const r=await client.save(x,file,meter,ctl.current.signal);
+      if(kind==='video'&&transcript?.trim()){
+        try{await client.setTranscript(r.id,transcript)}catch(e){
+          await ctx.refresh();close();
+          notify('Video saved. Add the transcript in Edit video. '+e.message);return;
+        }
+      }
       await ctx.refresh();close();
       if(step==='module')openModule(ctx,r.id);
       else if(step==='material'&&module&&ctx.b)openModule(ctx,module.id);
@@ -136,14 +144,14 @@ export function Builder({ctx,busy,lock}){
   if(step==='links'||step==='select'){
     const links=step==='links',b=d.batches.find(b=>b.id===batch);
     return <div className="lm-stack">
-      {!links&&<label>Batch<select value={batch} onChange={e=>pick(e.target.value)}><option value="">Select a batch</option>
-        {d.batches.map(b=><option key={b.id} value={b.id}>{batchName(d,b.id)}</option>)}</select></label>}
+      {!links&&<label>Batch<select value={batch} disabled={!!ctx.b} onChange={e=>{setData(null);pick(e.target.value)}}><option value="">Select a batch</option>
+        {d.batches.filter(b=>!m.program||b.program===m.program).map(b=><option key={b.id} value={b.id}>{batchName(d,b.id)}</option>)}</select></label>}
       {error&&<p role="alert">{error}</p>}
       {data?.modules.map(mod=><div key={mod.id} className="lm-stack">
         <button className="between lm-pickrow" onClick={()=>ctx.go('Programs',b.program,b.id,'Modules.'+mod.id)}>
           <Layers size={17}/><b>{mod.name}</b><small>View</small><ChevronRight size={16}/></button>
         {!links&&data.weeks.filter(w=>w.module_id===mod.id).map(w=><button key={w.id} className="between lm-pickrow"
-          onClick={()=>open('builder',{step:'material',batch,kind:m.kind,module:mod,row:w,id:w.id})}>{w.name}<Plus size={16}/></button>)}
+          onClick={()=>open('builder',{step:'material',batch,program:b.program,kind:m.kind,module:mod,row:w,id:w.id})}>{w.name}<Plus size={16}/></button>)}
       </div>)}
       {!links&&data&&!data.weeks.length&&<p>Open the module above to create your first section.</p>}
       {links&&<button className="btn primary" onClick={()=>open('builder',{step:'module',id:'new'})}><Plus/>New module</button>}
@@ -153,7 +161,7 @@ export function Builder({ctx,busy,lock}){
   const material=step==='material';
   return <form onSubmit={save}>
     <fieldset disabled={busy}>
-      <p className="lm-path">{[module?.name,material&&row.name].filter(Boolean).join('  /  ')||batchName(d,batch)}</p>
+      <p className="lm-path">{[batchName(d,batch),module?.name,material&&row.name].filter(Boolean).join('  /  ')}</p>
       {material&&!form?<><h2>Choose a material type</h2><div className="lm-kindgrid">
         {kinds.map(([id,text,I])=><button key={id} type="button" aria-pressed={kind===id} onClick={()=>select(id)}>
           <I size={21}/>{text}{kind===id&&<Check size={13}/>}</button>)}
@@ -174,6 +182,7 @@ export function Builder({ctx,busy,lock}){
           {kind==='video'&&client.sample&&<button type="button" className="btn" onClick={()=>attach(client.sample())}>Use 2-minute sample</button>}
           {kind==='video'&&<button className="link" type="button" onClick={()=>{setFile(null);select('reuse')}}><Library/>Choose from library</button>}
         </>}
+        {material&&kind==='video'&&<TranscriptField client={client}/>}
         {material&&kind==='reuse'&&<>
           <input placeholder="Find a library video" value={q} maxLength={100} onChange={e=>{search(e.target.value);page(0)}}/>
           {library?.rows.map(v=><button type="button" className="between lm-pickrow" key={v.id} aria-pressed={source===v.id} onClick={()=>{choose(v.id);if(!name)title(v.name)}}>

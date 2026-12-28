@@ -1,12 +1,23 @@
 import React,{useState,useEffect} from 'react';
-import {ChevronRight,Award,CalendarDays} from 'lucide-react';
+import {ChevronRight,Award,CalendarDays,LockKeyhole,BriefcaseBusiness} from 'lucide-react';
 import {label,price,percent} from './common';
 
-const threads={'Communities':'community','Peer Evaluations':'peer','Mentorships':'mentor'};
 export default function StudentTools({ctx}){
   const {courses,course,page,name,data,activity,today,go,api,refresh}=ctx;
   const [msg,tell]=useState('');
-  if(threads[page])return <Discussion ctx={ctx} kind={threads[page]}/>;
+  const [opening,lock]=useState(false);
+  if(page==='Peer Evaluations')return <PeerReview ctx={ctx}/>;
+  if(page==='Communities'){
+    const posts=activity.filter(a=>a.kind==='post'&&a.member===course.id);
+    return <div className="stack">
+      <p>{course.intake} · Only instructors can post here.</p>
+      {posts.length===0&&<section className="box">Updates from your instructor will appear here.</section>}
+      {posts.map(item=><article key={item.id} className="box stack">
+        <small>{course.tutor||'Instructor'} · {label(item.created,true)}</small>
+        <h2>{item.name}</h2><p className="body">{item.body}</p>
+      </article>)}
+    </div>;
+  }
   if(page==='Profile')return <div className="box stack">
     <h2>{name}</h2><p>{data.user.email} · {data.institute}</p>
     <form className="stack" onSubmit={async e=>{
@@ -22,13 +33,24 @@ export default function StudentTools({ctx}){
     {[['Missing a course?','Confirm your enrolled Google email in Profile. Ask your institute to check the batch and whether access is paused.'],
       ['How do I submit work?','Open Exams, choose an assignment and submit your answer in the lesson. Your instructor reviews the submission.'],
       ['Where is my certificate?','Once every required lesson and assignment is approved, your instructor can issue your certificate. Open Certificates to print it.'],
-      ['How can I contact a mentor?','Open Mentorships and choose your course. Your question is private to you and the institute team.']].map(([q,a])=>
+      ['Where do my notes come from?','Finish a video. Your Notebook groups AI summaries by week using transcripts from your instructor. You can add private sticky notes.'],
+      ['What is Peer Evaluation?','Students in the same batch can share work and give each other feedback. This is separate from instructor grading.']].map(([q,a])=>
         <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
-    <button className="go" onClick={()=>go('Mentorships')}>Ask a mentor</button>
+
   </div>;
   if(['Memberships','My Purchases','Certificates'].includes(page)){
     const list=courses.filter(c=>page!=='Certificates'||c.certificate);
     return <div className="stack">
+      {page==='Memberships'&&<>
+        <section className="box line">
+          <div><h2><BriefcaseBusiness/>Job Ready</h2><p>{data.jobReady?data.jobTier==='free'?'Free Starter · Paid tools require an upgrade.':'Active paid membership':'Unavailable for this account or institute.'}</p></div>
+          {data.jobReady?<button className="go" disabled={opening} onClick={async()=>{
+            lock(true);tell('');
+            try{await api.openJob()}catch(e){tell(e.message)}finally{lock(false)}
+          }}>{opening?'Opening…':'Open Job Ready'}<ChevronRight/></button>:<span className="actions"><LockKeyhole/>Locked</span>}
+        </section>
+        {msg&&<p role="alert">{msg}</p>}
+      </>}
       {!list.length&&<p className="box">Certificates will appear here once your instructor issues them.</p>}
       {list.map(c=><div key={c.id} className="box line">
         <div><h2>{c.name}</h2><p>{c.intake} · {page==='Certificates'?'Issued '+label(c.issued,true):
@@ -54,7 +76,8 @@ export default function StudentTools({ctx}){
   </div>;
 }
 
-function Discussion({ctx,kind}){
+function PeerReview({ctx}){
+  const kind='peer';
   const {api,course}=ctx;
   const [items,set]=useState([]),[parent,reply]=useState(null),[error,fail]=useState(''),[busy,lock]=useState(false),[rev,refresh]=useState(0);
   useEffect(()=>{
@@ -73,18 +96,17 @@ function Discussion({ctx,kind}){
   }
   return <div className="stack">
     <form className="box stack" onSubmit={post}>
-      <p>{kind==='mentor'?'Private conversation with your institute.':kind==='peer'?'Share work for feedback or review a classmate’s submission. Visible to this batch.':'Discuss a lesson with your batch. Your name and message will be visible to classmates.'}</p>
+      <p>Share your work or review a classmate’s submission. Feedback is visible to this batch and does not affect your grades.</p>
       {parent&&<button type="button" onClick={()=>reply(null)}>Replying to {parent.name} · Cancel</button>}
       <textarea name="body" rows={4} maxLength={1600} aria-label="Message" placeholder="Write your message…" required/>
-      <div className="actions"><button className="go" disabled={busy}>{kind==='mentor'?'Send to mentor':parent?'Reply':'Post to batch'}</button>
+      <div className="actions"><button className="go" disabled={busy}>{parent?'Send feedback':'Share work'}</button>
         <button type="button" onClick={()=>refresh(n=>n+1)}>Refresh</button></div>
       {error&&<p role="alert">{error}</p>}
     </form>
     {items.map(m=><article className="box stack" key={m.id}><small>{m.mine?'You':m.name} · {label(m.created,true)}</small>
       {m.parent&&<blockquote>{items.find(i=>i.id===m.parent)?.body?.slice(0,120)||'Earlier message'}</blockquote>}
       <p className="body">{m.body}</p>
-      {m.instructor_reply&&<blockquote>Mentor · {m.instructor_reply}</blockquote>}
-      {!m.parent&&kind!=='mentor'&&<button onClick={()=>{reply(m);window.scrollTo(0,0)}}>{kind==='peer'?'Give feedback':'Reply'}</button>}
+      {!m.parent&&<button onClick={()=>{reply(m);window.scrollTo(0,0)}}>Give feedback</button>}
     </article>)}
   </div>;
 }

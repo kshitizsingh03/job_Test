@@ -10,11 +10,12 @@ import {switchTo} from './ProductSwitch';
 
 const Student=React.lazy(()=>import('./Student'));
 function batchPreview(program,batch){
-  const course={id:batch.id,name:program.name,intake:batch.name,tutor:batch.tutor,fee:batch.fee};
+  const course={id:batch.id,name:program.name,intake:batch.name,tutor:batch.tutor,fee:batch.fee,
+    description:program.description,info:program.info,brochure:program.brochure?.published?program.brochure:null};
   return {
     demo:true,readOnly:true,
     load:async()=>({courses:[course],user:{name:'Student preview'}}),
-    media:client.media,
+    media:client.media,brochure:()=>client.brochure(program.id),
     async course(id,signal){
       const [{weeks,outline},{rows}]=await Promise.all([
         client.curriculum(id,signal),client.list({kind:'post',batch:id,status:'published'},signal)

@@ -97,7 +97,7 @@ function Workspace({client,d,setData,move,leave,contact,signOut,profile,wallet,p
   };
   const actions={
     Home:[['program','New program',Plus]],
-    Programs:b?(batchActions[filter]||[enrol]):p?[['batch','New batch',Plus]]:[['program','New program',Plus]],
+    Programs:b?(batchActions[filter]||[enrol]):p?filter==='Learners'?[enrol]:[['batch','New batch',Plus]]:[['program','New program',Plus]],
     Learners:[['member','Enrol learner',UserPlus]],
     Assignments:[['assignment','New assignment',Plus]],Community:[['post','New post',Plus]]
   };
@@ -155,8 +155,8 @@ function Workspace({client,d,setData,move,leave,contact,signOut,profile,wallet,p
       <main key={search}>
         {isProgram&&p&&<button className="link lm-back" onClick={()=>go('Programs',b?p.id:'')}><ArrowLeft/>{b?p.name:'All programs'}</button>}
         <div className="between intro">
-          <div><h1>{title}</h1><p>{isProgram&&p?b?[b.tutor,fmt(b.learners)+' enrolled',b.videos+' published videos'].filter(Boolean).join(' · '):'Open a batch to manage videos, learners and assignments.':help[page]}</p></div>
-          <div className="row lm-wrap">{(page==='Learners'||(isProgram&&b&&(!filter||filter==='Learners')))&&<PortalLink ctx={ctx}/>}{actions[page]?.map(([op,text,Icon],i,a)=><button key={op} className={'btn'+(i===a.length-1?' primary':'')} onClick={()=>open(op)}><Icon/>{text}</button>)}</div>
+          <div><h1>{title}</h1><p>{isProgram&&p?b?[b.tutor,fmt(b.learners)+' enrolled',b.videos+' published videos'].filter(Boolean).join(' · '):({Batches:'Open a batch to manage its classes, learners and assignments.',Modules:'Find a teaching module and open its lessons.',Learners:'All enrolments in this program with their batch and progress.',Brochure:'Manage the PDF shared with enrolled students.'}[filter]||'Manage the course information your students see.'):help[page]}</p></div>
+          <div className="row lm-wrap">{(page==='Learners'||(isProgram&&p&&(filter==='Learners'||b&&!filter)))&&<PortalLink ctx={ctx}/>}{actions[page]?.map(([op,text,Icon],i,a)=><button key={op} className={'btn'+(i===a.length-1?' primary':'')} onClick={()=>open(op)}><Icon/>{text}</button>)}</div>
         </div>
         {page==='Home'?<><Launch ctx={ctx}/><Home ctx={ctx}/></>:isProgram?<Programs ctx={ctx}/>:['Products','Membership'].includes(page)?
           <Catalogue ownedOnly={page==='Products'} data={d} choose={choose}/>:<Directory ctx={ctx} type={page}/>}
