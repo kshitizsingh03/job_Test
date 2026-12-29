@@ -398,3 +398,5 @@
  .jr dialog.lm-modal-certificate::backdrop{background:white;backdrop-filter:none}
  .jr .lm-paper{padding:55px 20px;print-color-adjust:exact}
 }
+.jr .shell.lm h1,.jr .shell.lm .intro h1{font-family:JRInter,system-ui,sans-serif;font-style:normal;letter-spacing:-.04em}
+.jr .shell.lm :is(i,em,strong,p,h2,h3,h4){font-style:normal}

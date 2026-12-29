@@ -8,6 +8,8 @@ import {Home} from './Visuals';
 import {Programs,Directory} from './Lists';
 import {Overlay,Assistant} from './Dialogs';
 import './lms.css';
+import {AppearanceDialog,useAppearance} from './Appearance';
+import LmsLoader from './LmsLoader';
 
 const nav=[['Home',House],['Products'],['Membership'],['Programs',LayoutGrid],['Video library',MonitorPlay],['Learners',Users],['Progress',ChartNoAxesCombined],['Assignments',ClipboardList],['Certificates',Award],['Community',MessagesSquare],['Payments',IndianRupee]];
 const help={
@@ -33,6 +35,7 @@ export default function Dashboard({client,search,move,leave,contact,signOut,prof
     return ()=>ctl.abort();
   },[client,attempt]);
   useEffect(()=>{if(data||error)window.dispatchEvent(new Event('jr:product-ready'))},[!!data,error]);
+  if(!data&&!error)return <LmsLoader label="Opening LMS"/>;
   if(!data||error)return <div className="jr"><div className="shell loading" role="status">
     <AIOrbAvatar size="lg" preset="ember" thinking={!error}/><h2>{error||'Opening LMS…'}</h2>
     {error&&<><button className="btn" onClick={()=>retry(attempt+1)}>Retry</button><button className="btn" onClick={membership}>Membership</button></>}
@@ -40,6 +43,7 @@ export default function Dashboard({client,search,move,leave,contact,signOut,prof
   return <Workspace {...{client,d:data,setData,move,leave,contact,signOut,profile,wallet,preview,previewBatch,search}}/>;
 }
 function Workspace({client,d,setData,move,leave,contact,signOut,profile,wallet,preview,previewBatch,search}){
+  const look=useAppearance(d.user.email,true);
   const {page,program,batch,filter}=route(search);
   const [modal,show]=useState(null),[mobile,drawer]=useState(false),[mini,collapse]=useState(false);
   const [ai,chat]=useState(false),[toast,say]=useState(''),[user,account]=useState(false),[busy,setBusy]=useState(false);
@@ -127,7 +131,8 @@ function Workspace({client,d,setData,move,leave,contact,signOut,profile,wallet,p
     </>;
   }
   const isProgram=page==='Programs',title=isProgram&&p?(b?.name||p.name):page==='Home'?'Learning overview':page;
-  return <div className="jr"><div className={'shell light lm'+(mini?' collapsed':'')}>
+  return <div className="jr"><div className={'shell light lm'+(mini?' collapsed':'')} style={look.style}>
+    {look.opened&&<AppearanceDialog look={look}/>}
     <aside className="rail">{rail(false)}</aside>
     {mobile&&<><button className="lm-dim" aria-label="Close navigation" onClick={()=>drawer(false)}/><aside className="lm-mobile mobilemenu">{rail(true)}</aside></>}
     <div className="body">
@@ -146,6 +151,7 @@ function Workspace({client,d,setData,move,leave,contact,signOut,profile,wallet,p
             <button className="row lm-user" aria-label="Account" aria-expanded={user} onClick={()=>account(!user)}><span className="avatar">{initials(d.user.name)}</span><ChevronDown size={14}/></button>
             {user&&<><button className="lm-clickout" aria-label="Close account" onClick={()=>account(false)}/><div className="pop">
               <p><b>{d.user.name}</b><br/>{d.user.email}</p>
+              <button onClick={()=>{account(false);look.show(true)}}>LMS appearance <ChevronRight size={15}/></button>
               {profile&&<button onClick={profile}>Account settings <ChevronRight size={15}/></button>}
               {signOut?<button onClick={signOut}><LogOut size={15}/>Sign out</button>:<p>Local preview · Sample workspace</p>}
             </div></>}

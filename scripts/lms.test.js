@@ -53,6 +53,10 @@ test('LMS admin integration on an isolated database',async t=>{
     if(input.route==='/api/student/lms/interview'){
       assert.ok(input.userPrompt.includes('precision'));
       assert.ok(!input.userPrompt.includes('@test.invalid'));
+      if(input.systemPrompt.includes('one integer per criterion')){
+        if(input.userPrompt.includes('invalid review'))return {text:'{"ratings":["echo",1,2]}'};
+        return {text:'{"ratings":[1,2,0],"answer":"must not reach the client"}'};
+      }
       return {text:input.jsonMode?'{"questions":["Define precision","Use it","Compare it"]}':'Good start.'};
     }
     assert.equal(input.route,'/api/admin/lms/ask');
@@ -566,6 +570,9 @@ test('LMS admin integration on an isolated database',async t=>{
     assert.equal(interview.questions.length,3);
     const answers=interview.questions.map(question=>({question,answer:'Precision'}));
     assert.ok((await study('interview',{id,answers})).feedback);
+    assert.deepEqual(await study('interview',{id,answers,ratingsOnly:true}),{ok:true,ratings:[1,2,0]});
+    await study('interview',{id,answers:answers.slice(0,2),ratingsOnly:true},400);
+    await study('interview',{id,answers:answers.map(a=>({...a,answer:'invalid review'})),ratingsOnly:true},502);
     await request('/transcript',a,{id:item,text:text+' Updated.',revision});
     assert.equal((await study('notes')).notes[0].sessions.find(v=>v.id===item).body,null);
     await study('post',{kind:'mentor',body:'Help'},400);

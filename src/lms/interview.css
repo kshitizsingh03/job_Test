@@ -1,0 +1,55 @@
+.stu .interview-room{display:grid;grid-template-columns:minmax(285px,.94fr) minmax(320px,1.06fr);
+  gap:0;background:#fff;align-items:stretch;border-radius:20px;border:1px solid var(--edge);padding:10px;
+  min-height:min(550px,70vh);overflow:hidden;max-width:1160px;margin:auto}
+.stu .interview-stage{min-height:420px;position:relative;isolation:isolate;border-radius:14px;overflow:hidden;
+  background:radial-gradient(ellipse at 50% 47%,var(--lms-deep),#14141e 64%,#080912)}
+.stu .agent-field{position:absolute;inset:0;background:radial-gradient(#ffffff1a .8px,transparent 1px) 0 0/19px 19px;
+  mask-image:linear-gradient(transparent 0%,black,transparent);animation:agent-enter 1s ease both}
+.stu .lms-particle,.stu .lms-canvas-root,.stu .lms-frame,.stu canvas.lms-canvas,.stu svg.agent-lite{
+  position:absolute;inset:0;width:100%;height:100%;overflow:hidden}
+.stu .lms-frame{display:grid;place-items:center;pointer-events:none}
+.stu .lms-agent-size{height:min(80%,480px);width:100%}
+.stu .lms-canvas{pointer-events:none}
+.stu .lms-particle,.stu svg.agent-lite{animation:agent-enter .7s ease-out both}
+.stu .agent-label{position:absolute;left:50%;bottom:19px;transform:translateX(-50%);display:flex;align-items:center;
+  gap:8px;border:1px solid #ffffff22;border-radius:22px;color:white;background:#101018ce;padding:7px 13px;font-size:12px;white-space:nowrap}
+.stu .agent-label>span{width:7px;height:7px;background:var(--lms-light);box-shadow:0 0 11px var(--lms-color);border-radius:50%}
+.stu .agent-buddy{position:absolute;width:40px;height:40px;top:14%;left:12%;pointer-events:none;
+  transition:transform .7s cubic-bezier(.22,.68,.32,1);filter:drop-shadow(0 0 16px var(--lms-color))}
+@keyframes agent-enter{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:scale(1)}}
+.stu .agent-lite .dust-eyes,.stu .agent-lite .dust-mouth{transform-origin:center;transform-box:fill-box}
+.stu .agent-lite .dust-mouth{transform:scaleY(.12)}
+.stu .agent-lite .dust-eyes{animation:aimo-blink 4s infinite}
+.stu [data-pose=speaking] .dust-mouth{animation:dust-talk .38s ease-in-out infinite alternate}
+.stu [data-pose=thinking] .dust-head,.stu [data-pose=review] .dust-head{animation:dust-talk 1.1s ease-in-out infinite alternate}
+.stu [data-pose=listening] .dust-head{transform:translateY(7px)}
+.stu [data-pose=analyse] .dust-mouth{transform:scaleY(-.7)}
+@keyframes dust-talk{0%{opacity:.38;transform:translateY(3px)}100%{opacity:1;transform:none}}
+.stu .interview-copy{align-self:center;display:flex;flex-direction:column;gap:19px;align-items:flex-start;min-width:0;padding:clamp(22px,3vw,56px)}
+.stu .interview-copy h2{font-size:clamp(20px,2vw,29px);line-height:1.3;letter-spacing:-.042em}
+.stu .interview-copy :is(label,select){width:100%;max-width:100%}
+.stu .interview-copy :is(.body,section){min-width:0;overflow-wrap:anywhere}
+.stu .interview-copy .question-bar{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.stu .interview-copy .question-bar button{color:var(--rust);padding:6px;font-size:13px;font-weight:600;white-space:nowrap}
+.stu .interview-prompt{display:grid;gap:24px;width:100%;animation:agent-enter .32s ease-out}
+.stu .interview-prompt h2{font-size:clamp(23px,2.15vw,32px);line-height:1.38;letter-spacing:-.037em}
+.stu .interview-prompt .question-bar small{color:var(--rust);font-weight:650;font-size:13px}
+.stu .interview-copy .actions{flex-wrap:wrap;gap:12px}
+.stu .interview-copy .actions button:not(.go){padding:10px 14px;border-radius:11px;border:1px solid var(--edge);font-weight:600}
+.stu .interview-copy .actions button.active{background:var(--tint);color:var(--rust)}
+.stu .interview-copy .audio-option{display:flex;align-items:center;gap:9px;font-size:14px;cursor:pointer}
+.stu .interview-copy .audio-option input{accent-color:var(--lms-btn);width:17px;height:17px}
+.stu .question-progress{display:flex;gap:6px}
+.stu .question-progress i{flex:1;background:var(--edge);height:4px;border-radius:4px}
+.stu .question-progress i.filled{background:var(--lms-gradient)}
+.stu .interview-copy .step-link{font-size:13px;color:var(--rust);text-decoration:underline;text-underline-offset:4px}
+.stu .interview-copy .score-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;width:100%}
+.stu .interview-copy .score-row b{color:var(--rust);font-size:15px}
+.stu .interview-prompt .audio-alert{font-size:13px;line-height:1.5}
+@media(max-width:970px){
+  .stu .interview-room{display:flex;flex-direction:column;min-height:0;padding:7px}
+  .stu .interview-stage{min-height:0;height:clamp(190px,32vh,310px)}
+  .stu .interview-copy{width:100%;padding:23px 13px;gap:15px;box-sizing:border-box}
+  .stu .agent-label{bottom:9px;font-size:11px}
+  .stu .agent-buddy{width:31px;height:31px}
+}

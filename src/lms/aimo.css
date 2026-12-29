@@ -1,0 +1,26 @@
+.stu svg.aimo-face{display:block;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 3px 5px #16152224)}
+.aimo-gaze{transition:transform .14s ease-out}
+.aimo-eyes,.aimo-mouth{transform-box:fill-box;transform-origin:center}
+.aimo-eyes{animation:aimo-blink 6.2s linear infinite}
+.aimo-mouth{transform:scale(0)}
+@keyframes aimo-blink{0%,36%,40%,85%,89%,100%{transform:none}38%,87%{transform:scaleY(.05)}}
+.yawning .aimo-eyes{animation:aimo-sleep 2.7s ease-in-out both}
+.yawning .aimo-mouth{animation:aimo-yawn 2.7s ease-in-out both}
+.yawning{animation:aimo-lean 2.7s ease-in-out both}
+@keyframes aimo-sleep{0%,100%{transform:none}23%,78%{transform:translateY(10px) scale(.95,.13)}}
+@keyframes aimo-yawn{0%,12%,98%,100%{transform:scale(0)}45%,67%{transform:scale(1.16,1.28)}80%{transform:scale(.82,.74)}}
+@keyframes aimo-lean{0%,100%{transform:none}36%,64%{transform:translateY(-3px) rotate(-14deg) scale(1.04,1.12)}86%{transform:translateY(2px) scale(1.08,.92)}}
+.stu .lms-buddy{height:46px;width:46px;position:fixed;inset:0 auto auto 0;z-index:31;pointer-events:none;transform-origin:left top}
+.lms-buddy>div{height:100%;animation:aimo-bob 3.3s ease-in-out infinite}
+.lms-buddy[data-place=orbit]>div{animation:aimo-orbit 3s linear infinite}
+@keyframes aimo-bob{0%,100%{transform:translateY(1px) rotate(-4deg)}50%{transform:translateY(-3px) rotate(4deg)}}
+@keyframes aimo-orbit{from{transform:rotate(0deg) translateX(14px) rotate(0deg)}to{transform:rotate(360deg) translateX(14px) rotate(-360deg)}}
+.stu .buddy-slot{width:31px;height:31px;display:grid;place-items:center;border-radius:50%;background:var(--lms-tint);flex:none}
+.stu .buddy-slot svg{margin:0;width:15px;height:15px}
+.stu .mobile-buddy{display:none}
+.stu .home-orbit{width:46px;height:46px;margin-left:auto;margin-right:8px;flex-shrink:0}
+.stu .visitor-space{display:flex;align-items:center;gap:12px;margin:0}
+.stu .visitor-space>[data-aimo]{margin-left:auto;flex:none;width:36px;height:36px}
+.stu .intro .mobile-buddy{width:33px;height:33px;flex:none}
+@media(max-width:970px){.stu .intro .mobile-buddy{display:inline-flex}.stu .intro h1{gap:9px;flex-wrap:wrap}}
+@media print{.lms-buddy,.lms-settings{display:none!important}}

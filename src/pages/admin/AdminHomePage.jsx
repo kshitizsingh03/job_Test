@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import LmsLoader from '../../lms/LmsLoader';
 import { ProductSwitch } from '../../lms/ProductSwitch';
 const LiveLms=React.lazy(()=>import('../../lms/Live'));
 import AppDashboardShell from '@/components/ui/app-dashboard-shell';
@@ -21,7 +22,7 @@ export default function AdminHomePage({ initialPage = 'Home' }) {
 
   return (<>
     <ProductSwitch/>
-    {lms ? <React.Suspense fallback={<div className="jr"><div className="loading">Opening LMS…</div></div>}>
+    {lms ? <React.Suspense fallback={<LmsLoader label="Opening LMS"/>}>
       <LiveLms account={onlyLearning&&pathname.split('/')[2]} key={authUser?.id} signOut={handleSignOut}/>
     </React.Suspense> :
     <AppDashboardShell

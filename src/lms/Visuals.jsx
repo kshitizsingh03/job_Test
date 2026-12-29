@@ -79,11 +79,11 @@ export function Graph({history,today,job=false}){
       onKeyDown={e=>{if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();point(Math.max(0,Math.min(days-1,(hover??0)+(e.key==='ArrowRight'?1:-1))))}}}>
       {[0,1,2,3,4].map(i=><div key={i} className="lm-gridline" style={{bottom:i*25+'%'}}><span>{fmt(max*i/4)}</span></div>)}
       <svg width="100%" height="100%" viewBox="0 0 680 155" preserveAspectRatio="none">
-        <defs><linearGradient id={gid} x2="0" y2="1"><stop stopColor="#f58849" stopOpacity=".27"/><stop offset="1" stopColor="#ffb379" stopOpacity=".02"/></linearGradient></defs>
+        <defs><linearGradient id={gid} x2="0" y2="1"><stop stopColor="var(--lms-color,#f58849)" stopOpacity=".27"/><stop offset="1" stopColor="var(--lms-light,#ffb379)" stopOpacity=".02"/></linearGradient></defs>
         {keys.map((k,i)=>{
           const path=curve(rows.map(r=>r[k]),680,155,max);
           return <g key={k}>{!i&&<path d={path+'V155H0Z'} fill={'url(#'+gid+')'}/>}
-            <path d={path} stroke={i?'#8294b2':'#ec7634'} strokeWidth={i?1.85:2.5} vectorEffect="non-scaling-stroke" strokeLinecap="round" fill="none" strokeDasharray={i?'4 4':undefined}/></g>;
+            <path d={path} stroke={i?'#8294b2':'var(--lms-color,#ec7634)'} strokeWidth={i?1.85:2.5} vectorEffect="non-scaling-stroke" strokeLinecap="round" fill="none" strokeDasharray={i?'4 4':undefined}/></g>;
         })}
       </svg>
       {Array.from({length:7},(_,i)=>{const j=Math.round((days-1)*i/6);return <span className="lm-tick" key={i} style={{left:100*j/(days-1)+'%'}}>{label(rows[j].day)}</span>})}

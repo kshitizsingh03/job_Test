@@ -122,11 +122,6 @@
 .stu-login small{letter-spacing:.2em;color:var(--rust);font-size:11px;font-weight:600}
 .stu-login .go{margin:25px auto 0;width:100%}
 .stu-login .go+button{margin:15px auto 0}
-.stu-orbit{height:130px;display:grid;place-items:center;position:relative;animation:stu-drop .9s cubic-bezier(.22,1,.36,1) both}
-.stu-orbit i{width:220px;height:82px;border-radius:50%;border:1px solid #ec834654;position:absolute;transform:rotate(-16deg)}
-.stu-orbit i+i{transform:rotate(16deg)}
-.stu-orbit i::before{content:'';background:#ff914b;position:absolute;left:12%;top:12%;width:8px;height:8px;border-radius:50%}
-.stu-orbit .jr-orb-avatar{animation:stu-float 3.5s ease-in-out infinite}
 @keyframes stu-in{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
 @keyframes stu-spin{to{transform:rotate(360deg)}}
 @keyframes stu-blink{0%,46%,51%,100%{transform:scaleY(1)}49%{transform:scaleY(.1)}}
@@ -138,8 +133,4 @@
 @media(max-width:700px){.stu .grid{grid-template-columns:1fr}.stu .cover{height:clamp(130px,38vw,190px)}.stu main{padding:22px 15px}.stu .find{width:100%}.stu header{padding:0 15px;gap:8px}.stu .crumb,.stu header>svg{display:none}.stu .tools{gap:4px}.stu .tools .mini{margin:0}.stu .summary{display:flex}.stu .intro{margin-bottom:18px}.stu .stack .line{align-items:flex-start;flex-direction:column}.stu .summary .box{padding:19px}.stu .summary .hello{padding-bottom:0}.stu .hello button{margin-inline:-19px;width:calc(100% + 38px)}}
 @media(prefers-reduced-motion:reduce){.stu *,.stu *::before,.stu *::after{animation:none!important;transition:none!important}}
 @media print{.stu .rail,.stu header,.stu .back,.stu .intro{display:none}.stu .space{margin:0}}
-.stu-arrival{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:22px;background:radial-gradient(ellipse at 50% 15%,#ffe4ce,#fffaf6 70%);z-index:50;font-size:23px;pointer-events:none;animation:stu-arrive 1.1s ease forwards}
-.stu-arrival .jr-orb-avatar{animation:stu-drop .62s cubic-bezier(.15,.86,.38,1.24) both}
-@keyframes stu-arrive{0%,56%{opacity:1}100%{opacity:0;visibility:hidden;transform:translateY(-18px)}}
-@media(prefers-reduced-motion:reduce), print{.stu-arrival{display:none}}
 .stu .crest img{width:100%;height:100%;object-fit:contain;border-radius:12px;background:#fff}

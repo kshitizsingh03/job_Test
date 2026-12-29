@@ -1,38 +1,42 @@
 import React,{useState,useEffect} from 'react';
 import {AIOrbAvatar} from '../components/ui/ai-orb-avatar';
 import './switch.css';
+import LmsLoader from './LmsLoader';
 
 export function switchTo(product,go,preload){
   const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   if(reduced){go();return}
   window.dispatchEvent(new CustomEvent('jr:product-switch',{detail:product}));
   preload?.();
-  window.setTimeout(go,395);
+  if(product==='LMS')go();
+  else window.setTimeout(go,395);
 }
 
 export function ProductSwitch(){
   const [phase,set]=useState(null);
   useEffect(()=>{
-    let min,cap,cleanup,start;
+    let min,cap,cleanup,start,lms;
     const reset=()=>{clearTimeout(min);clearTimeout(cap);clearTimeout(cleanup)};
     const finish=()=>{
       if(start==null)return;
       clearTimeout(cap);
+      if(lms){start=null;set(null);return}
       min=setTimeout(()=>{
         set(s=>s?{...s,reveal:true}:s);
         cleanup=setTimeout(()=>set(null),490);
       },Math.max(0,720-(performance.now()-start)));
     };
     const open=e=>{
-      reset();start=performance.now();
+      reset();start=performance.now();lms=e.detail==='LMS';
       set({name:e.detail,reveal:false});
-      cap=setTimeout(finish,2200);
+      cap=setTimeout(finish,lms?30000:2200);
     };
     window.addEventListener('jr:product-switch',open);
     window.addEventListener('jr:product-ready',finish);
     return ()=>{reset();window.removeEventListener('jr:product-switch',open);window.removeEventListener('jr:product-ready',finish)};
   },[]);
   if(!phase)return null;
+  if(phase.name==='LMS')return <div className="jrx-pending"><LmsLoader label="Opening LMS"/></div>;
   return <div className={'jrx-switch'+(phase.reveal?' reveal':'')} role="status">
     <div className="jrx-field"/><div className="jrx-grid"/>
     <div className="jrx-core">

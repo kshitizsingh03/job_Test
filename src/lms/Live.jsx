@@ -6,6 +6,7 @@ import AdminProfile,{useMailProfile} from '../pages/admin/AdminProfile';
 import {ClientPayments} from '../commerce/Panels';
 import {apiFetch} from '../services/apiClient';
 import Dashboard from './Dashboard';
+import LmsLoader from './LmsLoader';
 import {switchTo} from './ProductSwitch';
 
 const Student=React.lazy(()=>import('./Student'));
@@ -50,7 +51,7 @@ export default function Live({signOut,account}){
       {account==='profile'?<Profile signOut={signOut}/>:<Wallet/>}
     </main>
   </div></div>;
-  if(preview)return <React.Suspense fallback={<div role="status">Opening student preview…</div>}>
+  if(preview)return <React.Suspense fallback={<LmsLoader label="Opening student preview"/>}>
     <Student api={preview} leave={()=>show(null)}/>
   </React.Suspense>;
   return <Dashboard previewBatch={(program,batch)=>show(batchPreview(program,batch))} client={client} search={location.search} move={q=>visit('/admin/lms'+q)}
