@@ -1,3 +1,4 @@
+import {transfer} from './lmsTransfer.js';
 import {brochureMeta,programInfo,changeBrochure,downloadBrochure} from './lmsPrograms.js';
 import {getTranscript,setTranscript} from './lmsNotebook.js';
 import {query,queryAll,queryOne,newId,inTransaction,campus} from '../db.js';
@@ -119,7 +120,7 @@ export async function save(x,actor){
   const key=newId();
   try{
     return await inTransaction(async()=>{
-      if(x.program&&x.batch&&['assignment','post','member','text','link','youtube','reuse','week','module','outline','clone'].includes(x.op)){
+      if(x.program&&x.batch&&['assignment','post','member','text','link','youtube','reuse','week','module','outline','clone','transfer'].includes(x.op)){
         await verifyDestination(x.batch,x.program);
       }
       switch(x.op){
@@ -130,6 +131,7 @@ export async function save(x,actor){
           if(x.brochure)await changeBrochure(key,x.brochure);
           break;
         case 'brochure':return changeBrochure(x.id,x);
+        case 'transfer':return transfer(x);
         case 'deleteProgram':return deleteProgram(id(x.id),str(x.name,65));
         case 'module':case 'outline':case 'move':case 'clone':case 'reuse':
         case 'text':case 'youtube':case 'link':return editModule(x);

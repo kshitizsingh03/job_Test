@@ -88,12 +88,12 @@ export function Invite({ctx,row,busy,lock,onSent}){
     try{
       const result=await ctx.client.invite(row.id,requestId);
       reset(crypto.randomUUID());onSent();await ctx.refresh();
-      ctx.notify(result.demo?'Preview only · No email sent':'Invitation sent');
+      ctx.notify(result.demo?'Preview only · No email sent':'Login details sent');
     }catch(e){fail(e.message)}finally{lock(false)}
   }
   return <div>
     <div className="row lm-wrap">
-      <button className="btn" disabled={busy} onClick={send}><Mail/>{row.invited?'Resend invite':'Email invite'}</button>
+      <button className="btn" disabled={busy} onClick={send}><Mail/>{row.invited?'Resend login details':'Email login details'}</button>
       <button className="btn" disabled={busy} onClick={()=>ctx.open('payment',{id:row.id})}>Fees · {price(row.fee-row.paid)} due</button>
       {ctx.preview&&<button className="btn" onClick={()=>ctx.preview(row.id)}>Student view</button>}
     </div>
@@ -116,7 +116,7 @@ export function Manage({ctx,lock,busy}){
     {type==='mail'?<>
       <h2>{d.mail.credits} workspace emails available</h2>
       <p>{ctx.preview?'Preview mode simulates invitations.':d.mail.sender==='gmail'?'Invitations use your connected Gmail account.':'Sending an invitation uses one platform email credit.'}</p>
-      <p>Invite a new learner during enrolment. For existing learners, open their profile and choose Email invite.</p>
+      <p>Invite a new learner during enrolment. For existing learners, open their profile and choose Email login details.</p>
       <button className="btn primary" onClick={()=>open('member')}><Mail/>Enrol & invite</button>
       <button className="btn" onClick={()=>go('Learners')}>Open learners <ArrowRight/></button>
       {profile&&<button className="link" onClick={profile}>Sender settings</button>}

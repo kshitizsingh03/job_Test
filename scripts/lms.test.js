@@ -260,6 +260,36 @@ test('LMS admin integration on an isolated database',async t=>{
     assert.equal((await request('',a)).mail.credits,before-1);
     assert.ok((await request('/member?id='+bad.id,a)).row);
   });
+  await t.test('Campus-scoped temporary password, rotation, enrolment and password-only session',async()=>{
+    const email='user@test.invalid',password='a long test phrase 314159';
+    const login=async(body,status,slug='west')=>{
+      const res=await fetch(base+'/api/student/lms/password',{method:'POST',
+        headers:{origin:base,'x-campus':slug,'content-type':'application/json'},body:JSON.stringify({email,password,...body})});
+      const data=await res.json();
+      assert.equal(res.status,status,data.error);
+      return res.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');
+    };
+    const getCode=()=>sent.at(-1).text.match(/Temporary password: ([A-Za-z0-9_-]{20})/)[1];
+    const old=getCode();
+    await request('/invite',a,{member:learner,requestId:newId()});
+    const code=getCode();
+    assert.notEqual(old,code);
+    await login({setup:true,code:old},401);
+    await login({setup:true,code},401,'east');
+    await login({setup:true,code},200);
+    await login({setup:true,code},401);
+    await login({password:'not a matching passphrase'},401);
+    const cookie=await login({},200);
+    assert.match(cookie,/jr_session_learn_west=/);
+    const account=await request('student:',{'x-campus':'west',cookie});
+    assert.equal(account.courses[0].id,learner);
+    assert.equal(account.jobReady,false);
+    await request('',{'x-campus':'west',cookie},null,401);
+    await request('/invite',a,{member:learner,requestId:newId()});
+    await inCampus('west',()=>query("UPDATE lms_credential SET valid_until=now()-interval '1 day'"));
+    await login({setup:true,code:getCode()},401);
+    await login({},200);
+  });
   await t.test('Common login, free and paid dashboard entitlements, CSRF and plan expiry',async()=>{
     const callback=async()=>{
       const start=await fetch(base+'/api/auth/google/start?campus=west&portal=hub',{redirect:'manual'});
@@ -495,7 +525,30 @@ test('LMS admin integration on an isolated database',async t=>{
     assert.equal(result.weeks[0].items.length,4);
     assert.equal(result.weeks[0].items.find(i=>i.kind==='pdf').filename,'notes.pdf');
     await request('student:/complete',student,{item:lesson.id,member:person.id});
+    const destination=(await save({op:'program',name:'Shared Robotics',art:1})).id;
+    const dest=(await save({op:'batch',program:destination,name:'Autumn',start:'2026-11-01'})).id;
+    const seat=await save({...memberInput,email:'user@test.invalid',batch:dest});
+    const transfer={op:'transfer',program:destination,batch:dest,module:dest,sourceBatch:fresh,sourceModule:mod.id,
+      items:(await read()).weeks.find(q=>q.id===w.id).items.map(i=>i.id),matchPublished:true};
+    await save(transfer,404,b);
+    await save({...transfer,module:mod.id},404);
+    await save({...transfer,items:[...transfer.items,video]},409);
+    const imported=await save(transfer);
+    assert.equal(imported.published,4);
+    assert.equal(imported.copied,5);
+    assert.equal((await save(transfer)).skipped,5);
+    const weeks=(await request('student:/course?id='+seat.id,student)).weeks;
+    assert.equal(weeks.length,1);
+    assert.equal(weeks[0].description,'Starting up');
+    assert.equal(weeks[0].items.length,4);
+    assert.ok(weeks[0].items.every(i=>!i.logged));
+    const importedVideo=weeks[0].items.find(i=>i.kind==='video');
+    assert.notEqual(importedVideo.id,copy.id);
+    const media=()=>fetch(base+'/api/student/lms/media?campus=west&id='+importedVideo.id,{headers:{cookie:student.cookie}});
+    assert.equal(await (await media()).text(),'0000ftypisom-video-test');
     await save({op:'deleteProgram',id:course,name:'Robotics'});
+    assert.equal(await (await media()).text(),'0000ftypisom-video-test');
+    await save({op:'deleteProgram',id:destination,name:'Shared Robotics'});
   });
   await t.test('Separate cookies, enrolled admin email, four simultaneous courses and revocation',async()=>{
     const sign=async(token,portal,status=200)=>{

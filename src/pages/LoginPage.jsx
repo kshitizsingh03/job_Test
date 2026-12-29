@@ -1,4 +1,4 @@
-import {campus} from '../services/campus.js';
+import {campus,base} from '../services/campus.js';
 import React from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useSteps } from '../useSteps.js';
@@ -38,6 +38,7 @@ export default function LoginPage() {
   if(!params.has('password')&&!params.has('signup')){
     return <React.Suspense fallback={<p role="status">Opening student sign-in…</p>}>
       <StudentLogin api={{login:studentSignIn}} error="login">
+        <a href={(base==='/'?'':base)+'/learn'}>LMS password login</a>
         {campus==='main'&&<Link to="/login?password=1">Sign in with password</Link>}
         <Link reloadDocument to="/admin/login">Admin login</Link>
       </StudentLogin>

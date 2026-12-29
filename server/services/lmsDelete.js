@@ -43,6 +43,13 @@ export async function deleteProgram(program,name){
   await query(`INSERT INTO lms_media_cleanup(id,object_key,ready_at)
     SELECT id,$2::text || '/' || id::text,expires FROM lms_upload
     WHERE batch IN (${batches}) AND NOT inline_clip`,[program,campus()]);
+  // Remove credentials and stale sessions only when the last enrolment is deleted.
+  for(const table of ['lms_credential','lms_session']){
+    await query(`DELETE FROM ${table} l WHERE ${table==="lms_session"?"google_sub IS NULL AND ":""}lower(l.email) IN
+      (SELECT lower(email) FROM lms_member WHERE batch IN (${batches}))
+      AND NOT EXISTS (SELECT 1 FROM lms_member m WHERE lower(m.email)=lower(l.email)
+      AND m.batch NOT IN (${batches}))`,[program]);
+  }
   for(const table of ['lms_upload','lms_item','lms_member','lms_week','lms_module']){
     await query(`DELETE FROM ${table} WHERE batch IN (${batches})`,[program]);
   }

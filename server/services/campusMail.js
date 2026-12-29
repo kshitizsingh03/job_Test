@@ -140,14 +140,21 @@ export async function sendLmsInvite(actor,member,requestId,fetcher=fetch){
     }
     const row=await queryOne(`SELECT m.email,m.name,p.name AS program,b.name AS batch
       FROM lms_member m JOIN lms_batch b ON b.id=m.batch JOIN lms_program p ON p.id=b.program
-      WHERE m.id=$1 AND p.deleted_at IS NULL`,[member]);
+      WHERE m.id=$1 AND NOT m.suspended AND p.deleted_at IS NULL`,[member]);
     if(!row)throw new ApiError(404,'Enrolment unavailable.');
     if(platform&&!balance?.remaining)throw new ApiError(409,'No mail credits left. Connect Gmail in Profile.');
     const to=email(row.email);
+    const {issuePassword}=await import('./lmsPassword.js');
+    const code=await issuePassword(to,member);
+    const link=origin()+prefix()+'/learn';
     const message=['Hello '+clean(row.name,70,'learner name')+',','',
       (profile.company||'Your instructor')+' enrolled you in '+clean(row.program,65,'program')+' · '+clean(row.batch,55,'batch')+'.',
-      'Sign in with your Google account ('+to+') to see your weekly sessions and assignments.',
-      '',origin()+prefix()+'/learn','','Learning portal'].join('\n');
+      '', 'LMS login ID: '+to,'Temporary password: '+code,'Set your LMS password: '+link+'#setup',
+      'Enter the login ID and temporary password above, then choose a private password.',
+      'This temporary password works once for 24 hours. Only the newest invitation works.',
+      'Already set a password? Keep using it unless you want to reset it.',
+      '', 'You can also use Google with this email at '+link,
+      '', 'Do not forward this email. If you did not expect it, contact your institute.','Learning portal'].join('\n');
     const provider=await deliver(profile,to,message,access,'lms-'+campus()+'-'+requestId,fetcher,'Your course is ready');
     await query('INSERT INTO lms_mail(id,member,actor,provider_id) VALUES($1,$2,$3,$4)',[requestId,member,actor.id,provider]);
     if(platform)await query("UPDATE workspace_mail SET remaining=remaining-1 WHERE workspace_id='default'");

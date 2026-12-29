@@ -400,3 +400,11 @@
 }
 .jr .shell.lm h1,.jr .shell.lm .intro h1{font-family:JRInter,system-ui,sans-serif;font-style:normal;letter-spacing:-.04em}
 .jr .shell.lm :is(i,em,strong,p,h2,h3,h4){font-style:normal}
+.lm-transfer fieldset{border:none;margin:0;padding:0;min-width:0}
+.lm-transfer .lm-transfer-info{display:flex;flex-wrap:wrap;align-items:center;gap:5px 9px;padding:12px 14px;border-radius:12px;background:#fff4e9;color:#783817}
+.lm-transfer .lm-transfer-info small,.lm-transfer-list small{display:block;width:100%}
+.lm-transfer-list{border:1px solid #e1e5ec;border-radius:13px;max-height:32vh;overflow:auto;overscroll-behavior:contain}
+.lm-transfer-list section>label{background:#f5f7fa;padding:11px 12px}
+.lm-transfer-list section>div{padding:10px 12px 10px 29px;border-top:1px solid #ebedf1}
+.lm-transfer label.row{cursor:pointer;flex-direction:row;align-items:center;overflow-wrap:anywhere}
+.lm-transfer label.row input[type=checkbox]{width:16px;height:16px;flex:none;accent-color:#d85c24}

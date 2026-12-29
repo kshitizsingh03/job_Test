@@ -1,3 +1,4 @@
+import PasswordEntry from './PasswordEntry';
 import React,{useState} from 'react';
 import {BookOpen,BriefcaseBusiness,ArrowUpRight,GraduationCap,ArrowRight,LogOut} from 'lucide-react';
 import LmsLoader from './LmsLoader';
@@ -40,8 +41,9 @@ export default function Login({api,error,retry,enter,children}){
   return <EntryFrame>
     <small>Student sign-in</small>
     <h1>Welcome back</h1>
-    <p>Use the Google account you shared with your institute.</p>
+    <p>{api.password?'Use the email registered with your institute.':'Use the Google account you shared with your institute.'}</p>
     {message&&<p role="alert">{message}</p>}
+    {api.password&&<PasswordEntry signIn={api.password}/>}
     {enter?<button className="go" onClick={enter}>Open student demo <ArrowRight/></button>:
       <>{api.login&&<a href={api.login} className="google-entry">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22 12.2q0-1.1-.2-2H12v4h5.7c-.2 1.3-1 2.5-2.1 3.2l3.4 2.7c2-1.9 3-4.5 3-7.9Z"/><path fill="#34A853" d="M12 22.7q4.3 0 7-2.6l-3.4-2.7q-1.5 1.1-3.6 1.1a6.4 6.4 0 0 1-6-4.4L2.5 17a10.6 10.6 0 0 0 9.5 5.7Z"/><path fill="#FBBC05" d="M6 14a6 6 0 0 1 0-4L2.5 7.1a10.6 10.6 0 0 0 0 9.9Z"/><path fill="#EA4335" d="M12 5.6q2.5 0 4.2 1.6l3.1-3A10.6 10.6 0 0 0 2.5 7.1L6 10a6.4 6.4 0 0 1 6-4.4Z"/></svg>

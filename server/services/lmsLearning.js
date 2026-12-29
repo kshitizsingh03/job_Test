@@ -93,7 +93,7 @@ export async function studentPortal({req,res,url,parsedUrl,user,googleSub,done,r
   await assertWorkspaceProductAccess('LMS');
   const params=parsedUrl.searchParams,path=url.slice('/api/student/lms'.length);
   if(path==='/brochure'&&req.method==='GET'){
-    check(user.email,'Sign in with your enrolled Google account.',401);
+    check(user.email,'Sign in with your enrolled email.',401);
     return downloadBrochure(res,params.get('id'),user.email);
   }
   if(path==='/media'&&['GET','HEAD'].includes(req.method)){

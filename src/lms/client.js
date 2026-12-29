@@ -11,7 +11,8 @@ async function request(path,params={},body,signal,base=root){
   });
   const text=await res.text();
   let data={};
-  try{data=text?JSON.parse(text):{}}catch{}
+  try{data=text?JSON.parse(text):{}}catch{if(res.ok)data={error:'Server unavailable. Please try again.'}}
+  if(res.ok&&data.error)throw new Error(data.error);
   if(!res.ok)throw Object.assign(new Error(data.error||`Request failed (HTTP ${res.status}).`),{status:res.status});
   return data;
 }
@@ -91,6 +92,7 @@ export const client={
 
 const learn='/api/student/lms';
 export const learning={
+  password:data=>request('/password',{},data,undefined,learn),
   brochure:id=>brochure(learn,id),
   async openJob(){
     const {destination}=await request('/open-job',{},{},undefined,learn);

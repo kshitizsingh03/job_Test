@@ -1,3 +1,4 @@
+import Transfer from './Transfer';
 import TranscriptField from './TranscriptField';
 import React,{useState,useEffect,useRef} from 'react';
 import {ArrowUp,ArrowDown,ArrowRight,ChevronDown,ChevronRight,Check,ClipboardList,Copy,FileText,Headphones,Image,Layers,Library,Link2,Pencil,Play,Plus,Type,Upload,Video} from 'lucide-react';
@@ -9,7 +10,7 @@ const kinds=[
   ['youtube','YouTube',Play],['image','Image',Image,'.png,.jpg,.jpeg'],['text','Text',Type],
   ['link','Web link',Link2],['assignment','Assignment',ClipboardList],['reuse','Library',Library]
 ];
-export const drawerTitles={links:'Linked modules',module:'Module details',week:'Add section',section:'Edit section',
+export const drawerTitles={importCourse:'Import from course',copyCourse:'Copy to course',links:'Linked modules',module:'Module details',week:'Add section',section:'Edit section',
   clone:'Clone section',material:'Add material',select:'Choose section',outline:'Edit curriculum'};
 const openModule=(ctx,id)=>ctx.go('Programs',ctx.p.id,ctx.b.id,'Modules.'+id);
 function runtime(items){
@@ -38,6 +39,8 @@ export function ModulePanel({ctx,data,Content}){
         <small>{weeks.length} sections · {items.length} materials · {runtime(items)}</small>
       </div>
       <div className="row lm-wrap">
+        <button className="btn" onClick={()=>open('builder',{step:'importCourse',module})}><Library/>Import from course</button>
+        {!!items.length&&<button className="btn" onClick={()=>open('builder',{step:'copyCourse',module,weeks})}><Copy/>Copy to course</button>}
         {weeks.length>1&&<button className="btn" onClick={()=>toggle(!moving)}>{moving?'Done':'Rearrange sections'}</button>}
         <button className="btn primary" onClick={()=>edit('week')}><Plus/>Add section</button>
       </div>
@@ -141,6 +144,7 @@ export function Builder({ctx,busy,lock}){
       notify(step==='clone'?'Section copied as drafts':kind==='reuse'?'Library video added as draft':'Changes saved');
     }catch(e){fail(e.message)}finally{lock(false)}
   }
+  if(['importCourse','copyCourse'].includes(step))return <Transfer {...{ctx,busy,lock}}/>;
   if(step==='links'||step==='select'){
     const links=step==='links',b=d.batches.find(b=>b.id===batch);
     return <div className="lm-stack">

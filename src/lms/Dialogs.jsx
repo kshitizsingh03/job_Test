@@ -128,8 +128,8 @@ function Edit({ctx,busy,lock}){
       {isBatch&&<><label>Start date<input name="start" type="date" required defaultValue={row?.start||d.today}/></label><label>Instructor (optional)<input name="tutor" defaultValue={row?.tutor} maxLength={60}/></label></>}
       {isBatch&&<><FeeInput label="Default fee per learner" value={row?.fee}/><small>Applies to new enrolments only.</small></>}
       {type==='member'&&<><label>Email address<input type="email" name="email" maxLength={190} required/></label><label>Enrolment date<input name="enrolled" type="date" max={d.today} defaultValue={d.today} required/></label><FeeInput key={batch} label="Agreed fee" value={d.batches.find(b=>b.id===batch)?.fee}/>
-        <label className="row"><input type="checkbox" name="invite" defaultChecked={false}/>Email a student portal invitation</label>
-        <small>{ctx.preview?'Simulated in this preview.':d.mail.sender==='gmail'?'Sent via Gmail.':'Uses one mail credit.'} Sign in with the enrolled Google email.</small></>}
+        <label className="row"><input type="checkbox" name="invite" defaultChecked/>Email login ID and temporary password</label>
+        <small>{ctx.preview?'Simulated in this preview.':d.mail.sender==='gmail'?'Sent via Gmail.':'Uses one mail credit.'} One use within 24 hours. Google sign-in still works.</small></>}
       {['assignment','post','service'].includes(type)&&<label>{type==='assignment'?'Instructions':'Message'}<textarea name="body" rows={4} required maxLength={type==='service'?500:3000}/></label>}
       {type==='assignment'&&<label>Due date<input type="date" name="due" required/></label>}
     </fieldset>

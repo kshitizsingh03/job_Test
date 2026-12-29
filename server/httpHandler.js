@@ -496,10 +496,19 @@ async function dispatch(req,res,deps,url,parsedUrl){
   req.sessionPortal=requestPortal(url,req);
   const isPost=req.method==='POST';
   const done=data=>{sendJson(res,200,{ok:true,...data});return true};
+  if(isPost&&url==='/api/student/lms/password'){
+    checkAuthRateLimit(req,'learn-password:'+campus());
+    check(/^application\/json(?:;|$)/i.test(req.headers['content-type']||''),'Use JSON.',415);
+    const {passwordSession}=await import('./services/lmsPassword.js');
+    const session=await passwordSession(await readJsonBody(req));
+    setAuthCookies(req,res,session);
+    res.setHeader('Cache-Control','no-store');
+    return done({});
+  }
   if(url==='/api/student/lms'||url.startsWith('/api/student/lms/')){
     const session=await requireRole(req,['student']);
     const {user,verifiedEmail}=session;
-    check(verifiedEmail && verifiedEmail===user.email,'Sign in with your enrolled Google account.',401);
+    check(verifiedEmail && verifiedEmail===user.email,'Sign in with your enrolled email.',401);
     if(url==='/api/student/lms/open-job'&&isPost){
       await switchStudent(req,res,session);
       return done({destination:prefix()+'/'});

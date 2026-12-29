@@ -25,6 +25,7 @@ export default function Student({api,leave,initial}){
     return ()=>window.removeEventListener('focus',refresh);
   },[refresh]);
 
+  if(api.password&&window.location.hash==='#setup')return <Login api={api} error="login"/>;
   if(!data||error)return <Login api={api} error={error} retry={()=>{fail('');refresh()}}/>;
   // A changed Google identity must not inherit a previous account's dashboard or notebook state.
   return <Entry key={data.user.email||'preview'} {...{api,data,leave,initial,rev,refresh}}/>;
