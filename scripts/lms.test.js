@@ -53,6 +53,7 @@ test('LMS admin integration on an isolated database',async t=>{
     if(input.route==='/api/student/lms/interview'){
       assert.ok(input.userPrompt.includes('precision'));
       assert.ok(!input.userPrompt.includes('@test.invalid'));
+      if(input.systemPrompt.includes('spoken answer'))return {text:JSON.stringify({correct:JSON.parse(input.userPrompt).answer==='Precision'})};
       if(input.systemPrompt.includes('one integer per criterion')){
         if(input.userPrompt.includes('invalid review'))return {text:'{"ratings":["echo",1,2]}'};
         return {text:'{"ratings":[1,2,0],"answer":"must not reach the client"}'};
@@ -566,6 +567,18 @@ test('LMS admin integration on an isolated database',async t=>{
     await study('removeSticky',{member:otherUser.id,week:id,id:pin.id},404,student);
     await study('removeSticky',{week:id,id:pin.id});
     assert.equal((await study('notes')).notes[0].stickies.length,0);
+    const {round}=await study('interview',{id,startRound:true});
+    const turn=(index,fields={},code=200)=>study('answerTurn',{id,round,index,...fields},code);
+    assert.equal((await turn(0,{answer:'Precision'})).verdict,'correct');
+    await turn(0,{skip:true},409);
+    await turn(1,{skip:true,member:otherUser.id},404);
+    assert.equal((await turn(1,{answer:'unrelated response'})).verdict,'retry');
+    assert.deepEqual((await study('roundHistory',{id})).reports,[]);
+    const last=await turn(2,{skip:true});
+    assert.deepEqual(last.report.outcomes,['correct','retry','skipped']);
+    const history=await study('roundHistory',{id});
+    assert.equal(history.reports[0].id,round);
+    assert.ok(!JSON.stringify(history).includes('unrelated response'));
     const interview=await study('interview',{id});
     assert.equal(interview.questions.length,3);
     const answers=interview.questions.map(question=>({question,answer:'Precision'}));

@@ -1,3 +1,4 @@
+import {history,startRound,answerTurn} from './lmsRounds.js';
 import {notebookAction,notebooks} from './lmsNotebook.js';
 import {queryAll,queryOne} from '../db.js';
 import {callLlm} from '../lib/llm.js';
@@ -12,13 +13,15 @@ export async function studyAction(req,m,x,run=callLlm){
   }
   if(['notes','summarise','sticky','removeSticky'].includes(x.action))return notebookAction(req,m,x,run);
   check(!['saveNote','removeNote'].includes(x.action),'Only sticky notes can be changed.',403);
-  if(x.action==='interview'){
-    checkAuthRateLimit(req,'study:'+m.id);
+  if(['interview','roundHistory','answerTurn'].includes(x.action)){
+    if(x.action!=='roundHistory')checkAuthRateLimit(req,'study:'+m.id);
     const week=found((await notebooks(m.id)).find(w=>w.id===x.id));
+    if(x.action==='roundHistory')return history(m.id,week.id);
     const points=week.sessions.filter(s=>s.body);
     check(points.length,'Finish a session with AI notes first.',409);
     const chars=Math.floor(16000/points.length);
     const note={title:week.title,body:points.map(s=>s.body.slice(0,chars)).join('\n')};
+    if(x.action==='answerTurn')return answerTurn(m.id,week.id,note,x,run);
     const review=x.answers!==undefined;
     const ratingsOnly=review&&x.ratingsOnly===true;
     if(review)check(Array.isArray(x.answers)&&x.answers.length===3,'Complete all three answers.');
@@ -41,7 +44,8 @@ export async function studyAction(req,m,x,run=callLlm){
     let questions;
     try{questions=JSON.parse(result.text).questions}catch{}
     check(Array.isArray(questions)&&questions.length===3,'Could not generate questions. Try again.',502);
-    return {questions:questions.map(q=>str(q,500))};
+    const clean=questions.map(q=>str(q,500));
+    return x.startRound===true?startRound(m.id,week.id,clean):{questions:clean};
   }
   if(x.kind==='community'){
     check(x.action==='messages','Only instructors can publish to Community.',403);

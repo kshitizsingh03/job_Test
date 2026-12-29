@@ -48,15 +48,15 @@ export function useYawn(enabled){
   useEffect(()=>{
     if(!enabled||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){set(false);return}
     let timer;
-    function schedule(){
+    function schedule(first=false){
       clearTimeout(timer);set(false);
-      if(!document.hidden)timer=setTimeout(yawn,26000+Math.random()*12000);
+      if(!document.hidden)timer=setTimeout(yawn,first?4200:15000+Math.random()*5000);
     }
     function yawn(){set(true);timer=setTimeout(schedule,2700)}
-    schedule();
-    const events=['input','pointerdown','keydown','wheel','visibilitychange'];
-    for(const name of events)document.addEventListener(name,schedule,{passive:true});
-    return ()=>{clearTimeout(timer);for(const name of events)document.removeEventListener(name,schedule)};
+    const onVisibility=()=>schedule(true);
+    onVisibility();
+    document.addEventListener('visibilitychange',onVisibility);
+    return ()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',onVisibility)};
   },[enabled]);
   return yaw;
 }

@@ -17,3 +17,6 @@
 .stu .intro .mobile-buddy{width:33px;height:33px;flex:none}
 @media(max-width:970px){.stu .intro .mobile-buddy{display:inline-flex}.stu .intro h1{gap:9px;flex-wrap:wrap}}
 @media print{.lms-settings{display:none!important}}
+.stu .agent-buddy{width:56px;height:56px;z-index:2}
+.stu .agent-buddy svg.aimo-face{width:100%;height:100%;margin:0}
+.stu .aimo-face.yawning .aimo-mouth{transform-origin:181px 231px;transform-box:view-box}

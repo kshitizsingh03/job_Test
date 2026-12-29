@@ -83,7 +83,7 @@ export default function StudentWorkspace({data,api,initial,rev,refresh,look,leav
               onInterview={week=>go('Mock Interview',course.id,week)}/>
           </div></div>:
           api.readOnly?<div className="box">This feature needs a learner account. Sign in using your student link to try it.</div>:
-          study?<Study key={course.id} ctx={ctx} selected={item}/>:<StudentTools ctx={ctx} key={course.id}/>}
+          study?<Study key={JSON.stringify([course.id,page,item])} ctx={ctx} selected={item}/>:<StudentTools ctx={ctx} key={course.id}/>}
       </main>
     </div>
   </div>;

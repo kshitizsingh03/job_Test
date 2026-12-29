@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {NotebookPen,Plus,Trash2,ArrowRight,Pencil,StickyNote,LockKeyhole,RefreshCw,RotateCcw} from 'lucide-react';
+import Sketch from './Sketch';
 import Interview from './Interview';
 import {aiSample,hasAiSample,samplePins} from './aiSample';
 import NotebookPage from './NotebookPage';
@@ -19,10 +20,12 @@ export default function Study({ctx,selected}){
   const [preparing,prepare]=useState(false);
   const study=(action,data)=>api.study(course.id,action,data);
   const interview=page==='Mock Interview';
+  const [history,expand]=useState(false);
   const [replay,again]=useState(0);
   const [turn,flip]=useState('opening');
   function openWeek(next){
     flip(next.position<week.position?'backward':'forward');
+    if(!active)flip('opening');
     if(next.id===week.id)again(n=>n+1);
     edit(next.id);
   }
@@ -32,7 +35,7 @@ export default function Study({ctx,selected}){
     let live=true,timer,wake;
     const wait=ms=>new Promise(resolve=>{wake=resolve;timer=setTimeout(resolve,ms)});
     const fetchBook=()=>api.study(course.id,'notes');
-    const current=d=>sampleAvailable&&(active===aiSample.id||(!active&&api.demo))
+    const current=d=>sampleAvailable&&(active===aiSample.id)
       ?aiSample:d.notes.find(w=>w.id===active)||d.notes[0];
     async function open(){
       fail('');prepare(false);
@@ -69,10 +72,10 @@ export default function Study({ctx,selected}){
   const weeks=book?.notes.slice()||[];
   if(sampleAvailable){
     const sample={...aiSample,stickies};
-    if(api.demo||!weeks.some(recap))weeks.unshift(sample);
-    else weeks.push(sample);
+    if(!weeks.length||selected===sample.id)weeks.push(sample);
   }
-  const week=weeks.find(w=>w.id===active)||weeks[0];
+  const opened=weeks.find(w=>w.id===active);
+  const week=opened||weeks[0];
   const notes=weeks.filter(recap).map(w=>({...w,title:weekName(w)+' · '+w.title}));
   const note=notes.find(n=>n.id===active)||notes[0];
   const refresh=()=>retry(n=>n+1);
@@ -93,14 +96,22 @@ export default function Study({ctx,selected}){
   return <>
     {error&&<p role="alert">{error} <button onClick={refresh}><RefreshCw/>Try again</button></p>}
     {!book?!error&&<p role="status">Opening notebook…</p>:interview?
-      <Interview key={note?.id||'start'} error={error} look={ctx.look} demo={api.demo||note?.sample} {...{notes,note,edit,study,perform,busy,go,course,preparing}}/>:
+      <Interview key={note?.id||'start'} history={history} expand={expand} look={ctx.look} demo={!!(api.demo||note?.sample)} examples={!!api.demo} {...{notes,note,edit,study,perform,busy,go,course,preparing}}/>:
       !week?<section className="box stack">
         <h2><NotebookPen/>Your first page</h2>
         <p>Finish a video to start a notebook. Sessions from the same week will appear together here.</p>
         <button className="go" onClick={()=>go('Classroom',course.id)}>Open course <ArrowRight/></button>
+      </section>:!opened?<section className="week-shelf">
+        <p>Choose a week to open your notebook.</p>
+        <div>{weeks.map(w=><button key={w.id} onClick={()=>openWeek(w)} className="week-cover">
+          <strong>{weekName(w)}</strong><Sketch week={w}/>
+          <b>{w.title}</b>
+          <span>{w.sessions.length} {w.sessions.length===1?'session':'sessions'} · {w.stickies.length} sticky notes <ArrowRight/></span>
+        </button>)}</div>
       </section>:<div className="folio">
         <div className="book-ribbon">
           <div className="book-tabs" aria-label="Weekly notebooks">
+            <button onClick={()=>edit(null)} disabled={busy}>All weeks</button>
             {weeks.map(w=><button key={w.id} disabled={busy} onClick={()=>openWeek(w)} aria-pressed={w===week}>
               {weekName(w)} {!w.sample&&<span>{w.sessions.length}</span>}</button>)}
           </div>
