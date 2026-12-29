@@ -60,7 +60,7 @@ export function AppearanceDialog({look}){
       </div>
       {!admin&&<>
         <label>Show AIMO<input type="checkbox" checked={!prefs.hidden} onChange={e=>update({hidden:!e.target.checked})}/></label>
-        <label>Let AIMO explore<input type="checkbox" disabled={prefs.hidden} checked={!prefs.still} onChange={e=>update({still:!e.target.checked})}/></label>
+        <label>Animate during interviews<input type="checkbox" disabled={prefs.hidden} checked={!prefs.still} onChange={e=>update({still:!e.target.checked})}/></label>
       </>}
       <p>{temporary?'Storage unavailable. Changes last until you leave.':'Saved for this account on this browser.'}</p>
       <button className="lms-done" onClick={()=>show(false)}>Done</button>

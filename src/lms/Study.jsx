@@ -1,15 +1,19 @@
 import React,{useEffect,useState} from 'react';
 import {NotebookPen,Plus,Trash2,ArrowRight,Pencil,StickyNote,LockKeyhole,RefreshCw,RotateCcw} from 'lucide-react';
 import Interview from './Interview';
+import {aiSample,hasAiSample,samplePins} from './aiSample';
 import NotebookPage from './NotebookPage';
 import './notebook.css';
 
 const palette=['lemon','mint','rose','sky'];
-const weekName=w=>'Week '+w.position;
+const weekName=w=>w.sample?'Sample':'Week '+w.position;
 const recap=w=>w.sessions.map(s=>s.body).filter(Boolean).join('\n');
 
 export default function Study({ctx,selected}){
   const {api,page,course,go}=ctx;
+  const sampleAvailable=!api.readOnly&&hasAiSample(course);
+  const pins=samplePins(course.id);
+  const [stickies,setStickies]=useState(()=>sampleAvailable?pins.read():[]);
   const [book,load]=useState(),[active,edit]=useState(selected);
   const [error,fail]=useState(''),[busy,lock]=useState(false),[rev,retry]=useState(0);
   const [preparing,prepare]=useState(false);
@@ -28,7 +32,8 @@ export default function Study({ctx,selected}){
     let live=true,timer,wake;
     const wait=ms=>new Promise(resolve=>{wake=resolve;timer=setTimeout(resolve,ms)});
     const fetchBook=()=>api.study(course.id,'notes');
-    const current=d=>d.notes.find(w=>w.id===active)||d.notes[0];
+    const current=d=>sampleAvailable&&(active===aiSample.id||(!active&&api.demo))
+      ?aiSample:d.notes.find(w=>w.id===active)||d.notes[0];
     async function open(){
       fail('');prepare(false);
       let data=await fetchBook();
@@ -55,17 +60,29 @@ export default function Study({ctx,selected}){
     }
     open().catch(e=>{if(live)fail(e.message)}).finally(()=>{if(live)prepare(false)});
     return ()=>{live=false;clearTimeout(timer);wake?.()};
-  },[api,course.id,active,rev]);
+  },[api,course.id,active,rev,sampleAvailable]);
 
   async function perform(fn){
     lock(true);fail('');
     try{await fn()}catch(e){fail(e.message)}finally{lock(false)}
   }
-  const week=book?.notes.find(w=>w.id===active)||book?.notes[0];
-  const notes=book?.notes.map(w=>({...w,title:weekName(w)+' · '+w.title,body:recap(w)})).filter(w=>w.body)||[];
-  const note=active?notes.find(n=>n.id===active):notes[0];
+  const weeks=book?.notes.slice()||[];
+  if(sampleAvailable){
+    const sample={...aiSample,stickies};
+    if(api.demo||!weeks.some(recap))weeks.unshift(sample);
+    else weeks.push(sample);
+  }
+  const week=weeks.find(w=>w.id===active)||weeks[0];
+  const notes=weeks.filter(recap).map(w=>({...w,title:weekName(w)+' · '+w.title}));
+  const note=notes.find(n=>n.id===active)||notes[0];
   const refresh=()=>retry(n=>n+1);
   async function change(action,data,close){
+    if(week.sample){
+      const next=action==='removeSticky'?stickies.filter(p=>p.id!==data.id):
+        data.id?stickies.map(p=>p.id===data.id?data:p):[{...data,id:String(Date.now())},...stickies];
+      setStickies(next);pins.write(next);close();
+      return;
+    }
     await perform(async()=>{
       await study(action,{...data,week:week.id});
       close();
@@ -76,7 +93,7 @@ export default function Study({ctx,selected}){
   return <>
     {error&&<p role="alert">{error} <button onClick={refresh}><RefreshCw/>Try again</button></p>}
     {!book?!error&&<p role="status">Opening notebook…</p>:interview?
-      <Interview key={note?.id||'start'} error={error} look={ctx.look} preview={api.yawn} demo={api.demo} {...{notes,note,edit,study,perform,busy,go,course,preparing}}/>:
+      <Interview key={note?.id||'start'} error={error} look={ctx.look} demo={api.demo||note?.sample} {...{notes,note,edit,study,perform,busy,go,course,preparing}}/>:
       !week?<section className="box stack">
         <h2><NotebookPen/>Your first page</h2>
         <p>Finish a video to start a notebook. Sessions from the same week will appear together here.</p>
@@ -84,14 +101,14 @@ export default function Study({ctx,selected}){
       </section>:<div className="folio">
         <div className="book-ribbon">
           <div className="book-tabs" aria-label="Weekly notebooks">
-            {book.notes.map(w=><button key={w.id} disabled={busy} onClick={()=>openWeek(w)} aria-pressed={w===week}>
-              {weekName(w)} <span>{w.sessions.length}</span></button>)}
+            {weeks.map(w=><button key={w.id} disabled={busy} onClick={()=>openWeek(w)} aria-pressed={w===week}>
+              {weekName(w)} {!w.sample&&<span>{w.sessions.length}</span>}</button>)}
           </div>
           <div className="actions">
             <button className="replay-book" onClick={()=>{flip('opening');again(n=>n+1)}} aria-label="Replay notebook animation">
               <RotateCcw/> Replay
             </button>
-          {!!recap(week)&&<button className="go" onClick={()=>go('Mock Interview',course.id,week.id)}>Practise this week <ArrowRight/></button>}
+          {!!recap(week)&&<button className="go" onClick={()=>go('Mock Interview',course.id,week.id)}>{week.sample?'Mock interview':'Practise this week'} <ArrowRight/></button>}
           </div>
         </div>
         <div className="bound" key={week.id}>
@@ -124,7 +141,7 @@ function StickyPage({week,change,busy}){
   return <aside className="pin-page">
     <div className="pin-title"><h2><StickyNote/>Sticky notes</h2>
       <button disabled={busy||!!draft} onClick={()=>compose({colour:palette[week.stickies.length%4]})}><Plus/>Add sticky</button></div>
-    <p className="pin-privacy"><LockKeyhole/>Private to you<span className="book-visitor" data-aimo="visit"/></p>
+    <p className="pin-privacy"><LockKeyhole/>{week.sample?'Sample · This tab only':'Private to you'}</p>
     {draft&&<form className={'pin '+draft.colour} onSubmit={submit}>
       <textarea name="body" aria-label="Sticky note" maxLength={500} required rows={5} autoFocus defaultValue={draft.body} placeholder="A question, a reminder, an example…"/>
       <div className="swatches">{palette.map(colour=><button type="button" key={colour} aria-label={colour}

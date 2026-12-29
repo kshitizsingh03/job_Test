@@ -10,10 +10,10 @@ export default function StudentTools({ctx}){
   if(page==='Communities'){
     const posts=activity.filter(a=>a.kind==='post'&&a.member===course.id);
     return <div className="stack">
-      <p className="visitor-space">{course.intake} · Only instructors can post here.<span data-aimo="visit"/></p>
+      <p>{course.intake} · Only instructors can post here.</p>
       {posts.length===0&&<section className="box">Updates from your instructor will appear here.</section>}
       {posts.map(item=><article key={item.id} className="box stack">
-        <small className="visitor-space">{course.tutor||'Instructor'} · {label(item.created,true)}<span data-aimo="visit"/></small>
+        <small>{course.tutor||'Instructor'} · {label(item.created,true)}</small>
         <h2>{item.name}</h2><p className="body">{item.body}</p>
       </article>)}
     </div>;
@@ -67,7 +67,7 @@ export default function StudentTools({ctx}){
   return <div className="stack">
     {!entries.length&&<div className="box">Your instructor hasn’t posted any {page==='Exams'?'assignments':page==='Calendar'?'dates':'announcements'} yet.</div>}
     {entries.map(a=><section key={a.id} className="box stack">
-      <small className="visitor-space">{page==='Announcements'&&<span data-aimo="visit"/>}{courses.find(c=>c.id===a.member)?.name} · {label(a.due||a.created,true)} {today===a.due?' · Today':''}</small>
+      <small>{courses.find(c=>c.id===a.member)?.name} · {label(a.due||a.created,true)} {today===a.due?' · Today':''}</small>
       <h2>{page==='Calendar'&&<CalendarDays/>}{a.name}</h2>
       {a.body&&<p className="body">{a.body}</p>}
       {a.kind==='assignment'&&<small>{a.completed?'Approved':a.submitted?'Submitted':a.due<today?'Past due':'Open assignment'}</small>}

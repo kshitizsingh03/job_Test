@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {ArrowRight,Mic,Volume2,Square} from 'lucide-react';
+import {ArrowRight,Mic,Volume2,Square,Play} from 'lucide-react';
 import InterviewStage from './InterviewStage';
 
 const criteria=['Accuracy','Application','Reasoning'];
@@ -18,7 +18,7 @@ function practice(note){
 
 // Keep microphone use opt-in. Spoken text goes only to the connected review action, never to the UI.
 function useAudio(){
-  const output=useRef(null),input=useRef(null),sample=useRef('');
+  const output=useRef(null),input=useRef(null),sample=useRef(''),mounted=useRef(false);
   const [status,set]=useState('idle'),[warning,warn]=useState('');
   const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
   const canRead=!!(window.speechSynthesis&&window.SpeechSynthesisUtterance);
@@ -32,21 +32,30 @@ function useAudio(){
     stop();sample.current='';set('idle');warn('');
   }
   useEffect(()=>{
+    mounted.current=true;
     const suspend=()=>{if(document.hidden&&(input.current||output.current))reset()};
     document.addEventListener('visibilitychange',suspend);
-    return ()=>{document.removeEventListener('visibilitychange',suspend);stop();sample.current=''};
+    return ()=>{mounted.current=false;document.removeEventListener('visibilitychange',suspend);stop();sample.current=''};
   },[]);
-  function read(question){
+  // Start and Next call this from the click handler. A delayed AI response must never speak after exit.
+  function read(question,fresh=false){
+    if(!mounted.current)return;
     stop();warn('');
+    if(fresh)sample.current='';
     const after=sample.current?'ready':'idle';
-    if(status==='speaking'){set(after);return}
-    const line=new window.SpeechSynthesisUtterance(question);
-    output.current=line;
-    line.lang=language(question);
-    line.onend=()=>{if(output.current===line){output.current=null;set(after)}};
-    line.onerror=()=>{if(output.current===line){line.onend();warn('Read aloud is unavailable on this device.')}};
-    set('speaking');
-    try{window.speechSynthesis.speak(line)}catch{line.onerror()}
+    set(after);
+    if(!canRead||document.hidden||(!fresh&&status==='speaking'))return;
+    try{
+      const line=new window.SpeechSynthesisUtterance(question);
+      output.current=line;
+      line.lang=language(question);
+      line.onend=()=>{if(output.current===line){output.current=null;set(after)}};
+      line.onerror=()=>{if(output.current===line){line.onend();warn('Audio did not start. Tap Read aloud to retry.')}};
+      set('speaking');
+      window.speechSynthesis.speak(line);
+    }catch{
+      output.current=null;set(after);warn('Read aloud is unavailable on this device.');
+    }
   }
   function listen(question){
     if(input.current){
@@ -83,7 +92,7 @@ function useAudio(){
   return {status,warning,canRead,canListen:!!Recognition,sample,read,listen,reset};
 }
 
-export default function Interview({look,preview,demo,notes,note,edit,study,busy,perform,go,course,preparing,error}){
+export default function Interview({look,demo,notes,note,edit,study,busy,perform,go,course,preparing,error}){
   const [questions,start]=useState(null),[n,step]=useState(0),[result,finish]=useState(null);
   const [scored,enable]=useState(false),[turn,answer]=useState(false);
   const answers=useRef([]);
@@ -95,12 +104,23 @@ export default function Interview({look,preview,demo,notes,note,edit,study,busy,
   function clear(){
     audio.reset();answers.current=[];answer(false);enable(false);
   }
-  function beginPractice(){clear();start(practice(note))}
+  function begin(list){
+    if(!Array.isArray(list)||list.length!==3||list.some(q=>typeof q!=='string'||!q.trim())){
+      throw Error('Interview questions are unavailable. Try again.');
+    }
+    start(list);step(0);answer(false);
+    audio.read(list[0],true);
+  }
+  function launch(){
+    if(busy)return;
+    if(demo){begin(practice(note));return}
+    perform(async()=>begin((await study('interview',{id:note.id})).questions));
+  }
   function next(){
     if(busy||(scored&&!ready))return;
     if(n<2){
       if(scored)answers.current.push({question,answer:audio.sample.current});
-      audio.reset();answer(false);step(n+1);return;
+      answer(false);step(n+1);audio.read(questions[n+1],true);return;
     }
     if(!scored){clear();finish([]);return}
     perform(async()=>{
@@ -114,25 +134,24 @@ export default function Interview({look,preview,demo,notes,note,edit,study,busy,
     });
   }
   return <div className="interview-room">
-    <InterviewStage state={pose} look={look} preview={preview}/>
+    <InterviewStage state={pose} look={look} active={!!questions&&!result}/>
     <section className="interview-copy">
       {!note?<><h2>{preparing?'Preparing your interview…':'Start with a video'}</h2>
         <p>Complete a video with a transcript to practise from your weekly notes.</p>
         <button className="go" onClick={()=>go('Your Notebook',course.id)}>Open notebook <ArrowRight/></button></>:
       !questions?<><small>3 questions · Spoken practice</small><h2>Practise from your notes</h2>
-        <label>Choose a week<select disabled={busy} value={note.id} onChange={e=>edit(e.target.value)}>
+        <label>Notebook<select disabled={busy} value={note.id} onChange={e=>edit(e.target.value)}>
           {notes.map(n=><option key={n.id} value={n.id}>{n.title}</option>)}</select></label>
-        <p>Answer aloud at your own pace. Your words stay off screen.</p>
+        <p>{audio.canRead?'Press Start to hear the first question.':'Press Start to see the first question.'} Answer aloud, then choose Next question.</p>
         {!demo&&audio.canListen&&<label className="audio-option"><input type="checkbox" checked={scored}
           onChange={e=>enable(e.target.checked)} disabled={busy}/>Use mic for AI ratings</label>}
         {scored?<p>Your browser’s speech service may process audio online. The LMS sends recognised text for AI review after all three questions.</p>:
           <small>Microphone off · No recording</small>}
         <div className="actions">
-          {!demo&&<button className="go" disabled={busy} onClick={()=>perform(async()=>{
-            const data=await study('interview',{id:note.id});
-            start(data.questions);
-          })}>{busy?'Preparing…':'Start AI interview'}<ArrowRight/></button>}
-          {!scored&&<button className={demo?'go':''} disabled={busy} onClick={beginPractice}>Self-practice <ArrowRight/></button>}
+          <button className="go" disabled={busy} onClick={launch}>
+            <Play size={16} fill="currentColor"/>{busy?'Preparing…':'Start'}
+          </button>
+          {!demo&&!scored&&<button disabled={busy} onClick={()=>begin(practice(note))}>Self-practice</button>}
         </div></>:
       result?<><small>3 of 3 questions</small><h2>Interview complete</h2>
         {result.map((level,i)=><div className="score-row" key={i}>{criteria[i]}<b>{levels[level]}</b></div>)}

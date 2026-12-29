@@ -103,9 +103,6 @@
   backface-visibility:visible;animation:sheet-across .82s cubic-bezier(.46,.04,.21,1) both}
 .stu .book-film.backward .turning-page{animation-direction:reverse}
 .stu .book-film:not(.opening) .turning-page::after{inset:0;background:linear-gradient(100deg,transparent 42%,#5f46221a 72%,#fff7);border:0}
-.stu .book-visitor{width:32px;height:30px;flex:none}
-.stu .pin-privacy .book-visitor{margin-left:auto}
-.stu .paper-meta:first-child .book-visitor{display:inline-block}
 .stu .paper-meta span{min-width:0}
 .stu .paper-meta>span:first-child{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stu .pin-title{flex-wrap:wrap}
@@ -117,14 +114,13 @@
 
 @media(max-width:560px){
   .stu .paper-foot>span:first-child{display:none}
-  .stu .book-visitor{height:26px;width:26px}
   .stu .ruled h2{font-size:22px}
   .stu .ruled .paper-meta{gap:3px}
 }
 @page lms-notebook{size:A4 portrait;margin:16mm}
 @media print{
   .stu .folio{page:lms-notebook}
-  .stu .book-ribbon,.stu .sheet-text,.stu .ruled::after,.stu .pin-page,.stu .paper-foot,.stu .folio .book-visitor,.stu .paper-ruler button{display:none!important}
+  .stu .book-ribbon,.stu .sheet-text,.stu .ruled::after,.stu .pin-page,.stu .paper-foot,.stu .paper-ruler button{display:none!important}
   .stu .bound,.stu .ruled{display:block;background:white!important;box-shadow:none;min-height:0;aspect-ratio:auto;perspective:none;padding:0;border:0}
   .stu .paper-ruler{position:static;visibility:visible;height:auto;overflow:visible;contain:none}
   .stu .paper-ruler h3{break-after:avoid}

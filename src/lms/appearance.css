@@ -12,7 +12,7 @@
 .stu.stu-shell .hello{background:linear-gradient(145deg,#fff 10%,var(--tint));overflow:hidden}
 .stu.stu-shell .crest{background:linear-gradient(135deg,var(--lms-light),var(--accent) 42%,var(--lms-btn));box-shadow:none}
 .stu .hello .line>div{min-width:0}
-.stu .hello .home-orbit{margin-left:auto}
+
 .stu.stu-shell .hello button,.stu.stu-shell .go,.stu.stu-login .go{color:white;background:var(--lms-gradient,linear-gradient(125deg,#be4119,#a43614));box-shadow:none}
 .stu.stu-shell .go{padding:12px 18px}
 .stu.stu-shell .go:hover{filter:brightness(.95)}
@@ -53,5 +53,5 @@
 .lms-settings label{min-height:44px;border-top:1px solid #edeff2;cursor:pointer;font-size:14px}
 .lms-settings label input[type=checkbox]{appearance:auto;width:18px;height:18px;accent-color:var(--lms-btn);margin:0}
 .lms-settings .lms-done{width:100%;justify-content:center;background:var(--lms-gradient);padding:12px;border-radius:12px;color:white;font-weight:600}
-@media(max-width:700px){.stu.stu-shell .tools{gap:3px}.stu.stu-shell header>b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stu .tools button{flex:none}.stu .hello .home-orbit{margin-inline:auto}}
+@media(max-width:700px){.stu.stu-shell .tools{gap:3px}.stu.stu-shell header>b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stu .tools button{flex:none}}
 @media(max-width:380px){.stu.stu-shell .tools button[aria-label="Refresh"]{display:none}}

@@ -81,16 +81,16 @@ export default function NotebookPage({week,preparing,refresh,turnSheet}){
     if(sheet.current.getBoundingClientRect().top<0)sheet.current.scrollIntoView({block:'start'});
   }
   const lines=rows.map((row,i)=><Line key={i} {...{row,refresh,preparing}}/>);
-  return <article className="ruled" ref={sheet} aria-label={'Week '+week.position+' notes'}>
+  return <article className="ruled" ref={sheet} aria-label={week.sample?'AI sample notes':'Week '+week.position+' notes'}>
     <div className="paper-meta" ref={meta}>
-      <span>Week {week.position} · {week.module}</span>
-      <span><span className="book-visitor" data-aimo="visit"/><Sparkles/>AI notes</span>
+      <span>{week.sample?'Sample':'Week '+week.position} · {week.module}</span>
+      <span><Sparkles/>{week.sample?'Short note':'AI notes'}</span>
     </div>
     <h2 ref={title}>{week.title}</h2>
     <div className="lesson-notes sheet-text">{lines.slice(starts[page],starts[page+1])}</div>
     <div className="lesson-notes paper-ruler" ref={ruler} aria-hidden="true" inert>{lines}</div>
     <div className="paper-foot" ref={foot}>
-      <span>From your completed videos</span><span className="book-visitor" data-aimo="visit"/>
+      <span>{week.sample?'AI course · Sample lesson':'From your completed videos'}</span>
       <div className="sheet-nav">
         <button aria-label="Previous page" disabled={!page} onClick={()=>change(page-1)}><ChevronLeft/></button>
         <span aria-live="polite">Page {page+1} of {starts.length}</span>

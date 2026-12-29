@@ -1,7 +1,8 @@
 import React,{useState,useEffect} from 'react';
 import {House,BookOpen,NotebookPen,MessagesSquare,Megaphone,CalendarDays,ClipboardList,Award,Layers,ReceiptText,
   Users,LifeBuoy,GraduationCap,Menu,ArrowRight,LogOut,ChevronRight,ArrowLeft,Bell,Search,X,RefreshCw,Check,Play,Clock3,Settings2,Mic} from 'lucide-react';
-import {Companion} from './Aimo';
+import {Aimo} from './Aimo';
+import {hasAiSample} from './aiSample';
 import {AppearanceDialog} from './Appearance';
 import {initials,label,percent,dateAt} from './common';
 import {Cover} from './StudentArt';
@@ -39,7 +40,6 @@ export default function StudentWorkspace({data,api,initial,rev,refresh,look,leav
   const buddy=!api.readOnly&&!look.prefs.hidden;
   return <div style={look.style} className={'stu stu-shell'+(drawer?' showing':'')}>
     {look.opened&&<AppearanceDialog look={look}/>}
-    {buddy&&page!=='Mock Interview'&&<Companion page={page} look={look} drawer={drawer} preview={api.yawn}/>}
     {drawer&&<button className="shade" aria-label="Close menu" onClick={()=>toggle(false)}/>}
     <aside className="rail">
       <div className="identity"><span className="crest">{data.logo?<img alt="" src={data.logo}/>:<GraduationCap/>}</span>
@@ -47,7 +47,7 @@ export default function StudentWorkspace({data,api,initial,rev,refresh,look,leav
         <button className="mobile" aria-label="Close" onClick={()=>toggle(false)}><X/></button>
       </div>
       <button className="mock" onClick={()=>go('Mock Interview')} aria-current={page==='Mock Interview'?'page':undefined}>
-        <span className="buddy-slot" data-aimo="dock"><Mic/></span>Mock Interview<ChevronRight/></button>
+        <span className="buddy-slot">{buddy&&page!=='Mock Interview'?<Aimo/>:<Mic/>}</span>Mock Interview<ChevronRight/></button>
       <nav aria-label="Student navigation">{menu.map(([title,Icon])=>
         <button key={title} aria-current={title===current?'page':undefined} onClick={()=>go(title)}><Icon/>{title}</button>)}</nav>
       <button className="leave" onClick={leave}><LogOut/>{api.readOnly?'Back to admin':'Sign out'}</button>
@@ -68,7 +68,7 @@ export default function StudentWorkspace({data,api,initial,rev,refresh,look,leav
         {notice&&<p role="alert">{notice}</p>}
         {room&&<button className="back" onClick={()=>go('Home')}><ArrowLeft/>Your Courses</button>}
         <div className="intro">
-          <div><h1>{buddy&&page!=='Mock Interview'&&<span className="mobile-buddy" data-aimo="mobile"/>}{heading}{home&&<small>{courses.length}</small>}</h1>
+          <div><h1>{buddy&&page!=='Mock Interview'&&<span className="mobile-buddy"><Aimo/></span>}{heading}{home&&<small>{courses.length}</small>}</h1>
             {room&&course&&<p>{[course.intake,course.tutor].filter(Boolean).join(' · ')}</p>}</div>
           {home?<label className="find"><Search/><input type="search" placeholder="Search courses" aria-label="Search courses" value={search} onChange={e=>filter(e.target.value)}/></label>:
             courses.length>1&&!['Announcements','Calendar','Exams','Certificates','Memberships','My Purchases','Help'].includes(page)&&
@@ -79,7 +79,8 @@ export default function StudentWorkspace({data,api,initial,rev,refresh,look,leav
         {!course?<div className="box">No active courses for {user.email}. Contact your institute to check enrolment.</div>:
           home?<Home ctx={ctx} search={search}/>:
           room?<div className="jr"><div className="shell light lm lm-student course-body">
-            <Classroom revision={rev} key={course.id+(item||'')} api={api} course={course} start={item} onChange={refresh} onNotebook={week=>go('Your Notebook',course.id,week)}/>
+            <Classroom revision={rev} key={course.id+(item||'')} api={api} course={course} start={item} onChange={refresh} onNotebook={week=>go('Your Notebook',course.id,week)}
+              onInterview={week=>go('Mock Interview',course.id,week)}/>
           </div></div>:
           api.readOnly?<div className="box">This feature needs a learner account. Sign in using your student link to try it.</div>:
           study?<Study key={course.id} ctx={ctx} selected={item}/>:<StudentTools ctx={ctx} key={course.id}/>}
@@ -105,8 +106,10 @@ function Home({ctx,search}){
         <div className="meta">
           <strong>{c.name}</strong>
           <p>{[c.tutor,c.modules?c.modules+' module'+(c.modules>1?'s':''):null].filter(Boolean).join('  ·  ')||'Self-paced'}</p>
-          <div className="line"><small>{c.done||0} of {c.required||0} lessons</small><b>{percent(c)}%</b></div>
-          <progress value={percent(c)} max="100"/>
+          {!Number(c.required)&&hasAiSample(c)?
+            <div className="line"><small>Sample note · 3 interview questions</small></div>:
+            <><div className="line"><small>{c.done||0} of {c.required||0} lessons</small><b>{percent(c)}%</b></div>
+              <progress value={percent(c)} max="100"/></>}
           <div className="line action"><span>{percent(c)===100?<Check/>:<Play/>}{percent(c)===100?'Review course':c.done?'Continue learning':c.required?'Start learning':'View course'}</span><ArrowRight/></div>
         </div>
       </button>)}</div>
@@ -115,7 +118,6 @@ function Home({ctx,search}){
     {!learning&&<aside className="summary">
       <section className="box hello">
         <div className="line"><div><h2>Hey, {name.split(' ')[0]}!</h2><p>Overall progress</p></div>
-          {!ctx.look.prefs.hidden&&<span className="home-orbit" data-aimo="orbit"/>}
           <span className="ring" style={{'--angle':pct*3.6+'deg'}}><b>{pct}%</b></span></div>
         <button onClick={()=>go('Profile')}>View profile <ArrowRight/></button>
       </section>

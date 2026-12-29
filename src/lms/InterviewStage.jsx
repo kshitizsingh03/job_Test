@@ -28,16 +28,18 @@ class SafeFigure extends React.Component{
   render(){return this.state.failed?<Silhouette/>:this.props.children}
 }
 // Stay near one anchor. Each short shift ends with a long pause at rest.
-function InterviewBuddy({yaw,still}){
+function InterviewBuddy({still}){
   const ref=React.useRef(null);
+  const yaw=useYawn(!still);
   React.useEffect(()=>{
     const el=ref.current;
     const media=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if(still){el.style.transform='none';return}
     let timer;
     function settle(){
       clearTimeout(timer);
       el.style.transform='none';
-      if(!still&&!media?.matches&&!document.hidden)timer=setTimeout(glance,5500+Math.random()*8500);
+      if(!media?.matches&&!document.hidden)timer=setTimeout(glance,5500+Math.random()*8500);
     }
     function glance(){
       const x=Math.round(Math.random()*28-14);
@@ -54,16 +56,15 @@ function InterviewBuddy({yaw,still}){
       media?.removeEventListener?.('change',settle);
     };
   },[still]);
-  return <div ref={ref} aria-hidden="true" className="agent-buddy"><Aimo yaw={yaw}/></div>;
+  return <div ref={ref} aria-hidden="true" className="agent-buddy"><Aimo active={!still} yaw={yaw}/></div>;
 }
 
-export default function InterviewStage({state,look,preview}){
+export default function InterviewStage({state,look,active=false}){
   const [fallback,lite]=useState(false);
   const unavailable=useCallback(()=>lite(true),[]);
-  const yaw=useYawn(!look.prefs.hidden,preview);
   return <div className="interview-stage" data-pose={state}>
     <div className="agent-field"/>
-    {!look.prefs.hidden&&<InterviewBuddy yaw={yaw} still={look.prefs.still}/>}
+    {!look.prefs.hidden&&<InterviewBuddy still={!active||look.prefs.still}/>}
     <SafeFigure>
       {fallback?<Silhouette/>:<Suspense fallback={<Silhouette/>}>
         <Particle state={state} onUnavailable={unavailable}/>
